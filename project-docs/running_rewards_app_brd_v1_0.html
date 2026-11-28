@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BRD v1.0 — Running & Rewards Application (MVP)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter & JetBrains Mono Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                            900: '#1e1b4b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar & print optimization */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f8fafc;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .nav-link.active {
+            background-color: #eef2ff;
+            color: #4f46e5;
+            font-weight: 600;
+            border-left-color: #4f46e5;
+        }
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+            body {
+                background: white !important;
+            }
+            main {
+                max-width: 100% !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            section {
+                break-inside: avoid;
+                box-shadow: none !important;
+                border: 1px solid #e2e8f0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased selection:bg-brand-100 selection:text-brand-900">
+
+    <!-- Toast Notification Container (Replaces alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Top Sticky Header & Mobile Navigator Bar -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200 shadow-sm no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Document Brand / Title -->
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-600 to-indigo-700 flex items-center justify-center text-white shadow-sm">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-slate-900 text-sm sm:text-base tracking-tight">Running & Rewards App</span>
+                            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
+                                Draft for Review
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-500 hidden sm:block">Business Requirements Document (BRD) &bull; v1.0</p>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <button onclick="copyDocumentHTML()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 hover:text-slate-900 transition shadow-sm active:scale-95">
+                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                        <span>Copy HTML</span>
+                    </button>
+                    <button onclick="window.print()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-white bg-brand-600 hover:bg-brand-700 transition shadow-sm active:scale-95">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                        </svg>
+                        <span>Print / PDF</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Horizontal Quick-Jump Navigator for Mobile & Tablet -->
+        <nav aria-label="Mobile Section Navigator" class="lg:hidden border-t border-slate-100 bg-slate-50/90 overflow-x-auto">
+            <div class="flex items-center gap-1 px-4 py-2 whitespace-nowrap text-xs font-medium">
+                <a href="#sec-1" class="mobile-nav-link px-3 py-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-brand-600 transition">1. Summary</a>
+                <a href="#sec-2" class="mobile-nav-link px-3 py-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-brand-600 transition">2. Scope</a>
+                <a href="#sec-3" class="mobile-nav-link px-3 py-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-brand-600 transition">3. Personas & Stories</a>
+                <a href="#sec-4" class="mobile-nav-link px-3 py-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-brand-600 transition">4. Functional Reqs</a>
+                <a href="#sec-5" class="mobile-nav-link px-3 py-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-brand-600 transition">5. Happy Path & Flow</a>
+                <a href="#sec-6" class="mobile-nav-link px-3 py-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-brand-600 transition">6. NFRs</a>
+                <a href="#sec-7" class="mobile-nav-link px-3 py-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-brand-600 transition">7. Acceptance Criteria</a>
+            </div>
+        </nav>
+    </header>
+
+    <!-- Main Layout Grid -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div class="lg:grid lg:grid-cols-12 lg:gap-8 items-start">
+
+            <!-- Left Sticky Sidebar Navigator (<nav>) for Desktop -->
+            <aside class="hidden lg:block lg:col-span-3 sticky top-24 no-print">
+                <nav aria-label="Document Table of Contents" class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4">
+                    <div class="px-3 pb-3 mb-2 border-b border-slate-100 flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Navigator</span>
+                        <span id="read-progress" class="text-xs font-mono font-medium text-brand-600">0%</span>
+                    </div>
+                    <ul class="space-y-1 text-sm">
+                        <li>
+                            <a href="#doc-meta" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                Document Metadata
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#sec-1" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                1. Executive Summary
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#sec-2" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                2. Scope of Work
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#sec-3" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                3. Personas & User Stories
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#sec-4" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                4. Functional Requirements
+                            </a>
+                            <ul class="ml-4 mt-1 space-y-1 text-xs text-slate-500 border-l border-slate-200 pl-2">
+                                <li><a href="#sec-4-1" class="block py-1 hover:text-brand-600 transition">4.1 Authentication</a></li>
+                                <li><a href="#sec-4-2" class="block py-1 hover:text-brand-600 transition">4.2 Onboarding Flow</a></li>
+                                <li><a href="#sec-4-3" class="block py-1 hover:text-brand-600 transition">4.3 Profile & Point Balance</a></li>
+                                <li><a href="#sec-4-4" class="block py-1 hover:text-brand-600 transition">4.4 Point Redemption</a></li>
+                            </ul>
+                        </li>
+                        <li>
+                            <a href="#sec-5" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                5. Happy Path & Edge Cases
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#sec-6" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                6. Non-Functional Reqs
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#sec-7" class="nav-link block px-3 py-2 rounded-r-lg border-l-2 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
+                                7. Acceptance Criteria
+                            </a>
+                        </li>
+                    </ul>
+                </nav>
+            </aside>
+
+            <!-- Main Document Content -->
+            <main class="lg:col-span-9 space-y-8">
+
+                <!-- Document Header & Metadata Card -->
+                <section id="doc-meta" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-brand-900 px-6 py-8 sm:px-8 text-white">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-indigo-200 mb-3">
+                            <span>BUSINESS REQUIREMENTS DOCUMENT (BRD)</span>
+                        </div>
+                        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                            Running & Rewards Application (MVP)
+                        </h1>
+                        <p class="mt-2 text-slate-300 text-sm sm:text-base max-w-2xl">
+                            Product specification outlining core authentication, user onboarding, point balance tracking, and atomic reward redemption workflows.
+                        </p>
+                    </div>
+
+                    <!-- Metadata Grid -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50/70">
+                        <div class="p-4 sm:px-6">
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Project</p>
+                            <p class="mt-1 text-sm font-semibold text-slate-900">Running & Rewards App</p>
+                        </div>
+                        <div class="p-4 sm:px-6">
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Document Version</p>
+                            <p class="mt-1 text-sm font-mono font-semibold text-slate-900">1.0</p>
+                        </div>
+                        <div class="p-4 sm:px-6">
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Author</p>
+                            <p class="mt-1 text-sm font-semibold text-slate-900">Business Analyst</p>
+                        </div>
+                        <div class="p-4 sm:px-6">
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Status</p>
+                            <div class="mt-1">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                    Draft for Review
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Section 1: Executive Summary & Objectives -->
+                <section id="sec-1" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
+                    <div class="flex items-center gap-3 mb-6">
+                        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-600 font-bold text-sm border border-brand-100">1</span>
+                        <h2 class="text-xl font-bold text-slate-900">Executive Summary & Objectives</h2>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                        <div class="p-5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="flex items-center gap-2 text-brand-600 font-semibold text-sm mb-2">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                <span>Purpose</span>
+                            </div>
+                            <p class="text-sm text-slate-600 leading-relaxed">
+                                Define the core functional and non-functional requirements for the Minimum Viable Product (MVP) of the Running & Rewards App.
+                            </p>
+                        </div>
+
+                        <div class="p-5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="flex items-center gap-2 text-emerald-600 font-semibold text-sm mb-2">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                                <span>Business Objective</span>
+                            </div>
+                            <p class="text-sm text-slate-600 leading-relaxed">
+                                Drive user acquisition and retention by gamifying running activities—allowing users to authenticate seamlessly, onboard smoothly, track their running point balance, and redeem earned points for tangible reward items.
+                            </p>
+                        </div>
+
+                        <div class="p-5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="flex items-center gap-2 text-indigo-600 font-semibold text-sm mb-2">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                <span>Target Audience</span>
+                            </div>
+                            <p class="text-sm text-slate-600 leading-relaxed">
+                                Casual and recreational runners seeking motivation through loyalty rewards.
+                            </p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Section 2: Scope of Work -->
+                <section id="sec-2" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
+                    <div class="flex items-center gap-3 mb-6">
+                        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-600 font-bold text-sm border border-brand-100">2</span>
+                        <h2 class="text-xl font-bold text-slate-900">Scope of Work</h2>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-xl border border-slate-200">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wider">
+                                    <th class="py-3.5 px-5 text-emerald-700 w-1/2">
+                                        <div class="flex items-center gap-2">
+                                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                            In-Scope (MVP)
+                                        </div>
+                                    </th>
+                                    <th class="py-3.5 px-5 text-slate-500 w-1/2 border-l border-slate-200">
+                                        <div class="flex items-center gap-2">
+                                            <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                                            Out-of-Scope (Future Phases)
+                                        </div>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200 text-sm">
+                                <tr class="hover:bg-slate-50/60 transition">
+                                    <td class="py-3.5 px-5 font-medium text-slate-800 flex items-center gap-2.5">
+                                        <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                        User Registration & Login (Email / SSO)
+                                    </td>
+                                    <td class="py-3.5 px-5 text-slate-500 border-l border-slate-200">
+                                        <div class="flex items-center gap-2.5">
+                                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 12H6"/></svg>
+                                            GPS Run Tracking & Step Counting Engine
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr class="hover:bg-slate-50/60 transition">
+                                    <td class="py-3.5 px-5 font-medium text-slate-800 flex items-center gap-2.5">
+                                        <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                        First-Time User Onboarding Flow
+                                    </td>
+                                    <td class="py-3.5 px-5 text-slate-500 border-l border-slate-200">
+                                        <div class="flex items-center gap-2.5">
+                                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 12H6"/></svg>
+                                            Peer-to-Peer Point Transfers
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr class="hover:bg-slate-50/60 transition">
+                                    <td class="py-3.5 px-5 font-medium text-slate-800 flex items-center gap-2.5">
+                                        <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                        User Profile & Running Point Balance View
+                                    </td>
+                                    <td class="py-3.5 px-5 text-slate-500 border-l border-slate-200">
+                                        <div class="flex items-center gap-2.5">
+                                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 12H6"/></svg>
+                                            Tiered Loyalty Memberships (Gold / Silver)
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr class="hover:bg-slate-50/60 transition">
+                                    <td class="py-3.5 px-5 font-medium text-slate-800 flex items-center gap-2.5">
+                                        <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                        Reward Catalog & Point Redemption Flow
+                                    </td>
+                                    <td class="py-3.5 px-5 text-slate-500 border-l border-slate-200">
+                                        <div class="flex items-center gap-2.5">
+                                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 12H6"/></svg>
+                                            In-App Payment Gateway (Cash + Points)
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Section 3: User Personas & User Stories -->
+                <section id="sec-3" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
+                    <div class="flex items-center gap-3 mb-6">
+                        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-600 font-bold text-sm border border-brand-100">3</span>
+                        <h2 class="text-xl font-bold text-slate-900">User Personas & User Stories</h2>
+                    </div>
+
+                    <!-- Personas -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                        <div class="p-4 rounded-xl bg-indigo-50/60 border border-indigo-100 flex items-start gap-3.5">
+                            <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                                RN
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-900 text-sm">Runner (End User)</h3>
+                                <p class="text-sm text-slate-600 mt-1">Wants a quick setup, clear visibility into earned points, and a friction-free way to claim rewards.</p>
+                            </div>
+                        </div>
+                        <div class="p-4 rounded-xl bg-slate-100/70 border border-slate-200 flex items-start gap-3.5">
+                            <div class="w-10 h-10 rounded-xl bg-slate-700 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                                SA
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-900 text-sm">System Admin (Back-Office)</h3>
+                                <p class="text-sm text-slate-600 mt-1">Needs accurate ledger deductions and inventory updates when rewards are claimed.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- User Stories Table -->
+                    <div class="overflow-x-auto rounded-xl border border-slate-200">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-3 px-4 w-28">Story ID</th>
+                                    <th class="py-3 px-4 w-44">Feature</th>
+                                    <th class="py-3 px-4">User Story</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200 text-sm">
+                                <tr class="hover:bg-slate-50/70 transition">
+                                    <td class="py-3.5 px-4 font-mono font-semibold text-brand-600">US-01</td>
+                                    <td class="py-3.5 px-4 font-semibold text-slate-900">Login</td>
+                                    <td class="py-3.5 px-4 text-slate-700">As a runner, I want to log in using my email/password so that I can securely access my account.</td>
+                                </tr>
+                                <tr class="hover:bg-slate-50/70 transition">
+                                    <td class="py-3.5 px-4 font-mono font-semibold text-brand-600">US-02</td>
+                                    <td class="py-3.5 px-4 font-semibold text-slate-900">Onboarding</td>
+                                    <td class="py-3.5 px-4 text-slate-700">As a new user, I want a brief guided setup to enter my basic running profile so that the app personalizes my experience.</td>
+                                </tr>
+                                <tr class="hover:bg-slate-50/70 transition">
+                                    <td class="py-3.5 px-4 font-mono font-semibold text-brand-600">US-03</td>
+                                    <td class="py-3.5 px-4 font-semibold text-slate-900">User Profile</td>
+                                    <td class="py-3.5 px-4 text-slate-700">As a runner, I want to view my profile details and current running point balance so that I know how close I am to a reward.</td>
+                                </tr>
+                                <tr class="hover:bg-slate-50/70 transition">
+                                    <td class="py-3.5 px-4 font-mono font-semibold text-brand-600">US-04</td>
+                                    <td class="py-3.5 px-4 font-semibold text-slate-900">Point Redemption</td>
+                                    <td class="py-3.5 px-4 text-slate-700">As a runner, I want to browse reward items and exchange my running points for an item so that I feel rewarded for my workouts.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Section 4: Functional Requirements -->
+                <section id="sec-4" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-8">
+                    <div class="flex items-center gap-3">
+                        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-600 font-bold text-sm border border-brand-100">4</span>
+                        <h2 class="text-xl font-bold text-slate-900">Functional Requirements</h2>
+                    </div>
+
+                    <!-- 4.1 User Authentication -->
+                    <div id="sec-4-1" class="scroll-mt-24 space-y-3">
+                        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2 pb-2 border-b border-slate-100">
+                            <span class="text-brand-600 font-mono text-sm">4.1</span>
+                            <span>User Authentication (Login & Registration)</span>
+                        </h3>
+                        <div class="grid gap-3">
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-brand-100 text-brand-700 shrink-0 w-fit">FR-1.1</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Login Methods:</strong> System shall support Email + Password login.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-brand-100 text-brand-700 shrink-0 w-fit">FR-1.2</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Validation & Security:</strong> Passwords must require at least 8 characters, 1 uppercase letter, and 1 number. Account locks for 15 minutes after 5 consecutive failed login attempts.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-brand-100 text-brand-700 shrink-0 w-fit">FR-1.4</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Session Management:</strong> JWT access tokens shall persist sessions securely until explicit logout or token expiration.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 4.2 Onboarding Flow -->
+                    <div id="sec-4-2" class="scroll-mt-24 space-y-3">
+                        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2 pb-2 border-b border-slate-100">
+                            <span class="text-brand-600 font-mono text-sm">4.2</span>
+                            <span>Onboarding Flow</span>
+                        </h3>
+                        <div class="grid gap-3">
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 shrink-0 w-fit">FR-2.1</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Trigger Condition:</strong> Displayed strictly once immediately after first successful account creation (<code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">is_onboarded = false</code>).</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 shrink-0 w-fit">FR-2.2</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Value Proposition Carousel:</strong> 3 swipeable screens highlighting app benefits (Track Runs, Earn Points, Claim Rewards) with a "Skip" option.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 shrink-0 w-fit">FR-2.3</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Profile Setup Form:</strong> Collect mandatory fields: Display Name, Gender (optional/prefer not to say), Date of Birth, Weight/Height (for calorie/pace calibration), and Weekly Running Goal (e.g., 10 km/week).</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 shrink-0 w-fit">FR-2.4</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Permissions Request:</strong> Prompt user to grant HealthKit / Google Fit and Push Notification permissions.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 shrink-0 w-fit">FR-2.5</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Completion:</strong> Submitting sets <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">is_onboarded = true</code> and routes the user directly to the Home/Profile dashboard.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 4.3 User Profile & Running Point Balance -->
+                    <div id="sec-4-3" class="scroll-mt-24 space-y-3">
+                        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2 pb-2 border-b border-slate-100">
+                            <span class="text-brand-600 font-mono text-sm">4.3</span>
+                            <span>User Profile & Running Point Balance</span>
+                        </h3>
+                        <div class="grid gap-3">
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.1</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Profile Information:</strong> Display User Avatar, Display Name, Email, Weekly Goal progress, and Edit Profile button.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.2</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Balance Display:</strong> Prominently display Available Running Points (e.g., <span class="font-mono font-semibold text-slate-900">1,250 PTS</span>) in real time.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.3</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Ledger / History:</strong> Provide a transaction log showing chronological point earnings (e.g., <span class="font-mono text-xs text-emerald-700">+100 PTS - 5km Run</span>) and redemptions (e.g., <span class="font-mono text-xs text-rose-700">-500 PTS - Water Bottle</span>).</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.4</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Expiration Rule (Business Rule):</strong> Points remain valid for 12 months from the date earned; UI must display points expiring within 30 days.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 4.4 Convert Running Points into Reward Items -->
+                    <div id="sec-4-4" class="scroll-mt-24 space-y-3">
+                        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2 pb-2 border-b border-slate-100">
+                            <span class="text-brand-600 font-mono text-sm">4.4</span>
+                            <span>Convert Running Points into Reward Items (Redemption)</span>
+                        </h3>
+                        <div class="grid gap-3">
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-purple-100 text-purple-800 shrink-0 w-fit">FR-4.1</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Reward Catalog:</strong> Display available rewards in a grid/list with Thumbnail Image, Item Title, Point Cost, and Stock Status (In Stock / Out of Stock).</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-purple-100 text-purple-800 shrink-0 w-fit">FR-4.2</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Item Detail View:</strong> Tapping an item shows full description, terms & conditions, redemption instructions (digital voucher code vs. physical shipping), and point requirement.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-purple-100 text-purple-800 shrink-0 w-fit">FR-4.3</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Eligibility Check:</strong> The "Redeem Now" button shall be active only if <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">User_Point_Balance &gt;= Item_Point_Cost</code> AND <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">Item_Stock &gt; 0</code>.</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-purple-100 text-purple-800 shrink-0 w-fit">FR-4.4</span>
+                                <div class="text-sm text-slate-700 space-y-1.5">
+                                    <p><strong class="text-slate-900">Confirmation & Atomic Transaction:</strong></p>
+                                    <ol class="list-decimal list-inside space-y-1 text-slate-600 pl-1">
+                                        <li>User taps "Redeem Now" and confirms via a modal dialog.</li>
+                                        <li>System executes an atomic database transaction: deducts points from user balance, decrements item stock by 1, and generates a unique Redemption ID / Voucher Code.</li>
+                                        <li>If any step fails, the entire transaction rolls back with no point loss.</li>
+                                    </ol>
+                                </div>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+                                <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-purple-100 text-purple-800 shrink-0 w-fit">FR-4.5</span>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">My Rewards Wallet:</strong> Redeemed items appear under a "My Rewards" tab with status (Active, Used, Expired).</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Section 5: End-to-End Happy Path & Edge Cases -->
+                <section id="sec-5" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6">
+                    <div class="flex items-center gap-3">
+                        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-600 font-bold text-sm border border-brand-100">5</span>
+                        <h2 class="text-xl font-bold text-slate-900">End-to-End Happy Path & Edge Cases</h2>
+                    </div>
+
+                    <!-- Recreated High-Resolution SVG Flowchart -->
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-6 overflow-x-auto">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">User Journey Flowchart</span>
+                            <span class="text-xs text-slate-400">Authentication &rarr; Onboarding &rarr; Redemption</span>
+                        </div>
+                        
+                        <svg viewBox="0 0 860 560" class="w-full min-w-[680px] h-auto select-none" role="img" aria-label="End-to-End Happy Path Flowchart">
+                            <defs>
+                                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#334155"/>
+                                </marker>
+                                <filter id="softShadow" x="-10%" y="-10%" width="120%" height="125%">
+                                    <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.08"/>
+                                </filter>
+                            </defs>
+
+                            <!-- Connectors -->
+                            <!-- App Launch -> Login / Sign Up -->
+                            <line x1="160" y1="54" x2="212" y2="54" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+                            
+                            <!-- Login / Sign Up -> New User? -->
+                            <line x1="370" y1="54" x2="418" y2="54" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <!-- New User? -> Yes -> Onboarding Screens -->
+                            <line x1="490" y1="92" x2="490" y2="124" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+                            <text x="502" y="112" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#15803d">Yes</text>
+
+                            <!-- New User? -> No -> Profile & Point Balance (Bypass Onboarding) -->
+                            <polyline points="560,54 715,54 715,214 592,214" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+                            <text x="580" y="45" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#475569">No (Existing User)</text>
+
+                            <!-- Onboarding Screens -> Profile & Point Balance -->
+                            <line x1="490" y1="170" x2="490" y2="192" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <!-- Profile & Point Balance -> Browse Reward Catalog -->
+                            <line x1="490" y1="238" x2="490" y2="262" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <!-- Browse Reward Catalog -> Balance >= Cost? -->
+                            <line x1="490" y1="308" x2="490" y2="332" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <!-- Balance >= Cost? -> Yes -> Confirm Redemption -->
+                            <line x1="490" y1="412" x2="490" y2="438" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+                            <text x="502" y="429" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#15803d">Yes</text>
+
+                            <!-- Balance >= Cost? -> No -> Disable Redeem / Show Points Needed -->
+                            <line x1="585" y1="372" x2="628" y2="372" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+                            <text x="596" y="363" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#b91c1c">No</text>
+
+                            <!-- Confirm Redemption -> Deduct Points & Issue Voucher -->
+                            <line x1="490" y1="482" x2="490" y2="504" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <!-- Nodes -->
+                            <!-- 1. [App Launch] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="20" y="32" width="140" height="44" rx="10" fill="#dbeafe" stroke="#60a5fa" stroke-width="1.5"/>
+                                <text x="90" y="59" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1e3a8a">App Launch</text>
+                            </g>
+
+                            <!-- 2. [Login / Sign Up] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="218" y="32" width="152" height="44" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+                                <text x="294" y="59" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#78350f">Login / Sign Up</text>
+                            </g>
+
+                            <!-- 3. Diamond: <New User?> -->
+                            <g filter="url(#softShadow)">
+                                <polygon points="490,16 560,54 490,92 420,54" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+                                <text x="490" y="58" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#1e293b">New User?</text>
+                            </g>
+
+                            <!-- 4. [Onboarding Screens] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="400" y="128" width="180" height="42" rx="10" fill="#dcfce7" stroke="#22c55e" stroke-width="1.5"/>
+                                <text x="490" y="154" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#14532d">Onboarding Screens</text>
+                            </g>
+
+                            <!-- 5. [Profile & Point Balance] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="392" y="196" width="196" height="42" rx="10" fill="#ffedd5" stroke="#f97316" stroke-width="1.5"/>
+                                <text x="490" y="222" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#7c2d12">Profile &amp; Point Balance</text>
+                            </g>
+
+                            <!-- 6. [Browse Reward Catalog] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="392" y="266" width="196" height="42" rx="10" fill="#f3e8ff" stroke="#a855f7" stroke-width="1.5"/>
+                                <text x="490" y="292" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#581c87">Browse Reward Catalog</text>
+                            </g>
+
+                            <!-- 7. Diamond: <Balance >= Cost?> -->
+                            <g filter="url(#softShadow)">
+                                <polygon points="490,334 585,372 490,410 395,372" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+                                <text x="490" y="376" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#1e293b">Balance &ge; Cost?</text>
+                            </g>
+
+                            <!-- 8. [Disable Redeem / Show Points Needed] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="634" y="346" width="206" height="52" rx="10" fill="#fee2e2" stroke="#ef4444" stroke-width="1.5"/>
+                                <text x="737" y="368" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#7f1d1d">Disable Redeem /</text>
+                                <text x="737" y="385" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#7f1d1d">Show Points Needed</text>
+                            </g>
+
+                            <!-- 9. [Confirm Redemption] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="398" y="442" width="184" height="40" rx="10" fill="#fce7f3" stroke="#ec4899" stroke-width="1.5"/>
+                                <text x="490" y="467" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#831843">Confirm Redemption</text>
+                            </g>
+
+                            <!-- 10. [Deduct Points & Issue Voucher] -->
+                            <g filter="url(#softShadow)">
+                                <rect x="372" y="508" width="236" height="42" rx="10" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.5"/>
+                                <text x="490" y="534" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1e3a8a">Deduct Points &amp; Issue Voucher</text>
+                            </g>
+                        </svg>
+                    </div>
+
+                    <!-- Key Edge Cases to Handle -->
+                    <div class="space-y-3">
+                        <h3 class="text-base font-bold text-slate-900">Key Edge Cases to Handle</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="p-4 rounded-xl bg-rose-50/60 border border-rose-200/80">
+                                <div class="flex items-center gap-2 text-rose-800 font-bold text-sm mb-1.5">
+                                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                                    <span>Concurrent Redemption (Race Condition)</span>
+                                </div>
+                                <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                                    Two users redeem the last item simultaneously; database row-level locking ensures only one succeeds while the second receives an "Out of Stock" alert without losing points.
+                                </p>
+                            </div>
+
+                            <div class="p-4 rounded-xl bg-amber-50/60 border border-amber-200/80">
+                                <div class="flex items-center gap-2 text-amber-800 font-bold text-sm mb-1.5">
+                                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"/></svg>
+                                    <span>Network Drop Mid-Redemption</span>
+                                </div>
+                                <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                                    Client uses an idempotency key per redemption attempt so retrying does not double-charge points.
+                                </p>
+                            </div>
+
+                            <div class="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200/80">
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-sm mb-1.5">
+                                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                                    <span>Incomplete Onboarding</span>
+                                </div>
+                                <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                                    If the user closes the app mid-onboarding, relaunching resumes at the incomplete onboarding step.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Section 6: Non-Functional Requirements (NFRs) -->
+                <section id="sec-6" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
+                    <div class="flex items-center gap-3 mb-6">
+                        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-600 font-bold text-sm border border-brand-100">6</span>
+                        <h2 class="text-xl font-bold text-slate-900">Non-Functional Requirements (NFRs)</h2>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="p-5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-3.5">
+                            <div class="p-2.5 rounded-lg bg-brand-100 text-brand-700 shrink-0">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-900 text-sm">Performance</h3>
+                                <p class="text-sm text-slate-600 mt-1">
+                                    Profile and Reward Catalog APIs must respond in <span class="font-mono font-semibold text-slate-900">less than 500 ms</span> under standard load.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="p-5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-3.5">
+                            <div class="p-2.5 rounded-lg bg-emerald-100 text-emerald-700 shrink-0">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-900 text-sm">Auditability</h3>
+                                <p class="text-sm text-slate-600 mt-1">
+                                    Every point addition or deduction must create an immutable audit record in the <code class="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-xs text-slate-800">point_transactions</code> table.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Section 7: Acceptance Criteria (Sample Gherkin Scenarios) -->
+                <section id="sec-7" class="scroll-mt-24 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
+                    <div class="flex items-center gap-3 mb-6">
+                        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-brand-50 text-brand-600 font-bold text-sm border border-brand-100">7</span>
+                        <h2 class="text-xl font-bold text-slate-900">Acceptance Criteria (Sample Gherkin Scenarios)</h2>
+                    </div>
+
+                    <div class="space-y-5">
+                        <!-- Scenario 1 -->
+                        <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-900 text-slate-100 shadow-sm">
+                            <div class="px-4 py-2.5 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+                                <span class="text-xs font-mono font-semibold text-emerald-400">Scenario 1: Successful Point Redemption</span>
+                                <span class="text-[11px] font-mono text-slate-400">Gherkin BDD</span>
+                            </div>
+                            <pre class="p-4 sm:p-5 text-xs sm:text-sm font-mono leading-relaxed overflow-x-auto"><code><span class="text-purple-400 font-semibold">Scenario:</span> Successful Point Redemption
+  <span class="text-sky-400 font-semibold">Given</span> the user is logged in and has a balance of <span class="text-amber-300">1,000</span> running points
+  <span class="text-sky-400 font-semibold">And</span> the reward item <span class="text-emerald-300">"Running Socks"</span> costs <span class="text-amber-300">600</span> points with stock greater than <span class="text-amber-300">0</span>
+  <span class="text-sky-400 font-semibold">When</span> the user selects <span class="text-emerald-300">"Running Socks"</span> and confirms redemption
+  <span class="text-sky-400 font-semibold">Then</span> the user's running point balance updates to <span class="text-amber-300">400</span> points
+  <span class="text-sky-400 font-semibold">And</span> a voucher code is generated in <span class="text-emerald-300">"My Rewards"</span>.</code></pre>
+                        </div>
+
+                        <!-- Scenario 2 -->
+                        <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-900 text-slate-100 shadow-sm">
+                            <div class="px-4 py-2.5 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+                                <span class="text-xs font-mono font-semibold text-amber-400">Scenario 2: Insufficient Points</span>
+                                <span class="text-[11px] font-mono text-slate-400">Gherkin BDD</span>
+                            </div>
+                            <pre class="p-4 sm:p-5 text-xs sm:text-sm font-mono leading-relaxed overflow-x-auto"><code><span class="text-purple-400 font-semibold">Scenario:</span> Insufficient Points
+  <span class="text-sky-400 font-semibold">Given</span> the user has <span class="text-amber-300">300</span> running points
+  <span class="text-sky-400 font-semibold">When</span> the user views a reward costing <span class="text-amber-300">600</span> points
+  <span class="text-sky-400 font-semibold">Then</span> the <span class="text-emerald-300">"Redeem"</span> button is disabled and displays <span class="text-emerald-300">"Need 300 more points"</span>.</code></pre>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Document Footer -->
+                <footer class="text-center text-xs text-slate-400 py-4">
+                    End of Document &bull; Running & Rewards Application (MVP) BRD v1.0
+                </footer>
+            </main>
+        </div>
+    </div>
+
+    <!-- Interactive Navigation & Utility Scripts -->
+    <script>
+        // Toast Notification Helper (Safe alternative to alert)
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'pointer-events-auto flex items-center gap-2.5 bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg border border-slate-700 transition-all duration-300 transform translate-y-2 opacity-0';
+            toast.innerHTML = `
+                <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                </svg>
+                <span>${message}</span>
+            `;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Copy full HTML source to clipboard
+        function copyDocumentHTML() {
+            try {
+                const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+                const textarea = document.createElement('textarea');
+                textarea.value = htmlContent;
+                textarea.style.position = 'fixed';
+                textarea.style.opacity = '0';
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                showToast('HTML source copied to clipboard!');
+            } catch (err) {
+                showToast('Unable to copy HTML automatically.');
+            }
+        }
+
+        // ScrollSpy & Reading Progress Indicator for <nav>
+        document.addEventListener('DOMContentLoaded', () => {
+            const sections = document.querySelectorAll('main section[id]');
+            const navLinks = document.querySelectorAll('.nav-link');
+            const mobileNavLinks = document.querySelectorAll('.mobile-nav-link');
+            const progressEl = document.getElementById('read-progress');
+
+            function updateActiveNav() {
+                const scrollPos = window.scrollY;
+                const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+                const progress = docHeight > 0 ? Math.min(100, Math.max(0, Math.round((scrollPos / docHeight) * 100))) : 100;
+                if (progressEl) progressEl.textContent = `${progress}%`;
+
+                let currentId = '';
+                sections.forEach(section => {
+                    const top = section.offsetTop - 130;
+                    if (scrollPos >= top) {
+                        currentId = section.getAttribute('id');
+                    }
+                });
+
+                navLinks.forEach(link => {
+                    link.classList.remove('active');
+                    if (link.getAttribute('href') === `#${currentId}`) {
+                        link.classList.add('active');
+                    }
+                });
+
+                mobileNavLinks.forEach(link => {
+                    if (link.getAttribute('href') === `#${currentId}`) {
+                        link.classList.add('bg-brand-600', 'text-white');
+                        link.classList.remove('text-slate-600');
+                    } else {
+                        link.classList.remove('bg-brand-600', 'text-white');
+                        link.classList.add('text-slate-600');
+                    }
+                });
+            }
+
+            window.addEventListener('scroll', updateActiveNav, { passive: true });
+            updateActiveNav();
+        });
+    </script>
+</body>
+</html>
