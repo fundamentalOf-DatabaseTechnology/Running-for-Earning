@@ -6,7 +6,9 @@ import {
   readIsOnboarded,
   readOnboardingStep,
   readUserId,
+  readUserProfile,
   writeIsOnboarded,
+  writeUserId,
   writeUserProfile,
   type UserProfile,
 } from './onboarding/storage';
@@ -63,6 +65,11 @@ export default function App() {
       heightCm: completed.height,
       weeklyGoalKm: completed.weeklyRunningGoal,
     });
+    // D1 fix: persist the DB-assigned id so the next launch reads the
+    // authoritative row (is_onboarded = true) and never re-shows onboarding.
+    if (user && typeof user.id === 'number') {
+      writeUserId(user.id);
+    }
     writeIsOnboarded(true);
     writeUserProfile(completed);
     clearOnboardingStep();
@@ -79,7 +86,9 @@ export default function App() {
   return (
     <OnboardingFlow
       initialStep={readOnboardingStep()}
-      initialProfile={profile ?? undefined}
+      // EC-1: a locally typed draft wins (most recent input); otherwise the
+      // DB row, otherwise nothing.
+      initialProfile={readUserProfile() ?? profile ?? undefined}
       onComplete={handleComplete}
     />
   );

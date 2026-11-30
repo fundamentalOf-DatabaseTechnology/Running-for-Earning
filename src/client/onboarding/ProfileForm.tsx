@@ -3,6 +3,11 @@ import { createEmptyProfile, isValidPastDate, type UserProfile } from './storage
 
 interface ProfileFormProps {
   initialProfile?: UserProfile;
+  /**
+   * Called on every field change so the caller can persist the draft
+   * (EC-1: a typed draft survives a relaunch mid-form).
+   */
+  onDraftChange?: (profile: UserProfile) => void;
   /** AC-6: called only when the submission passes AC-7 validation. */
   onSubmit: (profile: UserProfile) => void;
 }
@@ -18,12 +23,14 @@ const GENDER_OPTIONS = ['Female', 'Male', 'Non-binary', 'Prefer not to say'] as 
  * are non-empty and DOB is a valid past date. No min-age, range or unit
  * rules apply.
  */
-export default function ProfileForm({ initialProfile, onSubmit }: ProfileFormProps) {
+export default function ProfileForm({ initialProfile, onDraftChange, onSubmit }: ProfileFormProps) {
   const [profile, setProfile] = useState<UserProfile>(initialProfile ?? createEmptyProfile());
   const [errors, setErrors] = useState<string[]>([]);
 
   const update = (field: keyof UserProfile) => (value: string) => {
-    setProfile((prev) => ({ ...prev, [field]: value }));
+    const next = { ...profile, [field]: value };
+    setProfile(next);
+    onDraftChange?.(next);
   };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {

@@ -2,7 +2,13 @@ import { useState } from 'react';
 import Carousel from './Carousel';
 import ProfileForm from './ProfileForm';
 import PermissionsStep from './PermissionsStep';
-import { writeOnboardingStep, type OnboardingStep, type UserProfile } from './storage';
+import {
+  createEmptyProfile,
+  writeOnboardingStep,
+  writeUserProfile,
+  type OnboardingStep,
+  type UserProfile,
+} from './storage';
 
 /**
  * US-02 / FR-2.2–FR-2.5 flow orchestrator.
@@ -21,20 +27,19 @@ export default function OnboardingFlow({
   onComplete: (profile: UserProfile) => Promise<void>;
 }) {
   const [step, setStep] = useState<OnboardingStep>(initialStep);
-  const [profile, setProfile] = useState<UserProfile>(initialProfile ?? {
-    displayName: '',
-    gender: '',
-    dateOfBirth: '',
-    weight: '',
-    height: '',
-    weeklyRunningGoal: '',
-  });
+  const [profile, setProfile] = useState<UserProfile>(initialProfile ?? createEmptyProfile());
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(false);
 
   const goTo = (next: OnboardingStep) => {
     setStep(next);
     writeOnboardingStep(next);
+  };
+
+  /** EC-1: persist the typed draft on every change so a relaunch resumes mid-form. */
+  const updateDraft = (next: UserProfile) => {
+    setProfile(next);
+    writeUserProfile(next);
   };
 
   const handleComplete = async (finalProfile: UserProfile) => {
@@ -62,8 +67,9 @@ export default function OnboardingFlow({
           )}
           <ProfileForm
             initialProfile={profile}
+            onDraftChange={updateDraft}
             onSubmit={(next) => {
-              setProfile(next);
+              updateDraft(next);
               goTo('permissions');
             }}
           />

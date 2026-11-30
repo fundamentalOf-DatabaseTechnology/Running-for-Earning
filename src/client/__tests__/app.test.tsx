@@ -114,6 +114,62 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
   });
 
+  it('AC-2 (regression, D1): completing onboarding persists the user id; a relaunch shows the dashboard, not onboarding, and never POSTs twice', async () => {
+    // Fresh user: NO user_id pre-seeded — exercises the real
+    // completion-to-relaunch transition end to end.
+    window.localStorage.setItem('is_onboarded', 'false');
+    mockFetchUser.mockResolvedValue(onboardedUser); // DB row after completion
+    mockSubmitOnboarding.mockResolvedValue(onboardedUser);
+
+    const user = userEvent.setup();
+    const firstLaunch = render(<App />);
+
+    // Complete onboarding.
+    await screen.findByText('Track Runs');
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.clear(screen.getByLabelText('Display Name'));
+    await user.type(screen.getByLabelText('Display Name'), 'Runner Two');
+    await user.selectOptions(screen.getByLabelText('Gender'), 'Prefer not to say');
+    fireEvent.change(screen.getByLabelText('Date of Birth'), {
+      target: { value: '1995-03-03' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByTestId('permissions-finish'));
+    await screen.findByTestId('dashboard-display-name');
+
+    // The returned DB id is now cached for the next launch.
+    expect(mockSubmitOnboarding).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('user_id')).toBe(String(onboardedUser.id));
+    expect(readIsOnboarded()).toBe(true);
+
+    // Relaunch: onboarded users bypass onboarding entirely; no duplicate POST.
+    firstLaunch.unmount();
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+    expect(mockFetchUser).toHaveBeenCalledWith(onboardedUser.id);
+    expect(mockSubmitOnboarding).toHaveBeenCalledTimes(1);
+  });
+
+  it('EC-1: a typed profile draft survives a relaunch mid-form (draft persistence)', async () => {
+    // Brand-new user, no DB record: gate goes straight to onboarding.
+    window.localStorage.setItem('is_onboarded', 'false');
+    const user = userEvent.setup();
+    const firstLaunch = render(<App />);
+
+    await screen.findByText('Track Runs');
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.type(screen.getByLabelText('Display Name'), 'Draft Runner');
+    await user.type(screen.getByLabelText('Weekly Running Goal (optional)'), '30');
+    firstLaunch.unmount(); // abandon mid-form
+
+    // Relaunch: resumes at the profile step with the typed draft restored.
+    render(<App />);
+    expect(await screen.findByLabelText('Display Name')).toHaveValue('Draft Runner');
+    expect(screen.getByLabelText('Weekly Running Goal (optional)')).toHaveValue('30');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+  });
+
   it('EC-2: abandoning before submitting the profile form leaves is_onboarded false', async () => {
     window.localStorage.setItem('is_onboarded', 'false');
     window.localStorage.setItem('user_id', '8');
