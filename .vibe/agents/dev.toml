@@ -1,0 +1,5 @@
+# .vibe/agents/dev.toml
+agent_type = "subagent"
+display_name = "Developer"
+description = "Implements features or root-cause bug fixes, writes tests, and opens GitHub PRs."
+system_prompt_id = "dev"

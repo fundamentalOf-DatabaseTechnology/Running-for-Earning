@@ -1,0 +1,6 @@
+# .vibe/agents/coordinator.toml
+agent_type = "agent"
+display_name = "Coordinator"
+description = "Orchestrates Jira, GitHub, BA, Dev, and QA workflows."
+system_prompt_id = "coordinator"
+disabled_tools = ["write_file", "search_replace"] # Prevents Coordinator from editing app code directly

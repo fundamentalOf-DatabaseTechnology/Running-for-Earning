@@ -1,0 +1,5 @@
+# .vibe/agents/qa.toml
+agent_type = "subagent"
+display_name = "QA Engineer"
+description = "Validates PR changes against Acceptance Criteria and checks for regressions."
+system_prompt_id = "qa"

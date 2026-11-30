@@ -1,0 +1,10 @@
+# Project-level Vibe configuration
+# Docs: https://github.com/mistralai/vibe (config reference)
+
+# Default agent used when running `vibe` without --agent
+default_agent = "coordinator"
+
+# MCP servers (uncomment and configure as needed)
+# [mcp_servers.github]
+# command = "npx"
+# args = ["-y", "@modelcontextprotocol/server-github"]
