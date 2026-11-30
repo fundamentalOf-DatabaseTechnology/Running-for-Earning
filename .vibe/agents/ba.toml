@@ -1,0 +1,6 @@
+# .vibe/agents/ba.toml
+agent_type = "subagent"
+display_name = "Business Analyst"
+description = "Refines Jira requirements into Acceptance Criteria or scopes bug reproduction."
+system_prompt_id = "ba"
+safety = "safe"
