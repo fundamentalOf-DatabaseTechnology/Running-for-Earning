@@ -1,350 +1,357 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>KAN-4 · US-01 Login — Web UI Mockup (Clean &amp; Light)</title>
-<style>
-  /* ============================================================
-     DESIGN TOKENS — identical to kan5-onboarding.html (1:1 reuse)
-     ============================================================ */
-  :root {
-    /* Color */
-    --color-green-700: #15803D;   /* primary action bg / accent text (AA on white) */
-    --color-green-600: #16A34A;   /* brand accent, icons, active states */
-    --color-green-500: #22C55E;   /* decorative highlights, gradients */
-    --color-green-100: #DCFCE7;   /* tint fills (icon chips, soft badges) */
-    --color-green-50:  #F0FDF4;   /* soft tint background (demo helper, navbar tint) */
-    --color-ink-900:   #0F172A;   /* headings, primary text */
-    --color-ink-600:   #475569;   /* body text */
-    --color-ink-400:   #94A3B8;   /* placeholders, muted captions */
-    --color-surface:   #FFFFFF;   /* cards, navbar */
-    --color-bg:        #F4F6F8;   /* app background */
-    --color-border:    #E2E8F0;   /* input borders, dividers */
-    --color-error:     #DC2626;   /* validation error text */
-    --color-error-bg:  #FEF2F2;   /* error banner / error field tint */
-    --color-error-border: #FECACA;
-
-    /* Radius */
-    --radius-card: 24px;
-    --radius-control: 14px;
-    --radius-chip: 999px;
-
-    /* Type scale (px / line-height) */
-    --fs-display: 28px;  --lh-display: 1.2;   /* screen titles / greeting (32px at ≥1024px) */
-    --fs-title:   22px;  --lh-title: 1.25;    /* card titles, section heads */
-    --fs-body:    15px;  --lh-body: 1.5;      /* body copy, inputs */
-    --fs-caption: 13px;  --lh-caption: 1.4;   /* hints, labels-as-caption */
-
-    /* Spacing scale (base 4) */
-    --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
-    --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
-    --space-12: 48px; --space-16: 64px;
-
-    /* Elevation */
-    --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.06);
-    --shadow-hero: 0 12px 28px rgba(21, 128, 61, 0.35);
-
-    /* Layout */
-    --content-max: 1120px;   /* page content max width */
-    --form-max: 560px;       /* centered form column */
-    --navbar-h: 64px;
-  }
-
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    background:
-      radial-gradient(1400px 500px at 15% -10%, #F0FDF4 0%, transparent 55%),
-      var(--color-bg);
-    color: var(--color-ink-900);
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-  }
-
-  /* ---------- Focus & shared controls (same as KAN-5) ---------- */
-  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
-  [tabindex]:focus-visible {
-    outline: 3px solid var(--color-green-600);
-    outline-offset: 2px;
-    border-radius: 6px;
-  }
-  input:focus-visible { outline-offset: 0; border-radius: var(--radius-control); }
-
-  .btn {
-    font: inherit; font-size: var(--fs-body); font-weight: 700;
-    border: none; border-radius: var(--radius-control);
-    padding: 14px 28px; cursor: pointer;
-    transition: transform .12s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
-    text-align: center;
-  }
-  .btn:active { transform: scale(0.98); }
-  .btn-primary { background: var(--color-green-700); color: #fff; box-shadow: var(--shadow-card); }
-  .btn-primary:hover { background: #166534; }
-  .btn[disabled] { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
-
-  .card {
-    background: var(--color-surface);
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-card);
-    padding: var(--space-6);
-  }
-
-  /* ============================================================
-     TOP NAVBAR — identical to KAN-5 (brand left, placeholders right)
-     ============================================================ */
-  .navbar {
-    position: sticky; top: 0; z-index: 20;
-    height: var(--navbar-h);
-    background: var(--color-surface);
-    border-bottom: 1px solid var(--color-border);
-  }
-  .navbar-inner {
-    max-width: var(--content-max); margin: 0 auto; height: 100%;
-    padding: 0 var(--space-6);
-    display: flex; align-items: center; justify-content: space-between; gap: var(--space-6);
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -0.01em; }
-  .brand-mark {
-    width: 34px; height: 34px; border-radius: 10px; flex: none;
-    background: linear-gradient(135deg, var(--color-green-700), var(--color-green-500));
-    display: flex; align-items: center; justify-content: center;
-  }
-  .brand-mark svg { width: 20px; height: 20px; }
-  .nav-right { display: flex; align-items: center; gap: var(--space-5); }
-  .nav-links { display: flex; align-items: center; gap: var(--space-2); }
-  .nav-link {
-    font-size: var(--fs-body); font-weight: 600; color: var(--color-ink-600);
-    padding: 8px 14px; border-radius: var(--radius-control);
-  }
-  .nav-link:hover { color: var(--color-ink-900); background: rgba(15,23,42,0.05); }
-
-  /* ============================================================
-     SCREEN — login: centered column in a white card (KAN-5 form)
-     ============================================================ */
-  .screen { flex: 1; width: 100%; max-width: var(--content-max); margin: 0 auto;
-    padding: var(--space-10) var(--space-6) var(--space-12); }
-  .login-wrap { max-width: 420px; margin: 0 auto; }
-  .screen-head { margin-bottom: var(--space-8); text-align: center; }
-  .screen-head .eyebrow {
-    font-size: var(--fs-caption); font-weight: 700; letter-spacing: 0.08em;
-    text-transform: uppercase; color: var(--color-green-700);
-  }
-  .screen-head h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; margin-top: 6px; }
-  .screen-head .sub { color: var(--color-ink-600); font-size: var(--fs-body); margin-top: 8px; }
-
-  .login-card { padding: var(--space-8); }
-
-  /* ---------- Error banner: generic + lockout states ---------- */
-  .error-banner {
-    background: var(--color-error-bg); border: 1px solid var(--color-error-border);
-    border-radius: var(--radius-control); padding: var(--space-3) var(--space-4);
-    margin-bottom: var(--space-4);
-  }
-  .error-banner[hidden] { display: none; }
-  .error-banner p {
-    display: flex; gap: 8px; align-items: flex-start;
-    color: var(--color-error); font-size: var(--fs-caption); font-weight: 600;
-    line-height: var(--lh-caption);
-  }
-  .error-banner p::before {
-    content: ""; flex: none; width: 14px; height: 14px; margin-top: 2px;
-    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M7 0a7 7 0 1 0 0 14A7 7 0 0 0 7 0Zm.9 10.6H6.1V9.2h1.8v1.4Zm0-2.6H6.1V3.4h1.8V8Z" fill="%23DC2626"/></svg>');
-    background-size: contain; background-repeat: no-repeat;
-  }
-
-  /* ---------- Fields: identical to KAN-5 profile form ---------- */
-  .field { margin-bottom: var(--space-4); }
-  .field label {
-    display: block; font-size: var(--fs-caption); font-weight: 700;
-    color: var(--color-ink-900); margin-bottom: 6px;
-  }
-  .field input {
-    width: 100%; font: inherit; font-size: var(--fs-body); color: var(--color-ink-900);
-    background: var(--color-surface); border: 1.5px solid var(--color-border);
-    border-radius: var(--radius-control); padding: 13px 14px;
-    transition: border-color .15s ease, box-shadow .15s ease;
-  }
-  .field input::placeholder { color: var(--color-ink-400); }
-  .field input:hover { border-color: #CBD5E1; }
-  .field input:focus {
-    border-color: var(--color-green-600); outline: none;
-    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
-  }
-  .field.is-invalid input { border-color: var(--color-error); background: var(--color-error-bg); }
-  .field .field-error {
-    display: none; color: var(--color-error); font-size: var(--fs-caption);
-    font-weight: 600; margin-top: 5px;
-  }
-  .field.is-invalid .field-error { display: flex; align-items: center; gap: 5px; }
-  .field-error::before {
-    content: ""; width: 12px; height: 12px; flex: none;
-    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M7 0a7 7 0 1 0 0 14A7 7 0 0 0 7 0Zm.9 10.6H6.1V9.2h1.8v1.4Zm0-2.6H6.1V3.4h1.8V8Z" fill="%23DC2626"/></svg>');
-    background-size: contain; background-repeat: no-repeat;
-  }
-
-  .login-submit { width: 100%; margin-top: var(--space-2); }
-
-  .login-footnote {
-    margin-top: var(--space-4); text-align: center;
-    font-size: var(--fs-caption); color: var(--color-ink-400);
-  }
-
-  /* ============================================================
-     DEMO-ONLY state switcher (not part of the real UI)
-     ============================================================ */
-  .demo-toggle-row {
-    display: flex; align-items: center; gap: 12px;
-    margin-top: var(--space-5);
-    padding: 12px 16px; border-radius: var(--radius-control);
-    background: var(--color-green-50); border: 1px dashed var(--color-green-600);
-  }
-  .demo-toggle-row p { font-size: var(--fs-caption); color: var(--color-ink-600); flex: 1; }
-  .switch {
-    position: relative; width: 42px; height: 24px; flex: none;
-    border-radius: var(--radius-chip); border: none; cursor: pointer;
-    background: #CBD5E1; transition: background-color .2s ease;
-  }
-  .switch::after {
-    content: ""; position: absolute; top: 3px; left: 3px;
-    width: 18px; height: 18px; border-radius: 999px; background: #fff;
-    box-shadow: 0 1px 3px rgba(15,23,42,.25);
-    transition: transform .2s ease;
-  }
-  .switch[aria-pressed="true"] { background: var(--color-green-600); }
-  .switch[aria-pressed="true"]::after { transform: translateX(18px); }
-
-  @media (max-width: 640px) {
-    .screen { padding: var(--space-6) var(--space-4) var(--space-8); }
-    .screen-head h1 { font-size: var(--fs-display); }
-    .login-card { padding: var(--space-5); }
-  }
-</style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KAN-4 · US-01 Login — StrideRewards MVP Mockup (per running_rewards_web_application_mvp.html)</title>
+    <!-- Inter & JetBrains Mono Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff', 100: '#e0e7ff', 500: '#6366f1',
+                            600: '#4f46e5', 700: '#4338ca', 900: '#1e1b4b',
+                        },
+                        volt: { 400: '#a3e635', 500: '#84cc16' }
+                    }
+                }
+            }
+        }
+    </script>
 </head>
-<body>
-  <header class="navbar" data-testid="navbar">
-    <div class="navbar-inner">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none">
-            <path d="M4 17c3.5-.7 5.5-3.5 7.5-6.3 1.7-2.4 3.4-3.7 6-3.7" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
-            <path d="M3.5 20h17" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
-            <circle cx="17.5" cy="5.5" r="1.8" fill="#FFFFFF"/>
-          </svg>
-        </span>
-        Running &amp; Rewards
-      </div>
-      <div class="nav-right">
-        <nav class="nav-links" aria-label="Main navigation (visual placeholders)">
-          <span class="nav-link">Dashboard</span>
-          <span class="nav-link">Rewards</span>
-          <span class="nav-link">Profile</span>
-        </nav>
-      </div>
-    </div>
-  </header>
+<body class="font-sans">
+<!-- =====================================================================
+     KAN-4 / US-01 LOGIN MOCKUP — extracted 1:1 from
+     project-docs/running_rewards_web_application_mvp.html (VIEW 1: AUTH).
+     Demo helpers below (Simulate Failed Login, One-Click BRD Demo Logins,
+     Unlock Account QA Reset) are PROTOTYPE-ONLY and are NOT implemented in
+     the real app.
+     ===================================================================== -->
+<div class="min-h-screen flex-1 flex flex-col lg:flex-row bg-white">
+    <!-- Left Athletic/Fintech Brand Panel (Desktop) -->
+    <div class="lg:w-5/12 xl:w-1/2 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
+        <div class="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none"></div>
+        <div class="absolute -left-24 -bottom-24 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
 
-  <main class="screen">
-    <div class="login-wrap">
-      <div class="screen-head">
-        <span class="eyebrow">Runner sign-in</span>
-        <h1>Welcome back</h1>
-        <p class="sub">Log in to track runs, earn points, and claim your rewards.</p>
-      </div>
-
-      <div class="card login-card">
-        <!-- Generic invalid-credentials error state (AC-2/AC-4) -->
-        <div class="error-banner" id="errorCredentials" role="alert" hidden>
-          <p>Invalid email or password</p>
+        <!-- Brand Header -->
+        <div class="relative z-10 flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            </div>
+            <div>
+                <span class="text-xl font-extrabold tracking-tight">StrideRewards</span>
+                <span class="ml-2 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white/10 text-indigo-200 border border-white/15">MVP v1.0</span>
+            </div>
         </div>
 
-        <!-- Lockout error state (AC-5) -->
-        <div class="error-banner" id="errorLockout" role="alert" hidden>
-          <p>Too many failed login attempts. Account temporarily locked. Try again in 15 minutes.</p>
+        <!-- Value Prop Copy -->
+        <div class="relative z-10 my-10 lg:my-0 space-y-6 max-w-lg">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-volt-400/15 border border-volt-400/30 text-volt-400 text-xs font-semibold">
+                <span class="w-2 h-2 rounded-full bg-volt-400 animate-pulse"></span>
+                <span>Every Kilometer Earns Real Gear</span>
+            </div>
+            <h1 class="text-3xl sm:text-4xl xl:text-5xl font-extrabold tracking-tight leading-[1.15]">
+                Turn your daily miles into tangible rewards.
+            </h1>
+            <p class="text-slate-300 text-sm sm:text-base leading-relaxed">
+                Sync runs seamlessly, monitor your real-time running point ledger, and redeem points atomically for performance running socks, hydration flasks, and race passes.
+            </p>
+
+            <!-- Feature Pills -->
+            <div class="grid grid-cols-3 gap-3 pt-2">
+                <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                    <p class="font-mono text-lg font-extrabold text-volt-400">+20 PTS</p>
+                    <p class="text-xs text-slate-300 mt-0.5">Per Kilometer</p>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                    <p class="font-mono text-lg font-extrabold text-white">12 Mos</p>
+                    <p class="text-xs text-slate-300 mt-0.5">Point Validity</p>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                    <p class="font-mono text-lg font-extrabold text-indigo-300">Instant</p>
+                    <p class="text-xs text-slate-300 mt-0.5">Digital Vouchers</p>
+                </div>
+            </div>
         </div>
 
-        <form id="loginForm" novalidate>
-          <div class="field" id="field-email">
-            <label for="login-email">Email</label>
-            <input type="email" id="login-email" name="email" placeholder="you@example.com"
-                   autocomplete="email" aria-describedby="err-email" />
-            <p class="field-error" id="err-email">Email is required.</p>
-          </div>
-
-          <div class="field" id="field-password">
-            <label for="login-password">Password</label>
-            <input type="password" id="login-password" name="password" placeholder="Your password"
-                   autocomplete="current-password" aria-describedby="err-password" />
-            <p class="field-error" id="err-password">Password is required.</p>
-          </div>
-
-          <button type="submit" class="btn btn-primary login-submit" id="loginSubmit">Log in</button>
-          <p class="login-footnote">Sessions stay active for 24 hours of use.</p>
-        </form>
-      </div>
-
-      <!-- Demo-only: preview each state; not part of the real UI -->
-      <div class="demo-toggle-row">
-        <p>Demo: preview a state</p>
-        <select id="statePicker" aria-label="Pick a mockup state to preview">
-          <option value="default">Default</option>
-          <option value="empty">Empty field (inline)</option>
-          <option value="malformed">Malformed email (inline)</option>
-          <option value="credentials">Invalid credentials (banner)</option>
-          <option value="lockout">Lockout (banner)</option>
-          <option value="pending">Pending (button disabled)</option>
-        </select>
-      </div>
+        <!-- Footer Note -->
+        <div class="relative z-10 text-xs text-slate-400 flex items-center justify-between">
+            <span>BRD v1.0 Compliant Web Application</span>
+            <span class="font-mono">JWT + Atomic Ledger</span>
+        </div>
     </div>
-  </main>
+
+    <!-- Right Authentication Form Panel -->
+    <div class="lg:w-7/12 xl:w-1/2 flex items-center justify-center p-6 sm:p-10 lg:p-14 bg-slate-50">
+        <div class="w-full max-w-md bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-6 sm:p-8 space-y-6">
+            <!-- Auth Mode Switcher (registration out of scope for KAN-4) -->
+            <div>
+                <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-2xl text-sm font-semibold">
+                    <button type="button" class="py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition">Sign In</button>
+                    <button type="button" disabled title="Coming soon" aria-label="Create Account (coming soon)"
+                            class="py-2.5 rounded-xl text-slate-500 transition cursor-not-allowed opacity-60">Create Account</button>
+                </div>
+                <h2 class="text-2xl font-extrabold text-slate-900 mt-5">Welcome back, runner</h2>
+                <p class="text-sm text-slate-500 mt-1">Sign in with your email and password to access your rewards.</p>
+            </div>
+
+            <!-- FR-1.2 Account Lockout Banner -->
+            <div id="auth-lockout-alert" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-2">
+                <div class="flex items-start gap-2.5">
+                    <svg class="w-5 h-5 text-rose-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                    <div class="flex-1">
+                        <p class="font-bold text-sm text-rose-800">Account Temporarily Locked (FR-1.2)</p>
+                        <p class="mt-0.5 leading-relaxed text-rose-700">
+                            5 consecutive failed login attempts detected. Please wait <span id="lockout-countdown" class="font-mono font-bold bg-rose-100 px-1.5 py-0.5 rounded">15:00</span> before retrying.
+                        </p>
+                    </div>
+                </div>
+                <div class="pt-1 flex justify-end">
+                    <!-- MOCKUP-ONLY: QA unlock helper, never implemented in the app -->
+                    <button type="button" onclick="clearAccountLockout()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition">
+                        Unlock Account (QA Reset)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Generic invalid-credentials error (replaces the doc's toast for the web MVP) -->
+            <div id="auth-credentials-alert" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs">
+                <p class="font-bold text-sm text-rose-800">Invalid email or password</p>
+                <p class="mt-0.5 leading-relaxed text-rose-700">Check your credentials and try again. The error does not reveal which field was wrong.</p>
+            </div>
+
+            <!-- Login Form -->
+            <form id="auth-form" novalidate class="space-y-4">
+                <div>
+                    <label for="input-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Address</label>
+                    <input id="input-email" type="email" placeholder="runner@example.com" autocomplete="email"
+                           class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                    <p id="err-email" class="hidden mt-1.5 text-xs font-semibold text-rose-600"></p>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="input-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600">Password</label>
+                        <span id="failed-attempt-pill" class="hidden font-mono text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                            Failed Attempts: 0/5
+                        </span>
+                    </div>
+                    <div class="relative">
+                        <input id="input-password" type="password" placeholder="Enter your password" autocomplete="current-password"
+                               class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm pr-11 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                        <button type="button" onclick="togglePasswordInput()" aria-label="Toggle password visibility"
+                                class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                        </button>
+                    </div>
+                    <p id="err-password" class="hidden mt-1.5 text-xs font-semibold text-rose-600"></p>
+
+                    <!-- FR-1.2 Live Password Validation Checklist (informational on login) -->
+                    <div class="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Password Security Rules (FR-1.2)</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs">
+                            <div id="pwd-rule-len" class="flex items-center gap-1.5 text-slate-400 font-medium">
+                                <span class="w-4 h-4 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[10px] font-bold">&bull;</span>
+                                <span>8+ chars</span>
+                            </div>
+                            <div id="pwd-rule-upper" class="flex items-center gap-1.5 text-slate-400 font-medium">
+                                <span class="w-4 h-4 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[10px] font-bold">&bull;</span>
+                                <span>1 uppercase</span>
+                            </div>
+                            <div id="pwd-rule-num" class="flex items-center gap-1.5 text-slate-400 font-medium">
+                                <span class="w-4 h-4 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[10px] font-bold">&bull;</span>
+                                <span>1 number</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" id="auth-submit-btn" class="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-200 transition active:scale-[0.99]">
+                    Sign In &amp; Open Dashboard
+                </button>
+            </form>
+
+            <!-- PROTOTYPE-ONLY helpers (not implemented in the real app) -->
+            <div class="flex items-center justify-between text-xs pt-1">
+                <span class="text-slate-400">Test security lockout:</span>
+                <button type="button" onclick="simulateWrongPasswordAttempt()" class="font-semibold text-rose-600 hover:text-rose-800 hover:underline transition">
+                    Simulate Failed Login (+1)
+                </button>
+            </div>
+
+            <div class="pt-4 border-t border-slate-200/80 space-y-2.5">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center">One-Click BRD Demo Logins</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button type="button" class="p-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-left transition">
+                        <span class="block text-xs font-bold text-indigo-950">Existing Runner</span>
+                        <span class="block font-mono text-[11px] font-semibold text-indigo-600 mt-0.5">1,250 PTS &bull; Onboarded</span>
+                    </button>
+                    <button type="button" class="p-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-left transition">
+                        <span class="block text-xs font-bold text-emerald-950">New Runner</span>
+                        <span class="block font-mono text-[11px] font-semibold text-emerald-600 mt-0.5">is_onboarded = false</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Demo-only: preview each state; not part of the real UI -->
+            <div class="p-3 rounded-xl bg-indigo-50 border border-dashed border-indigo-300 flex items-center gap-3">
+                <p class="text-xs text-indigo-900 flex-1">Demo: preview a state</p>
+                <select id="statePicker" aria-label="Pick a mockup state to preview"
+                        class="text-xs font-semibold rounded-lg border border-indigo-200 px-2 py-1.5 bg-white text-indigo-900">
+                    <option value="default">Default</option>
+                    <option value="empty">Empty field (inline)</option>
+                    <option value="malformed">Malformed email (inline)</option>
+                    <option value="credentials">Invalid credentials (banner)</option>
+                    <option value="lockout">Lockout + countdown (banner)</option>
+                    <option value="attempts">Failed attempts pill (2/5)</option>
+                    <option value="pending">Pending (button disabled)</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script>
 (function () {
-  var statePicker = document.getElementById('statePicker');
-  var emailField = document.getElementById('field-email');
-  var passwordField = document.getElementById('field-password');
-  var emailInput = document.getElementById('login-email');
-  var passwordInput = document.getElementById('login-password');
-  var emailError = document.getElementById('err-email');
-  var passwordError = document.getElementById('err-password');
-  var bannerCredentials = document.getElementById('errorCredentials');
-  var bannerLockout = document.getElementById('errorLockout');
-  var submit = document.getElementById('loginSubmit');
+    var MAX_ATTEMPTS = 5;
+    var LOCKOUT_SECONDS = 15 * 60;
+    var state = { failedAttempts: 0, lockoutUntil: null, countdownTimer: null, pending: false };
 
-  function setInvalid(field, input, error, message) {
-    field.classList.toggle('is-invalid', message !== null);
-    error.textContent = message || error.dataset.defaultText || error.textContent;
-    error.dataset.defaultText = error.dataset.defaultText || error.textContent;
-    if (message !== null) error.textContent = message;
-    input.setAttribute('aria-invalid', message !== null ? 'true' : 'false');
-  }
+    var el = {
+        email: document.getElementById('input-email'),
+        password: document.getElementById('input-password'),
+        errEmail: document.getElementById('err-email'),
+        errPassword: document.getElementById('err-password'),
+        pill: document.getElementById('failed-attempt-pill'),
+        lockoutAlert: document.getElementById('auth-lockout-alert'),
+        credentialsAlert: document.getElementById('auth-credentials-alert'),
+        countdown: document.getElementById('lockout-countdown'),
+        submit: document.getElementById('auth-submit-btn'),
+        rules: { len: document.getElementById('pwd-rule-len'), upper: document.getElementById('pwd-rule-upper'), num: document.getElementById('pwd-rule-num') }
+    };
 
-  function applyState(state) {
-    setInvalid(emailField, emailInput, emailError, null);
-    setInvalid(passwordField, passwordInput, passwordError, null);
-    bannerCredentials.hidden = true;
-    bannerLockout.hidden = true;
-    submit.disabled = false;
-    submit.textContent = 'Log in';
-
-    if (state === 'empty') {
-      setInvalid(emailField, emailInput, emailError, 'Email is required.');
-    } else if (state === 'malformed') {
-      setInvalid(emailField, emailInput, emailError, 'Enter a valid email address.');
-    } else if (state === 'credentials') {
-      bannerCredentials.hidden = false;
-    } else if (state === 'lockout') {
-      bannerLockout.hidden = false;
-    } else if (state === 'pending') {
-      submit.disabled = true;
-      submit.textContent = 'Logging in…';
+    function setRule(node, met) {
+        node.classList.toggle('text-emerald-600', met);
+        node.classList.toggle('text-slate-400', !met);
+        var chip = node.querySelector('span');
+        chip.className = 'w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ' +
+            (met ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500');
+        chip.textContent = met ? '\u2713' : '\u2022';
     }
-  }
 
-  statePicker.addEventListener('change', function () { applyState(statePicker.value); });
-  applyState('default');
+    function checkPasswordPolicy() {
+        var value = el.password.value;
+        setRule(el.rules.len, value.length >= 8);
+        setRule(el.rules.upper, /[A-Z]/.test(value));
+        setRule(el.rules.num, /[0-9]/.test(value));
+    }
+
+    function updateAttemptPill() {
+        if (state.failedAttempts > 0) {
+            el.pill.classList.remove('hidden');
+            el.pill.textContent = 'Failed Attempts: ' + state.failedAttempts + '/' + MAX_ATTEMPTS;
+        } else {
+            el.pill.classList.add('hidden');
+        }
+    }
+
+    function stopCountdown() {
+        if (state.countdownTimer !== null) { clearInterval(state.countdownTimer); state.countdownTimer = null; }
+    }
+
+    function updateLockoutUI() {
+        var locked = state.lockoutUntil !== null && Date.now() < state.lockoutUntil;
+        el.lockoutAlert.classList.toggle('hidden', !locked);
+        el.submit.disabled = locked || state.pending;
+        el.submit.classList.toggle('opacity-50', locked);
+        el.submit.classList.toggle('cursor-not-allowed', locked);
+        stopCountdown();
+        if (locked) {
+            var tick = function () {
+                var remainingMs = Math.max(0, state.lockoutUntil - Date.now());
+                var mins = Math.floor(remainingMs / 60000);
+                var secs = Math.floor((remainingMs % 60000) / 1000);
+                el.countdown.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+                if (remainingMs <= 0) {
+                    state.lockoutUntil = null;
+                    state.failedAttempts = 0;
+                    updateAttemptPill();
+                    updateLockoutUI();
+                }
+            };
+            tick();
+            state.countdownTimer = setInterval(tick, 1000);
+        }
+    }
+
+    window.clearAccountLockout = function () {
+        state.lockoutUntil = null;
+        state.failedAttempts = 0;
+        updateAttemptPill();
+        updateLockoutUI();
+    };
+
+    window.simulateWrongPasswordAttempt = function () {
+        state.failedAttempts += 1;
+        if (state.failedAttempts >= MAX_ATTEMPTS) {
+            state.lockoutUntil = Date.now() + LOCKOUT_SECONDS * 1000;
+        }
+        updateAttemptPill();
+        updateLockoutUI();
+    };
+
+    window.togglePasswordInput = function () {
+        el.password.type = el.password.type === 'password' ? 'text' : 'password';
+    };
+
+    function applyState(name) {
+        state.failedAttempts = 0;
+        state.lockoutUntil = null;
+        state.pending = false;
+        el.credentialsAlert.classList.add('hidden');
+        el.errEmail.classList.add('hidden');
+        el.errPassword.classList.add('hidden');
+        el.submit.textContent = 'Sign In & Open Dashboard';
+        updateAttemptPill();
+        updateLockoutUI();
+
+        if (name === 'empty') {
+            el.errEmail.textContent = 'Email is required.';
+            el.errEmail.classList.remove('hidden');
+        } else if (name === 'malformed') {
+            el.errEmail.textContent = 'Enter a valid email address.';
+            el.errEmail.classList.remove('hidden');
+        } else if (name === 'credentials') {
+            el.credentialsAlert.classList.remove('hidden');
+        } else if (name === 'lockout') {
+            state.failedAttempts = MAX_ATTEMPTS;
+            state.lockoutUntil = Date.now() + LOCKOUT_SECONDS * 1000;
+            updateAttemptPill();
+            updateLockoutUI();
+        } else if (name === 'attempts') {
+            state.failedAttempts = 2;
+            updateAttemptPill();
+        } else if (name === 'pending') {
+            state.pending = true;
+            el.submit.disabled = true;
+            el.submit.textContent = 'Signing in\u2026';
+        }
+        checkPasswordPolicy();
+    }
+
+    document.getElementById('statePicker').addEventListener('change', function (e) { applyState(e.target.value); });
+    el.password.addEventListener('input', checkPasswordPolicy);
+    applyState('default');
 })();
 </script>
 </body>

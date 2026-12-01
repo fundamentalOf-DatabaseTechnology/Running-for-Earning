@@ -37,49 +37,70 @@ describe('validateLoginInput (AC-3 + malformed email edge case)', () => {
   });
 });
 
-describe('LoginForm styling per kan4-login.html mockup', () => {
-  it('renders the mockup screen: eyebrow, "Welcome back" headline, and card', () => {
+describe('LoginForm layout per running_rewards_web_application_mvp.html (VIEW 1)', () => {
+  it('renders the split-screen hero with the doc headline', () => {
     render(<LoginForm onSuccess={vi.fn()} />);
-    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
-    expect(screen.getByText('Runner sign-in')).toBeInTheDocument();
-    expect(screen.getByTestId('login-form').closest('.form-card')).not.toBeNull();
-    expect(screen.getByTestId('login-form').closest('.card')).not.toBeNull();
+    expect(screen.getByTestId('auth-view')).toBeInTheDocument();
+    expect(screen.getByTestId('auth-hero')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Turn your daily miles into tangible rewards.' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Every Kilometer Earns Real Gear')).toBeInTheDocument();
+    expect(screen.getByText('BRD v1.0 Compliant Web Application')).toBeInTheDocument();
   });
 
-  it('uses the shared primary-button classes and full-width submit', () => {
+  it('shows the card heading and the auth mode switcher with Create Account disabled', () => {
     render(<LoginForm onSuccess={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Welcome back, runner' })).toBeInTheDocument();
+    expect(screen.getByTestId('auth-tab-signin')).toHaveClass('is-active');
+    const registerTab = screen.getByTestId('auth-tab-register');
+    expect(registerTab).toBeDisabled();
+    expect(registerTab).toHaveAttribute('title', 'Coming soon');
+    expect(registerTab).toHaveAttribute('aria-label', 'Create Account (coming soon)');
+  });
+
+  it('labels use the doc copy and the submit uses the indigo auth-submit class', () => {
+    render(<LoginForm onSuccess={vi.fn()} />);
+    expect(screen.getByLabelText('Email Address')).toBeInTheDocument();
+    expect(screen.getByText('Password Security Rules (FR-1.2)')).toBeInTheDocument();
     const submit = screen.getByTestId('login-submit');
-    expect(submit).toHaveClass('btn');
-    expect(submit).toHaveClass('btn-primary');
-    expect(submit).toHaveClass('login-submit');
+    expect(submit).toHaveClass('auth-submit');
+    expect(submit).toHaveTextContent('Sign In & Open Dashboard');
   });
 
-  it('inline validation errors use the KAN-5 field-error pattern with is-invalid tint', async () => {
+  it('renders the FR-1.2 password rules checklist with live met state', async () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={vi.fn()} />);
-    await user.click(screen.getByTestId('login-submit'));
 
-    const error = await screen.findByTestId('login-validation-error');
-    expect(error).toHaveClass('field-error');
-    const emailField = screen.getByLabelText('Email').closest('.field');
-    expect(emailField).toHaveClass('is-invalid');
+    const rules = screen.getByTestId('password-rules');
+    expect(rules).toHaveTextContent('8+ chars');
+    expect(rules).toHaveTextContent('1 uppercase');
+    expect(rules).toHaveTextContent('1 number');
+    // Nothing typed: no rule met yet.
+    expect(rules.querySelectorAll('.auth-rule.is-met')).toHaveLength(0);
+
+    await user.type(screen.getByLabelText('Password'), 'abcdefgh');
+    expect(screen.getByText('8+ chars').closest('.auth-rule')).toHaveClass('is-met');
+    expect(screen.getByText('1 uppercase').closest('.auth-rule')).not.toHaveClass('is-met');
+    expect(screen.getByText('1 number').closest('.auth-rule')).not.toHaveClass('is-met');
+
+    await user.type(screen.getByLabelText('Password'), 'D1');
+    expect(screen.getByText('1 uppercase').closest('.auth-rule')).toHaveClass('is-met');
+    expect(screen.getByText('1 number').closest('.auth-rule')).toHaveClass('is-met');
   });
 
-  it('server errors render in the shared error-banner (mockup banner styling)', async () => {
-    mockLoginRequest.mockResolvedValue({
-      ok: false,
-      status: 401,
-      error: 'Invalid email or password',
-      user: null,
-    });
+  it('eye toggle switches the password input between masked and visible', async () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={vi.fn()} />);
-    await user.type(screen.getByLabelText('Email'), 'runner@test.dev');
-    await user.type(screen.getByLabelText('Password'), 'wrong-pass');
-    await user.click(screen.getByTestId('login-submit'));
+    const passwordInput = screen.getByLabelText('Password');
+    expect(passwordInput).toHaveAttribute('type', 'password'); // masked default (AC edge case)
 
-    const banner = await screen.findByTestId('login-server-error');
-    expect(banner).toHaveClass('error-banner');
+    await user.click(screen.getByTestId('toggle-password-visibility'));
+    expect(passwordInput).toHaveAttribute('type', 'text');
+    expect(screen.getByTestId('toggle-password-visibility')).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByTestId('toggle-password-visibility'));
+    expect(passwordInput).toHaveAttribute('type', 'password');
   });
 });
 
@@ -103,7 +124,7 @@ describe('LoginForm submit behavior', () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={onSuccess} />);
 
-    await user.type(screen.getByLabelText('Email'), 'runner@test.dev');
+    await user.type(screen.getByLabelText('Email Address'), 'runner@test.dev');
     await user.click(screen.getByTestId('login-submit'));
 
     expect(await screen.findByTestId('login-validation-error')).toHaveTextContent(
@@ -116,7 +137,7 @@ describe('LoginForm submit behavior', () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={vi.fn()} />);
 
-    await user.type(screen.getByLabelText('Email'), 'no-at-sign');
+    await user.type(screen.getByLabelText('Email Address'), 'no-at-sign');
     await user.type(screen.getByLabelText('Password'), 'secret1');
     await user.click(screen.getByTestId('login-submit'));
 
@@ -137,7 +158,7 @@ describe('LoginForm submit behavior', () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={onSuccess} />);
 
-    await user.type(screen.getByLabelText('Email'), 'runner@test.dev');
+    await user.type(screen.getByLabelText('Email Address'), 'runner@test.dev');
     await user.type(screen.getByLabelText('Password'), 'wrong-pass');
     await user.click(screen.getByTestId('login-submit'));
 
@@ -147,7 +168,7 @@ describe('LoginForm submit behavior', () => {
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
-  it('AC-5: a server lockout response renders the lockout message', async () => {
+  it('AC-5: a server 423 renders the FR-1.2 lockout banner with a 15:00 countdown', async () => {
     mockLoginRequest.mockResolvedValue({
       ok: false,
       status: 423,
@@ -157,11 +178,36 @@ describe('LoginForm submit behavior', () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={vi.fn()} />);
 
-    await user.type(screen.getByLabelText('Email'), 'runner@test.dev');
+    await user.type(screen.getByLabelText('Email Address'), 'runner@test.dev');
     await user.type(screen.getByLabelText('Password'), 'secret1');
     await user.click(screen.getByTestId('login-submit'));
 
-    expect(await screen.findByTestId('login-server-error')).toHaveTextContent(/locked/i);
+    const banner = await screen.findByTestId('lockout-banner');
+    expect(banner).toHaveTextContent('Account Temporarily Locked (FR-1.2)');
+    expect(banner).toHaveTextContent('5 consecutive failed login attempts detected.');
+    expect(screen.getByTestId('lockout-countdown')).toHaveTextContent('15:00');
+    // Locked: submit is disabled and the generic error banner is not shown.
+    expect(screen.getByTestId('login-submit')).toBeDisabled();
+    expect(screen.queryByTestId('login-server-error')).not.toBeInTheDocument();
+  });
+
+  it('shows the amber failed-attempts pill after a failed login (N/5)', async () => {
+    mockLoginRequest.mockResolvedValue({
+      ok: false,
+      status: 401,
+      error: 'Invalid email or password',
+      user: null,
+    });
+    const user = userEvent.setup();
+    render(<LoginForm onSuccess={vi.fn()} />);
+
+    expect(screen.queryByTestId('failed-attempts-pill')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Email Address'), 'runner@test.dev');
+    await user.type(screen.getByLabelText('Password'), 'wrong-pass');
+    await user.click(screen.getByTestId('login-submit'));
+
+    const pill = await screen.findByTestId('failed-attempts-pill');
+    expect(pill).toHaveTextContent('Failed Attempts: 1/5');
   });
 
   it('AC-1: a successful login calls onSuccess with the user', async () => {
@@ -175,7 +221,7 @@ describe('LoginForm submit behavior', () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={onSuccess} />);
 
-    await user.type(screen.getByLabelText('Email'), 'runner@test.dev');
+    await user.type(screen.getByLabelText('Email Address'), 'runner@test.dev');
     await user.type(screen.getByLabelText('Password'), 'secret1');
     await user.click(screen.getByTestId('login-submit'));
 
@@ -202,7 +248,7 @@ describe('LoginForm submit behavior', () => {
     const user = userEvent.setup();
     render(<LoginForm onSuccess={vi.fn()} />);
 
-    await user.type(screen.getByLabelText('Email'), 'runner@test.dev');
+    await user.type(screen.getByLabelText('Email Address'), 'runner@test.dev');
     await user.type(screen.getByLabelText('Password'), 'secret1');
     await user.click(screen.getByTestId('login-submit'));
 

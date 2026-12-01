@@ -58,16 +58,11 @@ export default function App() {
     return <p>Loading…</p>;
   }
   if (sessionState === 'anonymous') {
-    // Per the KAN-4 mockup the login screen keeps the persistent navbar
-    // (no Log out button while anonymous).
-    return (
-      <>
-        <Navbar dashboardActive={false} />
-        <main className="app-main">
-          <LoginForm onSuccess={() => setSessionState('authenticated')} />
-        </main>
-      </>
-    );
+    // Per the doc (running_rewards_web_application_mvp.html VIEW 1): the
+    // login view is a full-bleed split-screen (hero + auth card) and has
+    // no navbar while anonymous. The KAN-5 navbar only applies to
+    // authenticated screens.
+    return <LoginForm onSuccess={() => setSessionState('authenticated')} />;
   }
   return <AuthenticatedApp onLogout={handleLogout} />;
 }
