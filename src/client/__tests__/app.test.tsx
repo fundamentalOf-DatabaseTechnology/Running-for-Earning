@@ -1,0 +1,215 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../App';
+import { readIsOnboarded } from '../onboarding/storage';
+
+// The App gate talks to the backend API through this module; mock it so the
+// gate logic itself is under test here (server integration is covered in
+// server/test/onboarding.api.test.ts).
+vi.mock('../onboarding/api', () => ({
+  fetchUser: vi.fn(),
+  submitOnboarding: vi.fn(),
+}));
+
+import { fetchUser, submitOnboarding } from '../onboarding/api';
+const mockFetchUser = vi.mocked(fetchUser);
+const mockSubmitOnboarding = vi.mocked(submitOnboarding);
+
+const onboardedUser = {
+  id: 7,
+  display_name: 'Existing Runner',
+  gender: 'Prefer not to say',
+  date_of_birth: '1990-05-15',
+  weight_kg: null,
+  height_cm: null,
+  weekly_goal_km: null,
+  is_onboarded: true,
+  created_at: '2024-01-01T00:00:00.000Z',
+};
+
+const freshUser = {
+  id: 8,
+  display_name: 'New Runner',
+  gender: 'Male',
+  date_of_birth: '1995-03-03',
+  weight_kg: null,
+  height_cm: null,
+  weekly_goal_km: null,
+  is_onboarded: false,
+  created_at: '2024-01-01T00:00:00.000Z',
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.clearAllMocks();
+});
+
+describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
+  it('AC-1: a new user (is_onboarded=false) sees the onboarding flow immediately', async () => {
+    window.localStorage.setItem('is_onboarded', 'false');
+    window.localStorage.setItem('user_id', '8');
+    mockFetchUser.mockResolvedValue(freshUser);
+
+    render(<App />);
+
+    expect(await screen.findByText('Track Runs')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-display-name')).not.toBeInTheDocument();
+  });
+
+  it('AC-2: an existing onboarded user bypasses onboarding and lands on the dashboard', async () => {
+    window.localStorage.setItem('is_onboarded', 'true');
+    window.localStorage.setItem('user_id', '7');
+    mockFetchUser.mockResolvedValue(onboardedUser);
+
+    render(<App />);
+
+    expect(await screen.findByTestId('dashboard-display-name')).toHaveTextContent('Existing Runner');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+  });
+
+  it('AC-10: completing onboarding posts to the API, sets the flag, and routes to the dashboard', async () => {
+    window.localStorage.setItem('is_onboarded', 'false');
+    window.localStorage.setItem('user_id', '8');
+    mockFetchUser.mockResolvedValue(freshUser);
+    mockSubmitOnboarding.mockResolvedValue({ ...freshUser, is_onboarded: true });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText('Track Runs');
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    // The form is prefilled from the DB record; edit it like a real user.
+    await user.clear(screen.getByLabelText('Display Name'));
+    await user.type(screen.getByLabelText('Display Name'), 'Runner Two');
+    await user.selectOptions(screen.getByLabelText('Gender'), 'Prefer not to say');
+    fireEvent.change(screen.getByLabelText('Date of Birth'), {
+      target: { value: '1995-03-03' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByTestId('permissions-finish'));
+
+    await screen.findByTestId('dashboard-display-name');
+    expect(mockSubmitOnboarding).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayName: 'Runner Two',
+        gender: 'Prefer not to say',
+        dateOfBirth: '1995-03-03',
+      }),
+    );
+    expect(readIsOnboarded()).toBe(true);
+    expect(window.localStorage.getItem('onboarding_step')).toBeNull();
+  });
+
+  it('EC-1: an abandoned onboarding resumes at the step where it was left', async () => {
+    window.localStorage.setItem('is_onboarded', 'false');
+    window.localStorage.setItem('user_id', '8');
+    window.localStorage.setItem('onboarding_step', 'profile');
+    mockFetchUser.mockResolvedValue(freshUser);
+
+    render(<App />);
+
+    // Resumes at the profile form, not the carousel, and prefills the profile.
+    expect(await screen.findByLabelText('Display Name')).toHaveValue('New Runner');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+  });
+
+  it('AC-2 (regression, D1): completing onboarding persists the user id; a relaunch shows the dashboard, not onboarding, and never POSTs twice', async () => {
+    // Fresh user: NO user_id pre-seeded — exercises the real
+    // completion-to-relaunch transition end to end.
+    window.localStorage.setItem('is_onboarded', 'false');
+    mockFetchUser.mockResolvedValue(onboardedUser); // DB row after completion
+    mockSubmitOnboarding.mockResolvedValue(onboardedUser);
+
+    const user = userEvent.setup();
+    const firstLaunch = render(<App />);
+
+    // Complete onboarding.
+    await screen.findByText('Track Runs');
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.clear(screen.getByLabelText('Display Name'));
+    await user.type(screen.getByLabelText('Display Name'), 'Runner Two');
+    await user.selectOptions(screen.getByLabelText('Gender'), 'Prefer not to say');
+    fireEvent.change(screen.getByLabelText('Date of Birth'), {
+      target: { value: '1995-03-03' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByTestId('permissions-finish'));
+    await screen.findByTestId('dashboard-display-name');
+
+    // The returned DB id is now cached for the next launch.
+    expect(mockSubmitOnboarding).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('user_id')).toBe(String(onboardedUser.id));
+    expect(readIsOnboarded()).toBe(true);
+
+    // Relaunch: onboarded users bypass onboarding entirely; no duplicate POST.
+    firstLaunch.unmount();
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+    expect(mockFetchUser).toHaveBeenCalledWith(onboardedUser.id);
+    expect(mockSubmitOnboarding).toHaveBeenCalledTimes(1);
+  });
+
+  it('EC-1: a typed profile draft survives a relaunch mid-form (draft persistence)', async () => {
+    // Brand-new user, no DB record: gate goes straight to onboarding.
+    window.localStorage.setItem('is_onboarded', 'false');
+    const user = userEvent.setup();
+    const firstLaunch = render(<App />);
+
+    await screen.findByText('Track Runs');
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.type(screen.getByLabelText('Display Name'), 'Draft Runner');
+    await user.type(screen.getByLabelText('Weekly Running Goal (optional)'), '30');
+    firstLaunch.unmount(); // abandon mid-form
+
+    // Relaunch: resumes at the profile step with the typed draft restored.
+    render(<App />);
+    expect(await screen.findByLabelText('Display Name')).toHaveValue('Draft Runner');
+    expect(screen.getByLabelText('Weekly Running Goal (optional)')).toHaveValue('30');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+  });
+
+  it('EC-2: abandoning before submitting the profile form leaves is_onboarded false', async () => {
+    window.localStorage.setItem('is_onboarded', 'false');
+    window.localStorage.setItem('user_id', '8');
+    mockFetchUser.mockResolvedValue(freshUser);
+
+    const { unmount } = render(<App />);
+    await screen.findByText('Track Runs');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Skip' }));
+    unmount(); // user abandons mid-form
+
+    expect(readIsOnboarded()).toBe(false);
+    expect(window.localStorage.getItem('is_onboarded')).not.toBe('true');
+    expect(mockSubmitOnboarding).not.toHaveBeenCalled();
+
+    // Relaunch resumes onboarding (EC-1), not the dashboard.
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText('Display Name')).toBeInTheDocument());
+    expect(screen.queryByTestId('dashboard-display-name')).not.toBeInTheDocument();
+  });
+
+  it('renders the persistent navbar with nav placeholders on every screen', async () => {
+    window.localStorage.setItem('is_onboarded', 'false');
+    window.localStorage.setItem('user_id', '8');
+    mockFetchUser.mockResolvedValue(freshUser);
+
+    render(<App />);
+    expect(await screen.findByTestId('navbar')).toBeInTheDocument();
+    expect(screen.getByText('Running & Rewards')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-dashboard')).not.toHaveClass('is-active'); // onboarding, not dashboard
+    expect(screen.getByText('Rewards')).toBeInTheDocument();
+    expect(screen.getByText('Profile')).toBeInTheDocument();
+  });
+
+  it('tints the Dashboard nav link active only while the dashboard is shown (AC-2)', async () => {
+    window.localStorage.setItem('is_onboarded', 'true');
+    window.localStorage.setItem('user_id', '7');
+    mockFetchUser.mockResolvedValue(onboardedUser);
+
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+    expect(screen.getByTestId('nav-dashboard')).toHaveClass('is-active');
+  });
+});

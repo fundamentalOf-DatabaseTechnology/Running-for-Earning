@@ -3,6 +3,11 @@
 .env.*
 !.env.example
 
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
 # Logs and temporary files
 *.log
 *.tmp

@@ -1,0 +1,22 @@
+// Dev container for KAN-5 (US-02 Onboarding) manual testing on a GitHub VM.
+// Provisions Node 22 + PostgreSQL 16, installs dependencies, and applies the
+// schema on creation. See .devcontainer/README.md for the test-run steps.
+{
+  "name": "Running for Earning (KAN-5)",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "forwardPorts": [5173, 4000],
+  "portsAttributes": {
+    "5173": {
+      "label": "React client (Vite)",
+      "onAutoForward": "openBrowser"
+    },
+    "4000": {
+      "label": "Onboarding API (Express)",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start-app.sh"
+}

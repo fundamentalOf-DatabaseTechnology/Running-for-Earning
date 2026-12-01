@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import HomeDashboard from './dashboard/HomeDashboard';
+import Navbar from './components/Navbar';
+import OnboardingFlow from './onboarding/OnboardingFlow';
+import {
+  clearOnboardingStep,
+  readIsOnboarded,
+  readOnboardingStep,
+  readUserId,
+  readUserProfile,
+  writeIsOnboarded,
+  writeUserId,
+  writeUserProfile,
+  type UserProfile,
+} from './onboarding/storage';
+import { fetchUser, submitOnboarding } from './onboarding/api';
+
+/**
+ * KAN-5 / US-02 onboarding gate.
+ *
+ * AC-1: a brand-new user (no DB record) enters the onboarding flow
+ * before any other screen.
+ * AC-2: an existing onboarded user lands directly on the Home/Profile
+ * dashboard and never sees onboarding again.
+ * EC-1: if a DB record exists but onboarding is not complete, the flow
+ * resumes (step restore handled by OnboardingFlow/storage).
+ */
+export default function App() {
+  const [phase, setPhase] = useState<'loading' | 'onboarding' | 'dashboard'>('loading');
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const cachedId = readUserId();
+      if (cachedId === null) {
+        setPhase('onboarding');
+        return;
+      }
+      try {
+        const user = await fetchUser(cachedId);
+        if (cancelled) return;
+        if (!user) {
+          setPhase('onboarding');
+          return;
+        }
+        setProfile(toProfile(user));
+        setPhase(user.is_onboarded ? 'dashboard' : 'onboarding');
+      } catch {
+        // API unreachable: fall back to the cached flag (never blocks the flow).
+        if (!cancelled) {
+          setPhase(readIsOnboarded() ? 'dashboard' : 'onboarding');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleComplete = async (completed: UserProfile) => {
+    const user = await submitOnboarding({
+      displayName: completed.displayName,
+      gender: completed.gender,
+      dateOfBirth: completed.dateOfBirth,
+      weightKg: completed.weight,
+      heightCm: completed.height,
+      weeklyGoalKm: completed.weeklyRunningGoal,
+    });
+    // Persist the DB-assigned id so the next launch reads the authoritative
+    // row (is_onboarded = true) and never re-shows onboarding (AC-2).
+    if (user && typeof user.id === 'number') {
+      writeUserId(user.id);
+    }
+    writeIsOnboarded(true);
+    writeUserProfile(completed);
+    clearOnboardingStep();
+    setProfile(user ? toProfile(user) : completed);
+    setPhase('dashboard');
+  };
+
+  return (
+    <>
+      <Navbar dashboardActive={phase === 'dashboard'} />
+      <main className="app-main">
+        {phase === 'loading' && <p>Loading…</p>}
+        {phase === 'dashboard' && <HomeDashboard profile={profile ?? emptyProfile()} />}
+        {phase === 'onboarding' && (
+          <OnboardingFlow
+            initialStep={readOnboardingStep()}
+            // EC-1: a locally typed draft wins (most recent input); otherwise
+            // the DB row, otherwise nothing.
+            initialProfile={readUserProfile() ?? profile ?? undefined}
+            onComplete={handleComplete}
+          />
+        )}
+      </main>
+    </>
+  );
+}
+
+function emptyProfile(): UserProfile {
+  return {
+    displayName: '',
+    gender: '',
+    dateOfBirth: '',
+    weight: '',
+    height: '',
+    weeklyRunningGoal: '',
+  };
+}
+
+function toProfile(user: {
+  display_name: string;
+  gender: string | null;
+  date_of_birth: string;
+  weight_kg: string | number | null;
+  height_cm: string | number | null;
+  weekly_goal_km: string | number | null;
+}): UserProfile {
+  return {
+    displayName: user.display_name,
+    gender: user.gender ?? '',
+    dateOfBirth: user.date_of_birth,
+    weight: user.weight_kg === null ? '' : String(user.weight_kg),
+    height: user.height_cm === null ? '' : String(user.height_cm),
+    weeklyRunningGoal: user.weekly_goal_km === null ? '' : String(user.weekly_goal_km),
+  };
+}
