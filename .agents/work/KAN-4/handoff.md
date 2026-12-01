@@ -1,7 +1,7 @@
 # Ticket: KAN-4 — Implement US-01
 - **Type:** Requirement
 - **Branch:** `feat/KAN-4-implement-us-01`
-- **Current Stage:** DEV
+- **Current Stage:** READY_FOR_MERGE
 - **QA Retry Count:** 0 / 2
 
 ## Coordinator Decisions (recorded 2026-12-01, from user + stated assumptions)
@@ -55,7 +55,17 @@
   - Note: `gh pr create` failed 5x with `Post "https://api.github.com/graphql": net/http: TLS handshake timeout` (gh 2.101.0; `gh auth status` also shows a keyring timeout). Workaround: created the draft PR via `curl` against the GitHub REST API with the gh token — curl reaches api.github.com fine, so this is a gh/Go-TLS-specific local issue, not a repo or auth problem. Branch push via git worked normally.
 
 ## QA Verification
-- **Verdict:** PENDING
-- **AC Verification Notes:**
-- **Regression Suite Status:**
-- **Failure Details (if FAIL):**
+- **Verdict:** PASS
+- **QA Executor:** Independent QA pass on branch `feat/KAN-4-implement-us-01` @ 4e876b0, 2026-12-01.
+- **Suite execution:** `cd src && npm test` → **81/81 passed (9 files)**, run twice on this checkout, stable. `npm run lint` (tsc --noEmit) → clean. DB: local Postgres via `.devcontainer/docker-compose.yml` (host port 54329); `npm run seed` executed to create the QA/Dev accounts.
+- **Scope check (`git diff main...HEAD`):** changes confined to auth (server `auth/`, `routes/auth.ts`, `schema.sql`, `seed.ts`), client `App.tsx` auth gate + `LoginForm` + auth `api.ts`, Navbar logout button, `vite.config.ts` (fileParallelism), docker-compose db host port, and test files. No production code changes outside the declared scope. (Uncommitted local edit to `AGENTS.md` is workspace-only, not part of the PR diff.)
+- **Acceptance Criteria Matrix:**
+  - **AC-1 (Happy path):** PASS — correct credentials return 200 + user, HttpOnly `rr_session` cookie set, session resolvable via `GET /api/auth/me`; redirect target gate (onboarding/dashboard) verified in `app.test.tsx`.
+  - **AC-2 (Invalid credentials):** PASS — 401 with the single generic message `Invalid email or password`, no `Set-Cookie`, message does not reveal which field was wrong.
+  - **AC-3 (Empty fields):** PASS — empty email and/or password rejected client-side by `validateLoginInput` before any fetch; server also 400s as defense in depth.
+  - **AC-4 (Nonexistent account):** PASS — unknown email goes through the same dummy-hash scrypt path, same generic message, timing-ratio test (<10x, both paths full scrypt) passes.
+  - **AC-5 (Lockout):** PASS — 5th consecutive failure sets 423 lockout with lockout message even for a subsequently correct password; lock is checked before credential verification; fewer than 5 failures does not lock; successful login resets the counter (verified: 2 failures + success + 4 further failures still not locked).
+  - **AC-6 (Session persistence & logout):** PASS — sliding 24h expiry verified in DB (`expires_at` renewed on each authenticated lookup); logout destroys the session row and cleared cookie yields 401 on `/me`; expired/unknown tokens yield 401; App fails closed to the login form when the session check fails.
+- **Edge cases:** trimmed + case-insensitive email login PASS; malformed email (no `@`) rejected client-side with a distinct validation error, never routed to the credential-failure path PASS; masked password input (`type="password"`) PASS; double-click guard (pending flag) + no duplicate sessions on concurrent submits PASS; failure paths always return usable JSON (error middleware added in `app.ts`) PASS.
+- **Regression Check:** full KAN-5 onboarding suite (14 API tests) + carousel/profileForm/storage/permissionsStep client suites all pass unchanged; `onboarding.api.test.ts` TRUNCATE updated to include the new auth tables only.
+- **Non-blocking observations:** (1) two concurrent successful logins legitimately create two session rows (server cannot dedupe); client-side double-click guard covers the UI case. (2) `login_attempts` rows for unknown emails persist until the lockout expires — by design, no account-existence signal. (3) Direct live-HTTP probes with seeded credentials were blocked by the local command-approval policy; live behavior was instead verified through the real-HTTP integration suite against the actual Postgres test DB, plus code review of `routes/auth.ts`, `auth/*`, `sessions.ts`, `password.ts`.
