@@ -159,11 +159,16 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
   });
 
   it('AC-2 (regression, D1): completing onboarding persists the user id; a relaunch shows the dashboard, not onboarding, and never POSTs twice', async () => {
-    // Fresh user: NO user_id pre-seeded — exercises the real
-    // completion-to-relaunch transition end to end.
-    window.localStorage.setItem('is_onboarded', 'false');
-    mockFetchUser.mockResolvedValue(onboardedUser); // DB row after completion
-    mockSubmitOnboarding.mockResolvedValue(onboardedUser);
+    // Registered user (live session), NO user_id pre-seeded in localStorage —
+    // exercises the real completion-to-relaunch transition end to end.
+    mockFetchCurrentUser.mockResolvedValue({
+      id: 8,
+      display_name: '',
+      email: 'new@runningrewards.test',
+      is_onboarded: false,
+    });
+    mockFetchUser.mockResolvedValue(freshUser); // DB row: is_onboarded=false pre-completion
+    mockSubmitOnboarding.mockResolvedValue({ ...freshUser, is_onboarded: true, balance: 250 });
 
     const user = userEvent.setup();
     const firstLaunch = render(<App />);
@@ -181,28 +186,43 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     await user.click(screen.getByTestId('permissions-finish'));
     await screen.findByTestId('dashboard-display-name');
 
-    // The returned DB id is now cached for the next launch.
+    // The returned DB id is now cached for the next launch; the POST carried it.
     expect(mockSubmitOnboarding).toHaveBeenCalledTimes(1);
-    expect(window.localStorage.getItem('user_id')).toBe(String(onboardedUser.id));
+    expect(mockSubmitOnboarding).toHaveBeenCalledWith(expect.objectContaining({ id: 8 }));
+    expect(window.localStorage.getItem('user_id')).toBe('8');
     expect(readIsOnboarded()).toBe(true);
 
     // Relaunch: onboarded users bypass onboarding entirely; no duplicate POST.
     firstLaunch.unmount();
+    mockFetchCurrentUser.mockResolvedValue({
+      id: 8,
+      display_name: 'Runner Two',
+      email: 'new@runningrewards.test',
+      is_onboarded: true,
+    });
+    mockFetchUser.mockResolvedValue({ ...freshUser, is_onboarded: true, display_name: 'Runner Two' });
     render(<App />);
     await screen.findByTestId('dashboard-display-name');
     expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
-    expect(mockFetchUser).toHaveBeenCalledWith(onboardedUser.id);
+    expect(mockFetchUser).toHaveBeenCalledWith(8);
     expect(mockSubmitOnboarding).toHaveBeenCalledTimes(1);
   });
 
   it('EC-1: a typed profile draft survives a relaunch mid-form (draft persistence)', async () => {
-    // Brand-new user, no DB record: gate goes straight to onboarding.
-    window.localStorage.setItem('is_onboarded', 'false');
+    // Registered user (live session, is_onboarded=false): gate shows onboarding.
+    mockFetchCurrentUser.mockResolvedValue({
+      id: 8,
+      display_name: '',
+      email: 'new@runningrewards.test',
+      is_onboarded: false,
+    });
+    mockFetchUser.mockResolvedValue(freshUser);
     const user = userEvent.setup();
     const firstLaunch = render(<App />);
 
     await screen.findByText('Track Runs');
     await user.click(screen.getByTestId('carousel-skip'));
+    await user.clear(screen.getByLabelText('Display Name'));
     await user.type(screen.getByLabelText('Display Name'), 'Draft Runner');
     await user.type(screen.getByLabelText('Weekly Running Goal (optional)'), '30');
     firstLaunch.unmount(); // abandon mid-form
@@ -328,5 +348,66 @@ describe('App auth gate (KAN-4 / US-01, AC-6)', () => {
     render(<App />);
     await screen.findByTestId('dashboard-display-name');
     expect(screen.getByText('Running & Earning')).toBeInTheDocument();
+  });
+});
+
+describe('KAN-4+KAN-5 integration regression (duplicate-user bug)', () => {
+  it('T1: completing onboarding after auth submits the registered id; re-auth lands on the dashboard (no duplicate)', async () => {
+    // Registration/auth success cached user id 7 (registered row, not yet onboarded).
+    mockFetchCurrentUser.mockResolvedValue({
+      id: 7,
+      display_name: '',
+      email: 'registered@test.dev',
+      is_onboarded: false,
+    });
+    mockFetchUser.mockResolvedValue(freshUser); // gate: is_onboarded=false -> onboarding
+    mockSubmitOnboarding.mockResolvedValue({ ...freshUser, id: 7, is_onboarded: true, balance: 250 });
+
+    const user = userEvent.setup();
+    const firstLaunch = render(<App />);
+    await screen.findByText('Track Runs');
+    await user.click(screen.getByTestId('carousel-skip'));
+    await user.clear(screen.getByLabelText('Display Name'));
+    await user.type(screen.getByLabelText('Display Name'), 'Registered Runner');
+    await user.selectOptions(screen.getByLabelText('Gender'), 'Prefer not to say');
+    fireEvent.change(screen.getByLabelText('Date of Birth'), { target: { value: '1995-03-03' } });
+    await user.click(screen.getByTestId('profile-submit'));
+    await user.click(screen.getByTestId('permissions-finish'));
+    await screen.findByTestId('dashboard-display-name');
+
+    // The POST must carry the registered row's id (upsert, not duplicate INSERT).
+    expect(mockSubmitOnboarding).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7, displayName: 'Registered Runner' }),
+    );
+
+    // Re-auth with the same account: dashboard, never onboarding again.
+    firstLaunch.unmount();
+    mockFetchCurrentUser.mockResolvedValue({
+      id: 7,
+      display_name: 'Registered Runner',
+      email: 'registered@test.dev',
+      is_onboarded: true,
+    });
+    mockFetchUser.mockResolvedValue({ ...freshUser, id: 7, is_onboarded: true, display_name: 'Registered Runner' });
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+    expect(mockSubmitOnboarding).toHaveBeenCalledTimes(1); // no duplicate POST/INSERT
+  });
+
+  it('T2: a live session with EMPTY localStorage lands on the dashboard directly (session is the identity fallback)', async () => {
+    // Fresh browser / cleared localStorage, but the session cookie is alive.
+    mockFetchCurrentUser.mockResolvedValue({
+      id: 7,
+      display_name: 'Existing Runner',
+      email: 'existing@runningrewards.test',
+      is_onboarded: true,
+    });
+    mockFetchUser.mockResolvedValue(onboardedUser);
+    // window.localStorage is already cleared by beforeEach — no user_id, no flags.
+
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
   });
 });

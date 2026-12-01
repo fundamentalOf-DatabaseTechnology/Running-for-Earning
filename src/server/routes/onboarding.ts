@@ -111,11 +111,17 @@ onboardingRouter.post('/', async (req, res) => {
   try {
     const pool = getPool();
 
-    // AC-11: capture the pre-completion onboarding state for the transition check.
+    // AC-11: capture the pre-completion onboarding state for the transition
+    // check, and whether the id refers to an existing row (registered users
+    // from KAN-4 exist with is_onboarded=false).
     let wasOnboarded = false;
+    let rowExisted = false;
     if (id !== null) {
       const existing = await pool.query<{ is_onboarded: boolean }>('SELECT is_onboarded FROM users WHERE id = $1', [id]);
-      wasOnboarded = existing.rows[0]?.is_onboarded === true;
+      if (existing.rows[0] !== undefined) {
+        rowExisted = true;
+        wasOnboarded = existing.rows[0].is_onboarded === true;
+      }
     }
 
     let row: DbUserRow | undefined;
@@ -151,7 +157,9 @@ onboardingRouter.post('/', async (req, res) => {
     }
 
     const balance = await fetchBalance(userId);
-    res.status(id !== null && wasOnboarded ? 200 : 201).json({ ...toClientUser(row), balance });
+    // 200 when an existing row (e.g. a KAN-4-registered user) was updated;
+    // 201 only for a genuinely new row.
+    res.status(rowExisted ? 200 : 201).json({ ...toClientUser(row), balance });
   } catch (error) {
     res.status(500).json({ error: 'Failed to save onboarding data.' });
     console.error('POST /api/onboarding failed:', error);

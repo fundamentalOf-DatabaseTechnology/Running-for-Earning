@@ -3,7 +3,7 @@ import HomeDashboard from './dashboard/HomeDashboard';
 import Navbar from './components/Navbar';
 import OnboardingFlow from './onboarding/OnboardingFlow';
 import LoginForm from './auth/LoginForm';
-import { fetchCurrentUser, logoutRequest } from './auth/api';
+import { fetchCurrentUser, logoutRequest, type AuthUser } from './auth/api';
 import {
   clearOnboardingStep,
   readIsOnboarded,
@@ -28,6 +28,7 @@ export default function App() {
   const [sessionState, setSessionState] = useState<'checking' | 'anonymous' | 'authenticated'>(
     'checking',
   );
+  const [sessionUser, setSessionUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,6 +36,7 @@ export default function App() {
       try {
         const user = await fetchCurrentUser();
         if (!cancelled) {
+          setSessionUser(user);
           setSessionState(user === null ? 'anonymous' : 'authenticated');
         }
       } catch {
@@ -82,7 +84,7 @@ export default function App() {
     // authenticated screens.
     return <LoginForm onSuccess={handleAuthSuccess} />;
   }
-  return <AuthenticatedApp onLogout={handleLogout} />;
+  return <AuthenticatedApp sessionUser={sessionUser} onLogout={handleLogout} />;
 }
 
 /**
@@ -95,16 +97,29 @@ export default function App() {
  * EC-1: if a DB record exists but onboarding is not complete, the flow
  * resumes (step restore handled by OnboardingFlow/storage).
  */
-function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
+function AuthenticatedApp({
+  sessionUser,
+  onLogout,
+}: {
+  sessionUser: AuthUser | null;
+  onLogout: () => void;
+}) {
   const [phase, setPhase] = useState<'loading' | 'onboarding' | 'dashboard'>('loading');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   // AC-12: real balance from the API (null = unknown, e.g. API unreachable).
   const [balance, setBalance] = useState<number | null>(null);
 
+  // Identity resolution (duplicate-user regression fix): the cached DB id
+  // first (handleAuthSuccess keeps it in sync with the session); the live
+  // session user is the fallback for a fresh browser / cleared localStorage
+  // with a valid session cookie. The gate and the completion upsert both use
+  // it, so POST /api/onboarding always carries the id of the session's row.
+  const identityId = readUserId() ?? sessionUser?.id ?? null;
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const cachedId = readUserId();
+      const cachedId = readUserId() ?? sessionUser?.id ?? null;
       if (cachedId === null) {
         setPhase('onboarding');
         return;
@@ -129,10 +144,14 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionUser is stable for the session's lifetime
+  }, [sessionUser?.id]);
 
   const handleComplete = async (completed: UserProfile) => {
     const user = await submitOnboarding({
+      // Identity pass-through: upsert the authenticated user's row instead
+      // of minting a duplicate (KAN-4+KAN-5 integration regression fix).
+      id: identityId ?? undefined,
       displayName: completed.displayName,
       gender: completed.gender,
       dateOfBirth: completed.dateOfBirth,

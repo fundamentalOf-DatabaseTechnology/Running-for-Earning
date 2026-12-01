@@ -270,3 +270,50 @@ describe('schema bootstrap (self-migration at startup)', () => {
     }
   });
 });
+
+describe('registered-user onboarding upsert (KAN-4+KAN-5 integration regression)', () => {
+  it('T3: completing onboarding for a REGISTERED user updates the existing row (no duplicate) and awards the bonus exactly once', async () => {
+    // Register (KAN-4): creates the row with is_onboarded=false, NULL profile.
+    const registerResponse = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'merge.regression@test.dev', password: 'Str0ngPass1' }),
+    });
+    expect(registerResponse.status).toBe(201);
+    const registered = (await registerResponse.json()) as { user: { id: number } };
+    const registeredId = registered.user.id;
+
+    const countBefore = await getPool().query('SELECT COUNT(*)::int AS count FROM users');
+    const rowsBefore = countBefore.rows[0].count;
+
+    // Complete onboarding for the REGISTERED row (id pass-through).
+    const response = await postOnboarding({
+      id: registeredId,
+      displayName: 'Merge Runner',
+      gender: 'Prefer not to say',
+      dateOfBirth: '1995-06-15',
+      weeklyGoalKm: 20,
+    });
+    expect(response.status).toBe(200);
+    const user = (await response.json()) as { id: number; is_onboarded: boolean; balance: number };
+    expect(user.id).toBe(registeredId); // same row, not a new one
+    expect(user.is_onboarded).toBe(true);
+    expect(user.balance).toBe(250); // bonus lands on the registered row
+
+    const countAfter = await getPool().query('SELECT COUNT(*)::int AS count FROM users');
+    expect(countAfter.rows[0].count).toBe(rowsBefore); // no duplicate row
+
+    // Repeat submission (e.g. resume/double-submit): bonus stays exactly once.
+    await postOnboarding({
+      id: registeredId,
+      displayName: 'Merge Runner',
+      gender: 'Prefer not to say',
+      dateOfBirth: '1995-06-15',
+    });
+    const ledger = await getPool().query(
+      "SELECT COUNT(*)::int AS count FROM point_ledger WHERE user_id = $1 AND reason = 'welcome_bonus'",
+      [registeredId],
+    );
+    expect(ledger.rows[0].count).toBe(1);
+  });
+});
