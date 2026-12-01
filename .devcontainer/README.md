@@ -40,10 +40,35 @@ DATABASE_URL=postgres://postgres:postgres@db:5432/running_rewards_test npm --pre
 psql "postgres://postgres:postgres@db:5432/running_rewards" -c 'SELECT * FROM users;'
 ```
 
-## 4. Cleanup
+## 4. Using this codespace as your test deployment
 
-Codespaces → delete the codespace when done (the `postgres-data` volume is
-deleted with it; nothing persists on GitHub).
+The codespace behaves like a small test deployment:
+
+- **The app starts itself.** On every container start (including after an
+  idle stop or a machine restart), `postStartCommand` runs
+  `.devcontainer/start-app.sh`: it launches the API (health-checked on
+  port 4000) and the client on port 5173 with the correct forwarded API
+  URL. No manual commands needed.
+- **Data survives restarts.** The `postgres-data` volume persists for the
+  lifetime of the codespace, so a test user you created stays onboarded
+  across stops — convenient for verifying AC-2 (relaunch lands on the
+  dashboard, not the carousel).
+- **Idle timeout.** GitHub stops the machine after inactivity (default
+  30 min). This is a GitHub account setting, not devcontainer config:
+  github.com → Settings → Codespaces → **Default idle timeout** → up to
+  240 minutes. After a stop, reopening the codespace restarts the app
+  automatically; if the port page shows HTTP 502, the container was
+  still booting — wait a few seconds and reload.
+- **Stop/cost control.** Codespaces → your codespace → `...` → **Stop
+  codespace** when you are done for the day; the volume and your test
+  data are kept.
+- **Logs.** If the app ever fails to appear: `tail -20 /tmp/api.log
+  /tmp/vite.log` inside the codespace.
+
+## 5. Cleanup
+
+Codespaces → delete the codespace when done for good (the
+`postgres-data` volume is deleted with it; nothing persists on GitHub).
 
 ## Local alternative (no GitHub VM)
 
