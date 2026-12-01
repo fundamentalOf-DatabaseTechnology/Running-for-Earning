@@ -2,6 +2,8 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    ports:
+      - "54329:5432" # publish for host-side seeding/tooling (scripts/dev-up.sh); harmless inside Codespaces
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
