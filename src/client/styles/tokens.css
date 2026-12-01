@@ -1,51 +1,86 @@
 /* ============================================================
-   DESIGN TOKENS — Clean & Light (from project-docs/ui-mockups/
-   kan5-onboarding.html legend; implemented 1:1)
+   Design tokens — "StrideRewards" (visual source of truth:
+   project-docs/running_rewards_web_application_mvp.html).
+   Tailwind-free: custom properties only. Supersedes the
+   previous clean-light tokens.
    ============================================================ */
 :root {
-  /* Color */
-  --color-green-700: #15803D;   /* primary action bg / accent text (AA on white) */
-  --color-green-600: #16A34A;   /* brand accent, icons, active states */
-  --color-green-500: #22C55E;   /* decorative highlights, gradients */
-  --color-green-100: #DCFCE7;   /* tint fills (icon chips, soft badges) */
-  --color-green-50:  #F0FDF4;   /* soft tint background */
-  --color-ink-900:   #0F172A;   /* headings, primary text */
-  --color-ink-600:   #475569;   /* body text */
-  --color-ink-400:   #94A3B8;   /* placeholders, muted captions */
-  --color-surface:   #FFFFFF;   /* cards, navbar */
-  --color-bg:        #F4F6F8;   /* app background */
-  --color-border:    #E2E8F0;   /* input borders, dividers */
-  --color-error:     #DC2626;   /* validation error text */
-  --color-error-bg:  #FEF2F2;   /* error banner / error field tint */
-  --color-error-border: #FECACA;
+  /* Brand — indigo */
+  --brand-50: #eef2ff;
+  --brand-100: #e0e7ff;
+  --brand-200: #c7d2fe;
+  --brand-500: #6366f1;
+  --brand-600: #4f46e5;
+  --brand-700: #4338ca;
+  --brand-900: #1e1b4b;
 
-  /* Radius */
-  --radius-card: 24px;
-  --radius-control: 14px;
-  --radius-chip: 999px;
+  /* Action — emerald (primary completion actions) */
+  --action-50: #ecfdf5;
+  --action-100: #d1fae5;
+  --action-200: #a7f3d0;
+  --action-500: #10b981;
+  --action-600: #059669;
+  --action-700: #047857;
 
-  /* Type scale (px / line-height) */
-  --fs-display: 28px;  --lh-display: 1.2;   /* screen titles / greeting (32px at >=1024px) */
-  --fs-title:   22px;  --lh-title: 1.25;    /* card titles, section heads */
-  --fs-body:    15px;  --lh-body: 1.5;      /* body copy, inputs */
-  --fs-caption: 13px;  --lh-caption: 1.4;   /* hints, labels-as-caption */
+  /* Accent — volt/lime */
+  --volt-400: #a3e635;
+  --volt-500: #84cc16;
 
-  /* Spacing scale (base 4) */
-  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
-  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
-  --space-12: 48px; --space-16: 64px;
+  /* Neutrals — slate */
+  --slate-50: #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-800: #1e293b;
+  --slate-900: #0f172a;
+  --slate-950: #020617;
 
-  /* Elevation */
-  --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.06);
-  --shadow-hero: 0 12px 28px rgba(21, 128, 61, 0.35);
+  /* Semantic — error (rose family, per design patterns) */
+  --error-500: #f43f5e;
+  --error-600: #e11d48;
+  --error-50: #fff1f2;
+  --error-100: #ffe4e6;
+  --error-200: #fecdd3;
 
-  /* Layout */
-  --content-max: 1120px;   /* page content max width */
-  --form-max: 560px;       /* centered form column */
-  --navbar-h: 64px;
+  /* Surfaces */
+  --surface: #ffffff;
+  --bg: #f8fafc;
+
+  /* Radius (rounded-3xl / rounded-2xl / rounded-xl / rounded-full) */
+  --radius-3xl: 24px;
+  --radius-2xl: 16px;
+  --radius-xl: 12px;
+  --radius-full: 999px;
+
+  /* Elevation (Tailwind shadow-xl / shadow-md equivalents) */
+  --shadow-xl: 0 20px 25px -5px rgba(2, 6, 23, 0.1), 0 8px 10px -6px rgba(2, 6, 23, 0.1);
+  --shadow-md: 0 4px 6px -1px rgba(2, 6, 23, 0.1), 0 2px 4px -2px rgba(2, 6, 23, 0.1);
+  --shadow-indigo: 0 4px 6px -1px rgba(79, 70, 229, 0.35), 0 2px 4px -2px rgba(79, 70, 229, 0.25);
+  --shadow-emerald: 0 10px 15px -3px rgba(5, 150, 105, 0.25);
+
+  /* Type */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type scale */
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 18px;
+  --fs-xl: 20px;
+  --fs-display: 30px;   /* onboarding heading scale */
+  --fs-balance: 32px;   /* hero balance numerals */
 
   /* Motion */
-  --motion-screen-duration: 280ms;
-  --motion-screen-easing: ease;
-  --motion-screen-distance: 28px;
+  --duration-enter: 250ms;
+  --duration-progress: 300ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Layout */
+  --card-max-w: 672px;  /* Tailwind max-w-2xl */
+  --content-max: 1120px;
 }

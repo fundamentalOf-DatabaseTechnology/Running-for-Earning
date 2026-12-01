@@ -16,18 +16,22 @@ import {
 import { fetchUser, submitOnboarding } from './onboarding/api';
 
 /**
- * KAN-5 / US-02 onboarding gate.
+ * KAN-5 gate (visual design: "StrideRewards" onboarding view).
  *
- * AC-1: a brand-new user (no DB record) enters the onboarding flow
- * before any other screen.
- * AC-2: an existing onboarded user lands directly on the Home/Profile
- * dashboard and never sees onboarding again.
- * EC-1: if a DB record exists but onboarding is not complete, the flow
- * resumes (step restore handled by OnboardingFlow/storage).
+ * AC-1: a brand-new user (no DB record) enters the onboarding flow.
+ * AC-2: an onboarded user lands directly on the dashboard and never sees
+ * onboarding again. The DB row is the source of truth; localStorage is a
+ * fallback cache for when the API is unreachable.
+ * EC-1: an incomplete onboarding resumes where it was left.
+ *
+ * The site navbar is hidden while onboarding (the flow card has its own
+ * dark top bar per the design) and shown on the dashboard.
  */
 export default function App() {
   const [phase, setPhase] = useState<'loading' | 'onboarding' | 'dashboard'>('loading');
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  // AC-12: real balance from the API (null = unknown, e.g. API unreachable).
+  const [balance, setBalance] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,6 +49,7 @@ export default function App() {
           return;
         }
         setProfile(toProfile(user));
+        setBalance(typeof user.balance === 'number' ? user.balance : null);
         setPhase(user.is_onboarded ? 'dashboard' : 'onboarding');
       } catch {
         // API unreachable: fall back to the cached flag (never blocks the flow).
@@ -68,7 +73,7 @@ export default function App() {
       weeklyGoalKm: completed.weeklyRunningGoal,
     });
     // Persist the DB-assigned id so the next launch reads the authoritative
-    // row (is_onboarded = true) and never re-shows onboarding (AC-2).
+    // row (AC-2; QA rework 1) and the welcome-bonus balance (AC-12).
     if (user && typeof user.id === 'number') {
       writeUserId(user.id);
     }
@@ -76,24 +81,24 @@ export default function App() {
     writeUserProfile(completed);
     clearOnboardingStep();
     setProfile(user ? toProfile(user) : completed);
+    setBalance(user && typeof user.balance === 'number' ? user.balance : null);
     setPhase('dashboard');
   };
 
+  if (phase === 'loading') {
+    return <p style={{ padding: 24 }}>Loading…</p>;
+  }
+
+  if (phase === 'onboarding') {
+    // The onboarding card carries its own dark top bar (per design).
+    return <OnboardingFlow initialStep={readOnboardingStep()} initialProfile={readUserProfile() ?? profile ?? undefined} onComplete={handleComplete} />;
+  }
+
   return (
     <>
-      <Navbar dashboardActive={phase === 'dashboard'} />
+      <Navbar dashboardActive />
       <main className="app-main">
-        {phase === 'loading' && <p>Loading…</p>}
-        {phase === 'dashboard' && <HomeDashboard profile={profile ?? emptyProfile()} />}
-        {phase === 'onboarding' && (
-          <OnboardingFlow
-            initialStep={readOnboardingStep()}
-            // EC-1: a locally typed draft wins (most recent input); otherwise
-            // the DB row, otherwise nothing.
-            initialProfile={readUserProfile() ?? profile ?? undefined}
-            onComplete={handleComplete}
-          />
-        )}
+        <HomeDashboard profile={profile ?? emptyProfile()} balance={balance} />
       </main>
     </>
   );

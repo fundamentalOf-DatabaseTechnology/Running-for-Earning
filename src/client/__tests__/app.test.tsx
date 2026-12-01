@@ -25,6 +25,7 @@ const onboardedUser = {
   height_cm: null,
   weekly_goal_km: null,
   is_onboarded: true,
+  balance: 300,
   created_at: '2024-01-01T00:00:00.000Z',
 };
 
@@ -37,6 +38,7 @@ const freshUser = {
   height_cm: null,
   weekly_goal_km: null,
   is_onboarded: false,
+  balance: 0,
   created_at: '2024-01-01T00:00:00.000Z',
 };
 
@@ -78,7 +80,7 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     render(<App />);
 
     await screen.findByText('Track Runs');
-    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.click(screen.getByTestId('carousel-skip'));
     // The form is prefilled from the DB record; edit it like a real user.
     await user.clear(screen.getByLabelText('Display Name'));
     await user.type(screen.getByLabelText('Display Name'), 'Runner Two');
@@ -86,7 +88,7 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     fireEvent.change(screen.getByLabelText('Date of Birth'), {
       target: { value: '1995-03-03' },
     });
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByTestId('profile-submit'));
     await user.click(screen.getByTestId('permissions-finish'));
 
     await screen.findByTestId('dashboard-display-name');
@@ -99,6 +101,31 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     );
     expect(readIsOnboarded()).toBe(true);
     expect(window.localStorage.getItem('onboarding_step')).toBeNull();
+  });
+
+  it('AC-12: the dashboard renders the API-computed balance (a fresh completed user sees 250 PTS)', async () => {
+    window.localStorage.setItem('is_onboarded', 'false');
+    window.localStorage.setItem('user_id', '8');
+    mockFetchUser.mockResolvedValue(freshUser); // balance 0 pre-completion
+    mockSubmitOnboarding.mockResolvedValue({ ...freshUser, is_onboarded: true, balance: 250 });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText('Track Runs');
+    await user.click(screen.getByTestId('carousel-skip'));
+    await user.clear(screen.getByLabelText('Display Name'));
+    await user.type(screen.getByLabelText('Display Name'), 'Fresh Runner');
+    await user.selectOptions(screen.getByLabelText('Gender'), 'Prefer not to say');
+    fireEvent.change(screen.getByLabelText('Date of Birth'), {
+      target: { value: '1995-03-03' },
+    });
+    await user.click(screen.getByTestId('profile-submit'));
+    await user.click(screen.getByTestId('permissions-finish'));
+
+    // Balance comes from the API response (ledger sum), never hardcoded.
+    await screen.findByTestId('dashboard-point-balance');
+    expect(screen.getByTestId('dashboard-point-balance')).toHaveTextContent('250');
   });
 
   it('EC-1: an abandoned onboarding resumes at the step where it was left', async () => {
@@ -126,14 +153,14 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
 
     // Complete onboarding.
     await screen.findByText('Track Runs');
-    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.click(screen.getByTestId('carousel-skip'));
     await user.clear(screen.getByLabelText('Display Name'));
     await user.type(screen.getByLabelText('Display Name'), 'Runner Two');
     await user.selectOptions(screen.getByLabelText('Gender'), 'Prefer not to say');
     fireEvent.change(screen.getByLabelText('Date of Birth'), {
       target: { value: '1995-03-03' },
     });
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByTestId('profile-submit'));
     await user.click(screen.getByTestId('permissions-finish'));
     await screen.findByTestId('dashboard-display-name');
 
@@ -158,7 +185,7 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     const firstLaunch = render(<App />);
 
     await screen.findByText('Track Runs');
-    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.click(screen.getByTestId('carousel-skip'));
     await user.type(screen.getByLabelText('Display Name'), 'Draft Runner');
     await user.type(screen.getByLabelText('Weekly Running Goal (optional)'), '30');
     firstLaunch.unmount(); // abandon mid-form
@@ -177,7 +204,7 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
 
     const { unmount } = render(<App />);
     await screen.findByText('Track Runs');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Skip' }));
+    await userEvent.setup().click(screen.getByTestId('carousel-skip'));
     unmount(); // user abandons mid-form
 
     expect(readIsOnboarded()).toBe(false);
@@ -190,17 +217,20 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     expect(screen.queryByTestId('dashboard-display-name')).not.toBeInTheDocument();
   });
 
-  it('renders the persistent navbar with nav placeholders on every screen', async () => {
+  it('hides the site navbar during onboarding; the flow card shows its own dark top bar (design)', async () => {
     window.localStorage.setItem('is_onboarded', 'false');
     window.localStorage.setItem('user_id', '8');
     mockFetchUser.mockResolvedValue(freshUser);
 
     render(<App />);
-    expect(await screen.findByTestId('navbar')).toBeInTheDocument();
-    expect(screen.getByText('Running & Rewards')).toBeInTheDocument();
-    expect(screen.getByTestId('nav-dashboard')).not.toHaveClass('is-active'); // onboarding, not dashboard
-    expect(screen.getByText('Rewards')).toBeInTheDocument();
-    expect(screen.getByText('Profile')).toBeInTheDocument();
+    await screen.findByText('Track Runs');
+    // StrideRewards onboarding replaces the site navbar with the in-card dark top bar.
+    expect(screen.queryByTestId('navbar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ob-stage-label')).toHaveTextContent('Step 1 of 3');
+    expect(screen.getByText('First-Time Runner Setup')).toBeInTheDocument();
+    expect(screen.getByText('is_onboarded = false')).toBeInTheDocument();
+    // Progress bar starts at ~33% for stage 1.
+    expect(screen.getByTestId('ob-progress-fill').style.width).toMatch(/^33(\.\d+)?%$/);
   });
 
   it('tints the Dashboard nav link active only while the dashboard is shown (AC-2)', async () => {

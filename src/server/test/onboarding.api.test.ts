@@ -47,11 +47,13 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await getPool().query('TRUNCATE users, point_ledger');
+  // CASCADE: the shared test DB also holds KAN-4 tables (e.g. sessions)
+  // with FKs to users; CASCADE clears the FK graph our tests create.
+  await getPool().query('TRUNCATE users, point_ledger RESTART IDENTITY CASCADE');
 });
 
 afterEach(async () => {
-  await getPool().query('TRUNCATE users, point_ledger');
+  await getPool().query('TRUNCATE users, point_ledger RESTART IDENTITY CASCADE');
 });
 
 async function postOnboarding(body: unknown): Promise<Response> {
@@ -70,6 +72,52 @@ describe('POST /api/onboarding', () => {
     expect(user.is_onboarded).toBe(true);
     expect(user.display_name).toBe('Runner One');
     expect(user.date_of_birth).toBe('1990-05-15');
+  });
+
+  describe('welcome bonus (AC-11/AC-12)', () => {
+    async function ledgerRows(userId: number) {
+      const result = await getPool().query(
+        `SELECT delta, reason FROM point_ledger WHERE user_id = $1 ORDER BY id`,
+        [userId],
+      );
+      return result.rows;
+    }
+
+    it('credits +250 to the ledger on first completion and returns the balance (AC-11/AC-12)', async () => {
+      const response = await postOnboarding(validPayload);
+      expect(response.status).toBe(201);
+      const user = (await response.json()) as { id: number; balance: number };
+
+      expect(user.balance).toBe(250);
+      expect(await ledgerRows(user.id)).toEqual([{ delta: 250, reason: 'welcome_bonus' }]);
+    });
+
+    it('is idempotent: repeat submissions by the same (now onboarded) user never duplicate the bonus', async () => {
+      const first = await postOnboarding(validPayload);
+      const created = (await first.json()) as { id: number; balance: number };
+      expect(created.balance).toBe(250);
+
+      // Resumed / repeat submission with the same id (already onboarded).
+      const second = await postOnboarding({ ...validPayload, id: created.id, displayName: 'Runner One Again' });
+      expect(second.status).toBe(200);
+      const updated = (await second.json()) as { id: number; balance: number };
+
+      expect(updated.id).toBe(created.id);
+      expect(updated.balance).toBe(250); // unchanged — exactly one bonus entry
+      expect(await ledgerRows(created.id)).toEqual([{ delta: 250, reason: 'welcome_bonus' }]);
+    });
+
+    it('awards the bonus once per user (a second new user gets their own bonus)', async () => {
+      await postOnboarding(validPayload);
+      const response = await postOnboarding({ ...validPayload, displayName: 'Runner Two' });
+      const second = (await response.json()) as { id: number; balance: number };
+
+      expect(second.balance).toBe(250);
+      const total = await getPool().query(
+        `SELECT COUNT(*)::int AS count FROM point_ledger WHERE reason = 'welcome_bonus'`,
+      );
+      expect(total.rows[0].count).toBe(2);
+    });
   });
 
   it('stores optional fields as NULL when omitted (EC-3)', async () => {
@@ -161,6 +209,7 @@ describe('GET /api/users/:id', () => {
     expect(user.id).toBe(createdUser.id);
     expect(user.display_name).toBe('Runner One');
     expect(user.is_onboarded).toBe(true);
+    expect(user.balance).toBe(250); // AC-12: computed ledger balance
   });
 
   it('returns 404 for an unknown user', async () => {

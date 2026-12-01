@@ -22,3 +22,10 @@ CREATE TABLE IF NOT EXISTS point_ledger (
   reason VARCHAR NOT NULL,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+
+-- AC-11: the first-time welcome bonus is granted at most once per user.
+-- The onboarding route also checks the is_onboarded transition; this partial
+-- unique index makes the guard race-safe.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_point_ledger_welcome_bonus
+  ON point_ledger (user_id)
+  WHERE reason = 'welcome_bonus';

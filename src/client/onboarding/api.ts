@@ -6,16 +6,18 @@
 
 const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
 
-/** Shape of the user record returned by the API (see server/schema.sql). */
+/** Shape of the user record returned by the API (see src/server/schema.sql). */
 export interface ApiUser {
   id: number;
   display_name: string;
   gender: string | null;
-  date_of_birth: string; // YYYY-MM-DD
+  date_of_birth: string;
   weight_kg: string | number | null;
   height_cm: string | number | null;
   weekly_goal_km: string | number | null;
   is_onboarded: boolean;
+  /** AC-12: computed point balance (SUM of point_ledger deltas). */
+  balance?: number;
   created_at: string;
 }
 

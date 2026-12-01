@@ -33,7 +33,7 @@ describe('ProfileForm (FR-2.3 / AC-5..AC-7, EC-3)', () => {
     render(<ProfileForm onSubmit={onSubmit} />);
 
     await fillMandatory(user);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue to Permissions →' }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith(
@@ -60,7 +60,7 @@ describe('ProfileForm (FR-2.3 / AC-5..AC-7, EC-3)', () => {
     await user.type(screen.getByLabelText('Height (optional)'), '180');
     await user.type(screen.getByLabelText('Weekly Running Goal (optional)'), '25');
 
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue to Permissions →' }));
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ weight: '72', height: '180', weeklyRunningGoal: '25' }),
@@ -82,7 +82,7 @@ describe('ProfileForm (FR-2.3 / AC-5..AC-7, EC-3)', () => {
     if (fields.dateOfBirth) {
       await user.type(screen.getByLabelText('Date of Birth'), fields.dateOfBirth);
     }
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue to Permissions →' }));
 
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -95,7 +95,7 @@ describe('ProfileForm (FR-2.3 / AC-5..AC-7, EC-3)', () => {
     const future = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     await user.type(screen.getByLabelText('Display Name'), 'Alex Runner');
     await user.type(screen.getByLabelText('Date of Birth'), future);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue to Permissions →' }));
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(/valid past date/i);

@@ -1,0 +1,2057 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StrideRewards — Running & Rewards Web Application (MVP)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter & JetBrains Mono Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                            900: '#1e1b4b',
+                        },
+                        volt: {
+                            400: '#a3e635',
+                            500: '#84cc16',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Range slider styling */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            background: #e2e8f0;
+            height: 0.5rem;
+            border-radius: 9999px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -6px;
+            background-color: #4f46e5;
+            height: 1.25rem;
+            width: 1.25rem;
+            border-radius: 9999px;
+            border: 3px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(79, 70, 229, 0.45);
+        }
+        @keyframes fadeSlideUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-enter {
+            animation: fadeSlideUp 0.25s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- Global Toast Notification Container (Replaces alert) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 1: AUTHENTICATION (FR-1.1, FR-1.2, FR-1.4)                       -->
+    <!-- ===================================================================== -->
+    <div id="view-auth" class="min-h-screen flex-1 flex flex-col lg:flex-row bg-white">
+        <!-- Left Athletic/Fintech Brand Panel (Desktop) -->
+        <div class="lg:w-5/12 xl:w-1/2 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
+            <div class="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none"></div>
+            <div class="absolute -left-24 -bottom-24 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
+
+            <!-- Brand Header -->
+            <div class="relative z-10 flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                </div>
+                <div>
+                    <span class="text-xl font-extrabold tracking-tight">StrideRewards</span>
+                    <span class="ml-2 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white/10 text-indigo-200 border border-white/15">MVP v1.0</span>
+                </div>
+            </div>
+
+            <!-- Value Prop Copy -->
+            <div class="relative z-10 my-10 lg:my-0 space-y-6 max-w-lg">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-volt-400/15 border border-volt-400/30 text-volt-400 text-xs font-semibold">
+                    <span class="w-2 h-2 rounded-full bg-volt-400 animate-pulse"></span>
+                    <span>Every Kilometer Earns Real Gear</span>
+                </div>
+                <h1 class="text-3xl sm:text-4xl xl:text-5xl font-extrabold tracking-tight leading-[1.15]">
+                    Turn your daily miles into tangible rewards.
+                </h1>
+                <p class="text-slate-300 text-sm sm:text-base leading-relaxed">
+                    Sync runs seamlessly, monitor your real-time running point ledger, and redeem points atomically for performance running socks, hydration flasks, and race passes.
+                </p>
+
+                <!-- Feature Pills -->
+                <div class="grid grid-cols-3 gap-3 pt-2">
+                    <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                        <p class="font-mono text-lg font-extrabold text-volt-400">+20 PTS</p>
+                        <p class="text-xs text-slate-300 mt-0.5">Per Kilometer</p>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                        <p class="font-mono text-lg font-extrabold text-white">12 Mos</p>
+                        <p class="text-xs text-slate-300 mt-0.5">Point Validity</p>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                        <p class="font-mono text-lg font-extrabold text-indigo-300">Instant</p>
+                        <p class="text-xs text-slate-300 mt-0.5">Digital Vouchers</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer Note -->
+            <div class="relative z-10 text-xs text-slate-400 flex items-center justify-between">
+                <span>BRD v1.0 Compliant Web Application</span>
+                <span class="font-mono">JWT + Atomic Ledger</span>
+            </div>
+        </div>
+
+        <!-- Right Authentication Form Panel -->
+        <div class="lg:w-7/12 xl:w-1/2 flex items-center justify-center p-6 sm:p-10 lg:p-14 bg-slate-50">
+            <div class="w-full max-w-md bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-6 sm:p-8 space-y-6 animate-enter">
+                <!-- Auth Mode Switcher -->
+                <div>
+                    <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-2xl text-sm font-semibold">
+                        <button type="button" id="auth-tab-login" onclick="setAuthMode('login')" class="py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition">
+                            Sign In
+                        </button>
+                        <button type="button" id="auth-tab-register" onclick="setAuthMode('register')" class="py-2.5 rounded-xl text-slate-500 hover:text-slate-900 transition">
+                            Create Account
+                        </button>
+                    </div>
+                    <h2 id="auth-heading" class="text-2xl font-extrabold text-slate-900 mt-5">Welcome back, runner</h2>
+                    <p id="auth-subheading" class="text-sm text-slate-500 mt-1">Sign in with your email and password to access your rewards.</p>
+                </div>
+
+                <!-- FR-1.2 Account Lockout Banner -->
+                <div id="auth-lockout-alert" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-2">
+                    <div class="flex items-start gap-2.5">
+                        <svg class="w-5 h-5 text-rose-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                        <div class="flex-1">
+                            <p class="font-bold text-sm text-rose-800">Account Temporarily Locked (FR-1.2)</p>
+                            <p class="mt-0.5 leading-relaxed text-rose-700">
+                                5 consecutive failed login attempts detected. Please wait <span id="lockout-countdown" class="font-mono font-bold bg-rose-100 px-1.5 py-0.5 rounded">15:00</span> before retrying.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="pt-1 flex justify-end">
+                        <button type="button" onclick="clearAccountLockout()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition">
+                            Unlock Account (QA Reset)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Login / Registration Form -->
+                <form id="auth-form" onsubmit="handleAuthFormSubmit(event)" class="space-y-4">
+                    <div>
+                        <label for="input-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Address</label>
+                        <input id="input-email" type="email" required value="alex.runner@striderewards.app" placeholder="runner@example.com" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="input-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600">Password</label>
+                            <span id="failed-attempt-pill" class="hidden font-mono text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                                Failed Attempts: 0/5
+                            </span>
+                        </div>
+                        <div class="relative">
+                            <input id="input-password" type="password" required value="StrideRun2026" oninput="checkPasswordPolicy()" placeholder="Enter your password" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm pr-11 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                            <button type="button" onclick="togglePasswordInput()" class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg" aria-label="Toggle password visibility">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                            </button>
+                        </div>
+
+                        <!-- FR-1.2 Live Password Validation Checklist -->
+                        <div class="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Password Security Rules (FR-1.2)</p>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs">
+                                <div id="pwd-rule-len" class="flex items-center gap-1.5 text-emerald-600 font-medium">
+                                    <span class="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-[10px] font-bold">✓</span>
+                                    <span>8+ chars</span>
+                                </div>
+                                <div id="pwd-rule-upper" class="flex items-center gap-1.5 text-emerald-600 font-medium">
+                                    <span class="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-[10px] font-bold">✓</span>
+                                    <span>1 uppercase</span>
+                                </div>
+                                <div id="pwd-rule-num" class="flex items-center gap-1.5 text-emerald-600 font-medium">
+                                    <span class="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-[10px] font-bold">✓</span>
+                                    <span>1 number</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="submit" id="auth-submit-btn" class="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-200 transition active:scale-[0.99]">
+                        Sign In &amp; Open Dashboard
+                    </button>
+                </form>
+
+                <!-- Simulate Failed Attempt Helper -->
+                <div class="flex items-center justify-between text-xs pt-1">
+                    <span class="text-slate-400">Test security lockout:</span>
+                    <button type="button" onclick="simulateWrongPasswordAttempt()" class="font-semibold text-rose-600 hover:text-rose-800 hover:underline transition">
+                        Simulate Failed Login (+1)
+                    </button>
+                </div>
+
+                <!-- Quick-Login Demo Buttons -->
+                <div class="pt-4 border-t border-slate-200/80 space-y-2.5">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center">One-Click BRD Demo Logins</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button type="button" onclick="quickLoginPreset('existing_1250')" class="p-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-left transition group">
+                            <span class="block text-xs font-bold text-indigo-950 group-hover:text-indigo-700">Existing Runner</span>
+                            <span class="block font-mono text-[11px] font-semibold text-indigo-600 mt-0.5">1,250 PTS &bull; Onboarded</span>
+                        </button>
+
+                        <button type="button" onclick="quickLoginPreset('new_onboarding')" class="p-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-left transition group">
+                            <span class="block text-xs font-bold text-emerald-950 group-hover:text-emerald-700">New Runner</span>
+                            <span class="block font-mono text-[11px] font-semibold text-emerald-600 mt-0.5">is_onboarded = false</span>
+                        </button>
+
+                        <button type="button" onclick="quickLoginPreset('scenario_1')" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-left transition group">
+                            <span class="block text-xs font-bold text-slate-900">Scenario 1 User</span>
+                            <span class="block font-mono text-[11px] font-semibold text-slate-600 mt-0.5">1,000 PTS &bull; Socks Test</span>
+                        </button>
+
+                        <button type="button" onclick="quickLoginPreset('scenario_2')" class="p-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-left transition group">
+                            <span class="block text-xs font-bold text-amber-950">Scenario 2 User</span>
+                            <span class="block font-mono text-[11px] font-semibold text-amber-700 mt-0.5">300 PTS &bull; Insufficient</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 2: FIRST-TIME USER ONBOARDING FLOW (FR-2.1 to FR-2.5)            -->
+    <!-- ===================================================================== -->
+    <div id="view-onboarding" class="hidden min-h-screen flex-1 bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-8">
+        <div class="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden animate-enter">
+            <!-- Onboarding Top Bar -->
+            <div class="px-6 sm:px-8 py-4 bg-slate-900 text-white flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center">
+                        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    </div>
+                    <div>
+                        <span class="text-sm font-bold">First-Time Runner Setup</span>
+                        <span id="ob-stage-label" class="ml-2 font-mono text-xs text-indigo-300 bg-white/10 px-2 py-0.5 rounded">Step 1 of 3</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span class="hidden sm:inline font-mono text-[11px] text-slate-400">is_onboarded = false</span>
+                    <button type="button" onclick="logoutSession()" class="text-xs font-medium text-slate-300 hover:text-white underline">
+                        Save &amp; Exit
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step Progress Bar -->
+            <div class="w-full h-1.5 bg-slate-100">
+                <div id="ob-progress-bar" class="h-full bg-indigo-600 transition-all duration-300" style="width: 33.33%"></div>
+            </div>
+
+            <!-- STAGE 1: 3-Step Value Proposition Carousel (FR-2.2) -->
+            <div id="ob-stage-1" class="p-6 sm:p-10 space-y-8">
+                <div class="flex items-center justify-between">
+                    <span id="carousel-pill" class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold uppercase tracking-wider">
+                        Highlight 1 of 3
+                    </span>
+                    <button type="button" onclick="setOnboardingStage(2)" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition">
+                        Skip Carousel &rarr;
+                    </button>
+                </div>
+
+                <div class="text-center max-w-md mx-auto py-4 space-y-5">
+                    <div id="carousel-icon-box" class="w-24 h-24 mx-auto rounded-3xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-xl shadow-indigo-200 transition-all duration-300">
+                        <!-- Dynamic SVG -->
+                    </div>
+                    <h2 id="carousel-heading" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Track Runs</h2>
+                    <p id="carousel-body" class="text-sm sm:text-base text-slate-600 leading-relaxed">
+                        Connect HealthKit or Google Fit to automatically import every outdoor run and treadmill session.
+                    </p>
+                </div>
+
+                <!-- Carousel Dots & Navigation -->
+                <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-100">
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="goToCarouselSlide(0)" id="c-dot-0" class="w-8 h-2.5 rounded-full bg-indigo-600 transition-all"></button>
+                        <button type="button" onclick="goToCarouselSlide(1)" id="c-dot-1" class="w-2.5 h-2.5 rounded-full bg-slate-300 transition-all"></button>
+                        <button type="button" onclick="goToCarouselSlide(2)" id="c-dot-2" class="w-2.5 h-2.5 rounded-full bg-slate-300 transition-all"></button>
+                    </div>
+                    <div class="flex items-center gap-2.5 w-full sm:w-auto">
+                        <button type="button" id="c-prev-btn" onclick="prevCarouselSlide()" class="hidden px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition">
+                            Previous
+                        </button>
+                        <button type="button" id="c-next-btn" onclick="nextCarouselSlide()" class="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-200 transition">
+                            Next Benefit &rarr;
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STAGE 2: Profile Setup Form (FR-2.3) -->
+            <div id="ob-stage-2" class="hidden p-6 sm:p-10 space-y-6">
+                <div>
+                    <h2 class="text-2xl font-extrabold text-slate-900">Configure Your Running Profile</h2>
+                    <p class="text-sm text-slate-500 mt-1">Personalize your pace calibration and weekly distance target (FR-2.3).</p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Display Name <span class="text-rose-500">*</span></label>
+                        <input id="ob-input-name" type="text" value="Jordan Taylor" placeholder="Enter your runner name" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Gender (Optional)</label>
+                        <select id="ob-input-gender" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="Prefer not to say">Prefer not to say</option>
+                            <option value="Female">Female</option>
+                            <option value="Male">Male</option>
+                            <option value="Non-binary">Non-binary</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Date of Birth</label>
+                        <input id="ob-input-dob" type="date" value="1994-08-22" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Weight (kg)</label>
+                        <input id="ob-input-weight" type="number" value="68" min="30" max="250" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Height (cm)</label>
+                        <input id="ob-input-height" type="number" value="175" min="100" max="250" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <div class="sm:col-span-2 p-4 rounded-2xl bg-indigo-50/80 border border-indigo-100 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <label class="text-xs font-bold uppercase tracking-wider text-indigo-950">Weekly Running Goal</label>
+                            <span id="ob-slider-val" class="font-mono text-base font-extrabold text-indigo-600">15 km / week</span>
+                        </div>
+                        <input id="ob-input-goal" type="range" min="5" max="60" step="5" value="15" oninput="updateObSliderDisplay(this.value)" class="w-full">
+                        <div class="flex justify-between text-[11px] font-mono text-slate-500">
+                            <span>5 km (Casual)</span>
+                            <span>30 km (Active)</span>
+                            <span>60 km (Marathon)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-4 border-t border-slate-100">
+                    <button type="button" onclick="setOnboardingStage(1)" class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition">
+                        &larr; Back
+                    </button>
+                    <button type="button" onclick="validateAndAdvanceOnboarding()" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-200 transition">
+                        Continue to Permissions &rarr;
+                    </button>
+                </div>
+            </div>
+
+            <!-- STAGE 3: Permissions Request & Completion (FR-2.4 & FR-2.5) -->
+            <div id="ob-stage-3" class="hidden p-6 sm:p-10 space-y-6">
+                <div>
+                    <h2 class="text-2xl font-extrabold text-slate-900">Sync &amp; Notification Permissions</h2>
+                    <p class="text-sm text-slate-500 mt-1">Enable activity syncing and expiration reminders before claiming your welcome bonus (FR-2.4).</p>
+                </div>
+
+                <div class="space-y-3.5">
+                    <!-- HealthKit / Google Fit Toggle -->
+                    <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-4">
+                        <div class="flex items-start gap-3.5">
+                            <div class="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                                <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">Apple HealthKit / Google Fit</h3>
+                                <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">Automatically verify completed runs and credit running points to your ledger.</p>
+                            </div>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input type="checkbox" id="toggle-healthkit" checked class="sr-only peer">
+                            <div class="w-11 h-6 bg-slate-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                        </label>
+                    </div>
+
+                    <!-- Push Notifications Toggle -->
+                    <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-4">
+                        <div class="flex items-start gap-3.5">
+                            <div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900">Push Notifications</h3>
+                                <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">Receive alerts when points are within 30 days of expiration or new rewards launch.</p>
+                            </div>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input type="checkbox" id="toggle-notifications" checked class="sr-only peer">
+                            <div class="w-11 h-6 bg-slate-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                        </label>
+                    </div>
+
+                    <!-- Welcome Bonus Callout -->
+                    <div class="p-4 rounded-2xl bg-gradient-to-r from-indigo-50 to-emerald-50 border border-indigo-200/70 flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <span class="text-2xl">🎉</span>
+                            <div>
+                                <p class="text-xs font-bold text-slate-900">First-Time Runner Welcome Bonus</p>
+                                <p class="text-xs text-slate-600">Credited immediately upon completing onboarding.</p>
+                            </div>
+                        </div>
+                        <span class="font-mono text-sm font-extrabold text-emerald-700 bg-white px-3 py-1 rounded-xl border border-emerald-200">+250 PTS</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-4 border-t border-slate-100">
+                    <button type="button" onclick="setOnboardingStage(2)" class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition">
+                        &larr; Back
+                    </button>
+                    <button type="button" onclick="finishOnboardingFlow()" class="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-lg shadow-emerald-200 transition">
+                        Complete Setup &amp; Claim +250 PTS
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 3: MAIN AUTHENTICATED WEB APPLICATION SHELL (FR-3 & FR-4)        -->
+    <!-- ===================================================================== -->
+    <div id="view-app" class="hidden flex-1 flex flex-col lg:flex-row min-h-screen">
+
+        <!-- Desktop Left Sidebar Navigation -->
+        <aside class="hidden lg:flex lg:w-64 xl:w-72 bg-slate-950 text-white flex-col justify-between p-5 shrink-0 sticky top-0 h-screen">
+            <div class="space-y-8">
+                <!-- App Brand -->
+                <div class="flex items-center gap-3 px-2">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    </div>
+                    <div>
+                        <span class="font-extrabold text-base tracking-tight block">StrideRewards</span>
+                        <span class="text-[11px] font-mono text-slate-400">MVP Web App v1.0</span>
+                    </div>
+                </div>
+
+                <!-- Live Balance Pill in Sidebar -->
+                <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Available Points</span>
+                        <span class="w-2 h-2 rounded-full bg-volt-400 animate-pulse"></span>
+                    </div>
+                    <div class="flex items-baseline gap-1.5">
+                        <span id="sidebar-balance" class="font-mono text-2xl font-extrabold text-white">1,250</span>
+                        <span class="font-mono text-xs font-bold text-volt-400">PTS</span>
+                    </div>
+                </div>
+
+                <!-- Primary Navigation Links -->
+                <nav aria-label="Primary Sidebar Navigation" class="space-y-1.5">
+                    <button type="button" onclick="navigateAppSection('dashboard')" id="snav-dashboard" class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white shadow-md shadow-indigo-950/50 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+                        <span>Dashboard &amp; Ledger</span>
+                    </button>
+
+                    <button type="button" onclick="navigateAppSection('catalog')" id="snav-catalog" class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+                        <span>Reward Catalog</span>
+                    </button>
+
+                    <button type="button" onclick="navigateAppSection('wallet')" id="snav-wallet" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition">
+                        <div class="flex items-center gap-3">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z"/></svg>
+                            <span>My Rewards Wallet</span>
+                        </div>
+                        <span id="sidebar-wallet-badge" class="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">1</span>
+                    </button>
+                </nav>
+            </div>
+
+            <!-- Sidebar Bottom User & QA Drawer Trigger -->
+            <div class="space-y-3 pt-4 border-t border-slate-800">
+                <button type="button" onclick="toggleQaDrawer()" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-indigo-300 transition">
+                    <span class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                        <span>BRD QA &amp; Edge Cases</span>
+                    </span>
+                    <span>⚙️</span>
+                </button>
+
+                <div class="flex items-center justify-between px-2 py-1">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div id="sidebar-avatar" class="w-9 h-9 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">AR</div>
+                        <div class="min-w-0">
+                            <p id="sidebar-username" class="text-xs font-bold text-white truncate">Alex Rivera</p>
+                            <p class="text-[11px] text-slate-400 truncate">JWT Session Active</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="logoutSession()" class="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-white/5 transition" title="Log Out (FR-1.4)">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Right Content Column -->
+        <div class="flex-1 flex flex-col min-w-0">
+
+            <!-- Mobile / Tablet Sticky Top Header -->
+            <header class="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 py-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        </div>
+                        <span class="font-extrabold text-slate-900 text-base">StrideRewards</span>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <div class="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-100 font-mono text-xs font-extrabold text-indigo-700">
+                            <span id="mobile-header-balance">1,250</span> PTS
+                        </div>
+                        <button type="button" onclick="toggleQaDrawer()" class="p-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold" title="QA Controls">
+                            QA
+                        </button>
+                        <button type="button" onclick="logoutSession()" class="p-2 rounded-xl text-slate-500 hover:text-rose-600" title="Logout">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Mobile Navigation Pills -->
+                <nav aria-label="Mobile Navigation" class="grid grid-cols-3 gap-1.5 mt-3 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
+                    <button type="button" onclick="navigateAppSection('dashboard')" id="mnav-dashboard" class="py-2 rounded-lg bg-white text-indigo-600 shadow-sm transition">
+                        Dashboard
+                    </button>
+                    <button type="button" onclick="navigateAppSection('catalog')" id="mnav-catalog" class="py-2 rounded-lg text-slate-600 transition">
+                        Catalog
+                    </button>
+                    <button type="button" onclick="navigateAppSection('wallet')" id="mnav-wallet" class="py-2 rounded-lg text-slate-600 transition">
+                        My Rewards (<span id="mobile-wallet-count">1</span>)
+                    </button>
+                </nav>
+            </header>
+
+            <!-- Main Workspace Container -->
+            <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+                <!-- ========================================================= -->
+                <!-- SECTION A: DASHBOARD, PROFILE & POINT LEDGER (FR-3.1-3.4) -->
+                <!-- ========================================================= -->
+                <div id="section-dashboard" class="space-y-6 animate-enter">
+                    <!-- Top Row: Profile Overview + Real-Time Point Balance Card -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                        <!-- User Profile & Weekly Goal Card (FR-3.1) -->
+                        <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 flex flex-col justify-between space-y-5">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div class="flex items-center gap-4">
+                                    <div id="dash-avatar" class="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-extrabold text-xl flex items-center justify-center shadow-md shadow-indigo-200 shrink-0">
+                                        AR
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <h1 id="dash-name" class="text-xl font-extrabold text-slate-900">Alex Rivera</h1>
+                                            <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">Verified Runner</span>
+                                        </div>
+                                        <p id="dash-email" class="text-sm text-slate-500 mt-0.5">alex.runner@striderewards.app</p>
+                                        <p id="dash-meta" class="text-xs text-slate-400 mt-1 font-mono">175 cm &bull; 68 kg &bull; HealthKit Synced</p>
+                                    </div>
+                                </div>
+
+                                <button type="button" onclick="openEditProfileModal()" class="self-start sm:self-center px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition shrink-0">
+                                    Edit Profile
+                                </button>
+                            </div>
+
+                            <!-- Weekly Running Goal Progress -->
+                            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Weekly Running Goal</span>
+                                        <p id="dash-goal-summary" class="text-sm font-bold text-slate-900 mt-0.5">9.0 km completed of 15 km goal (60%)</p>
+                                    </div>
+                                    <button type="button" onclick="logSampleRun()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition active:scale-95">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                        <span>Log Sample 5km Run (+100 PTS)</span>
+                                    </button>
+                                </div>
+                                <div class="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
+                                    <div id="dash-goal-bar" class="h-full bg-gradient-to-r from-indigo-600 to-violet-500 rounded-full transition-all duration-500" style="width: 60%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Available Running Point Balance Card (FR-3.2) -->
+                        <div class="lg:col-span-5 relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-6 sm:p-7 text-white shadow-xl flex flex-col justify-between">
+                            <div class="absolute -right-10 -top-10 w-44 h-44 rounded-full bg-indigo-500/20 blur-2xl pointer-events-none"></div>
+
+                            <div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs font-bold uppercase tracking-wider text-indigo-200">Available Running Points</span>
+                                    <span class="px-2.5 py-0.5 rounded-full bg-volt-400/15 text-volt-400 border border-volt-400/30 font-mono text-[11px] font-bold">REAL-TIME</span>
+                                </div>
+                                <div class="mt-4 flex items-baseline gap-2.5">
+                                    <span id="dash-points-display" class="font-mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white">1,250</span>
+                                    <span class="font-mono text-lg font-bold text-volt-400">PTS</span>
+                                </div>
+                                <p class="text-xs text-slate-300 mt-2">
+                                    Ready to redeem across <span id="dash-eligible-count" class="font-bold text-white">4</span> available catalog rewards.
+                                </p>
+                            </div>
+
+                            <div class="mt-6 pt-4 border-t border-white/10 flex items-center justify-between gap-3">
+                                <button type="button" onclick="navigateAppSection('catalog')" class="flex-1 py-2.5 px-4 rounded-xl bg-volt-400 hover:bg-volt-500 text-slate-950 font-extrabold text-xs text-center transition shadow-md">
+                                    Browse Rewards &rarr;
+                                </button>
+                                <button type="button" onclick="navigateAppSection('wallet')" class="py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs transition">
+                                    My Vouchers
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 30-Day Point Expiration Warning Banner (FR-3.4) -->
+                    <div class="p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="flex items-start sm:items-center gap-3.5">
+                            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <h3 class="text-sm font-bold text-amber-950">Point Expiration Notice (FR-3.4)</h3>
+                                    <span class="px-2 py-0.5 rounded bg-amber-200/70 text-amber-900 font-mono text-[10px] font-bold">12-MONTH RULE</span>
+                                </div>
+                                <p class="text-xs sm:text-sm text-amber-800 mt-0.5">
+                                    <strong class="font-mono">200 PTS</strong> will expire within 30 days (on <strong>Dec 30, 2026</strong>). Redeem them in the catalog before expiration!
+                                </p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="navigateAppSection('catalog')" class="self-start sm:self-center px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition shrink-0">
+                            Use Points Now
+                        </button>
+                    </div>
+
+                    <!-- Immutable Point Ledger / Transaction History (FR-3.3 & NFR Auditability) -->
+                    <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+                        <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <h2 class="text-lg font-extrabold text-slate-900">Point Ledger &amp; Audit History</h2>
+                                    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[11px] font-semibold">point_transactions</span>
+                                </div>
+                                <p class="text-xs text-slate-500 mt-0.5">Chronological, immutable record of all point earnings and atomic redemptions (FR-3.3).</p>
+                            </div>
+
+                            <!-- Search & Type Filter -->
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input id="ledger-search" type="text" oninput="renderLedgerTable()" placeholder="Search activity or audit ID..." class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-52">
+                                <select id="ledger-filter" onchange="renderLedgerTable()" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <option value="all">All Transactions</option>
+                                    <option value="earned">Earnings (+PTS)</option>
+                                    <option value="redeemed">Redemptions (-PTS)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                        <th class="py-3.5 px-5">Audit ID</th>
+                                        <th class="py-3.5 px-5">Activity / Reward Item</th>
+                                        <th class="py-3.5 px-5">Timestamp</th>
+                                        <th class="py-3.5 px-5 text-right">Points Delta</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ledger-table-body" class="divide-y divide-slate-100 text-sm">
+                                    <!-- Rendered via JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================================= -->
+                <!-- SECTION B: REWARD CATALOG & REDEMPTION (FR-4.1 to FR-4.4) -->
+                <!-- ========================================================= -->
+                <div id="section-catalog" class="hidden space-y-6 animate-enter">
+                    <!-- Catalog Header Banner -->
+                    <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h1 class="text-2xl font-extrabold text-slate-900">Rewards Catalog</h1>
+                            <p class="text-sm text-slate-500 mt-0.5">Exchange your running points for apparel, hydration gear, and race passes (FR-4.1).</p>
+                        </div>
+                        <div class="flex items-center gap-3 bg-indigo-50 border border-indigo-100 px-4 py-3 rounded-2xl">
+                            <div>
+                                <span class="block text-[11px] font-bold uppercase tracking-wider text-indigo-500">Available Balance</span>
+                                <span id="catalog-header-points" class="font-mono text-xl font-extrabold text-indigo-700">1,250 PTS</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Catalog Filter Pills -->
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="setCatalogFilter('all')" id="cat-filter-all" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition">
+                                All Items
+                            </button>
+                            <button type="button" onclick="setCatalogFilter('eligible')" id="cat-filter-eligible" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
+                                Eligible Now
+                            </button>
+                            <button type="button" onclick="setCatalogFilter('instock')" id="cat-filter-instock" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
+                                In Stock Only
+                            </button>
+                        </div>
+                        <span class="text-xs text-slate-500">Click any reward item to inspect T&amp;Cs and redeem</span>
+                    </div>
+
+                    <!-- Responsive Catalog Grid -->
+                    <div id="catalog-items-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+                <!-- ========================================================= -->
+                <!-- SECTION C: MY REWARDS WALLET (FR-4.5)                     -->
+                <!-- ========================================================= -->
+                <div id="section-wallet" class="hidden space-y-6 animate-enter">
+                    <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h1 class="text-2xl font-extrabold text-slate-900">My Rewards Wallet</h1>
+                            <p class="text-sm text-slate-500 mt-0.5">Manage your redeemed vouchers, Redemption IDs, and fulfillment codes (FR-4.5).</p>
+                        </div>
+
+                        <!-- Status Filter Tabs -->
+                        <div class="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+                            <button type="button" onclick="setWalletFilter('all')" id="w-tab-all" class="px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition">All</button>
+                            <button type="button" onclick="setWalletFilter('Active')" id="w-tab-Active" class="px-3 py-1.5 rounded-lg text-slate-600 transition">Active</button>
+                            <button type="button" onclick="setWalletFilter('Used')" id="w-tab-Used" class="px-3 py-1.5 rounded-lg text-slate-600 transition">Used</button>
+                            <button type="button" onclick="setWalletFilter('Expired')" id="w-tab-Expired" class="px-3 py-1.5 rounded-lg text-slate-600 transition">Expired</button>
+                        </div>
+                    </div>
+
+                    <div id="wallet-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+            </main>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: ITEM DETAIL MODAL (FR-4.2 & FR-4.3 ELIGIBILITY CHECK)        -->
+    <!-- ===================================================================== -->
+    <div id="modal-item-detail" class="hidden fixed inset-0 z-40 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-enter">
+            <!-- Top Visual Banner -->
+            <div id="detail-banner" class="relative h-44 bg-gradient-to-br from-indigo-100 to-violet-100 flex items-center justify-center">
+                <span id="detail-emoji" class="text-7xl select-none">🧦</span>
+                <button type="button" onclick="closeDetailModal()" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-700 font-bold flex items-center justify-center shadow-sm transition" aria-label="Close modal">
+                    ✕
+                </button>
+                <span id="detail-fulfillment-tag" class="absolute bottom-3 left-4 px-3 py-1 rounded-full bg-white/90 backdrop-blur-xs text-slate-800 text-xs font-bold shadow-xs">
+                    Digital Voucher / Partner Store
+                </span>
+            </div>
+
+            <div class="p-6 space-y-5">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 id="detail-title" class="text-xl font-extrabold text-slate-900">Running Socks</h2>
+                        <div class="flex items-center gap-2.5 mt-1 text-xs">
+                            <span id="detail-stock-label" class="font-bold text-emerald-600">In Stock (8 available)</span>
+                            <span class="text-slate-300">&bull;</span>
+                            <span class="text-slate-500">Your Balance: <strong id="detail-balance-label" class="font-mono text-slate-800">1,000 PTS</strong></span>
+                        </div>
+                    </div>
+                    <div class="px-3.5 py-2 rounded-2xl bg-indigo-50 border border-indigo-100 text-right shrink-0">
+                        <span class="block text-[10px] font-bold uppercase text-indigo-500">Cost</span>
+                        <span id="detail-cost-label" class="font-mono text-base font-extrabold text-indigo-700">600 PTS</span>
+                    </div>
+                </div>
+
+                <p id="detail-description" class="text-sm text-slate-600 leading-relaxed">
+                    Engineered moisture-wicking compression running socks with cushioned heel and seamless toe box.
+                </p>
+
+                <!-- Terms & Redemption Instructions (FR-4.2) -->
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5 text-xs text-slate-600">
+                    <p class="font-bold text-slate-900">Redemption Instructions &amp; Terms (FR-4.2)</p>
+                    <p id="detail-instructions">Generates an instant Redemption ID &amp; Voucher Code in your My Rewards wallet.</p>
+                    <p class="text-slate-400">Points are deducted atomically upon confirmation and cannot be refunded once issued.</p>
+                </div>
+
+                <!-- FR-4.3 Eligibility Check Action Button -->
+                <div class="pt-1 flex items-center gap-3">
+                    <button type="button" onclick="closeDetailModal()" class="px-5 py-3.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-50 transition">
+                        Close
+                    </button>
+                    <button type="button" id="detail-redeem-action" onclick="openRedeemConfirmModal()" class="flex-1 py-3.5 px-5 rounded-xl font-bold text-sm transition shadow-md">
+                        Redeem Now
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: ATOMIC REDEMPTION CONFIRMATION MODAL (FR-4.4)                -->
+    <!-- ===================================================================== -->
+    <div id="modal-confirm-redeem" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-enter">
+            <div class="text-center space-y-1.5">
+                <div class="w-12 h-12 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-2xl">
+                    ⚡
+                </div>
+                <h3 class="text-lg font-extrabold text-slate-900">Confirm Atomic Redemption</h3>
+                <p class="text-xs text-slate-500">Executes an atomic database transaction with idempotency protection (FR-4.4).</p>
+            </div>
+
+            <!-- Transaction Summary Box -->
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                <div class="flex justify-between">
+                    <span class="text-slate-500">Selected Reward</span>
+                    <span id="confirm-item-title" class="font-bold text-slate-900">Running Socks</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-slate-500">Idempotency Key</span>
+                    <span id="confirm-idempotency-key" class="font-mono text-[11px] text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded">idem_9a8f2c</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-slate-500">Current Balance</span>
+                    <span id="confirm-current-pts" class="font-mono font-semibold text-slate-800">1,000 PTS</span>
+                </div>
+                <div class="flex justify-between text-rose-600">
+                    <span>Redemption Deduction</span>
+                    <span id="confirm-cost-pts" class="font-mono font-bold">-600 PTS</span>
+                </div>
+                <div class="pt-2.5 border-t border-slate-200 flex justify-between text-sm">
+                    <span class="font-bold text-slate-900">New Point Balance</span>
+                    <span id="confirm-remaining-pts" class="font-mono font-extrabold text-emerald-600">400 PTS</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button type="button" onclick="closeRedeemConfirmModal()" class="py-3 px-4 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-50 transition">
+                    Cancel
+                </button>
+                <button type="button" id="confirm-submit-btn" onclick="executeAtomicRedemptionTransaction()" class="py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-lg shadow-indigo-200 transition">
+                    Confirm &amp; Issue Voucher
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: EDIT PROFILE MODAL (FR-3.1)                                  -->
+    <!-- ===================================================================== -->
+    <div id="modal-edit-profile" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-enter">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-extrabold text-slate-900">Edit Runner Profile</h3>
+                <button type="button" onclick="closeEditProfileModal()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Display Name</label>
+                    <input id="edit-profile-name" type="text" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Weight (kg)</label>
+                        <input id="edit-profile-weight" type="number" min="30" max="250" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Height (cm)</label>
+                        <input id="edit-profile-height" type="number" min="100" max="250" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Weekly Running Goal (km)</label>
+                    <input id="edit-profile-goal" type="number" min="5" max="150" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-2">
+                <button type="button" onclick="closeEditProfileModal()" class="py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs">Cancel</button>
+                <button type="button" onclick="saveEditedProfile()" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- UNOBTRUSIVE BRD QA & EDGE CASE CONTROLS DRAWER                        -->
+    <!-- ===================================================================== -->
+    <div id="qa-drawer" class="hidden fixed bottom-4 right-4 z-50 w-80 sm:w-96 bg-slate-950 text-slate-200 rounded-3xl border border-slate-800 shadow-2xl p-5 space-y-4 animate-enter">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div>
+                <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[10px] font-bold">BRD v1.0 QA SUITE</span>
+                <h3 class="text-sm font-extrabold text-white mt-1">Edge Cases &amp; Gherkin Presets</h3>
+            </div>
+            <button type="button" onclick="toggleQaDrawer()" class="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs flex items-center justify-center">✕</button>
+        </div>
+
+        <div class="space-y-2 text-xs">
+            <button type="button" onclick="runGherkinScenario1()" class="w-full text-left p-3 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-800 transition">
+                <span class="font-bold text-emerald-400 block">Gherkin Scenario 1: Successful Redemption</span>
+                <span class="text-slate-400 text-[11px]">Sets 1,000 PTS &amp; opens "Running Socks" (600 PTS).</span>
+            </button>
+
+            <button type="button" onclick="runGherkinScenario2()" class="w-full text-left p-3 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-800 transition">
+                <span class="font-bold text-amber-400 block">Gherkin Scenario 2: Insufficient Points</span>
+                <span class="text-slate-400 text-[11px]">Sets 300 PTS &amp; opens "Running Socks" ("Need 300 more points").</span>
+            </button>
+
+            <button type="button" onclick="simulateRaceConditionDepletion()" class="w-full text-left p-3 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-800 transition">
+                <span class="font-bold text-rose-400 block">Edge Case: Concurrent Last-Item Depletion</span>
+                <span class="text-slate-400 text-[11px]">Depletes the 1-stock "VIP Trail Race Entry Pass" to 0 stock mid-session.</span>
+            </button>
+
+            <button type="button" onclick="triggerMidOnboardingResumeTest()" class="w-full text-left p-3 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-800 transition">
+                <span class="font-bold text-indigo-400 block">Edge Case: Incomplete Onboarding Resume</span>
+                <span class="text-slate-400 text-[11px]">Sets is_onboarded=false at Step 2 &amp; persists to localStorage.</span>
+            </button>
+        </div>
+
+        <div class="pt-2 border-t border-slate-800 flex items-center justify-between">
+            <span class="font-mono text-[11px] text-slate-400">localStorage persisted</span>
+            <button type="button" onclick="resetAllDemoData()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition">
+                Reset All Demo Data
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // DEFAULT DATA & LOCALSTORAGE PERSISTENCE (FR-1.4 & Edge Case Resume)
+        // =========================================================================
+        const STORAGE_KEY = 'stride_rewards_mvp_state_v1';
+
+        const DEFAULT_CATALOG = [
+            {
+                id: 'rew-socks',
+                title: 'Running Socks',
+                cost: 600,
+                stock: 8,
+                fulfillment: 'Digital Voucher / Partner Store',
+                emoji: '🧦',
+                bg: 'from-indigo-100 to-violet-100',
+                description: 'Breathable compression running socks engineered with moisture-wicking mesh and seamless toe arch support.',
+                instructions: 'Redeem in-app to generate a unique Voucher Code valid online or at any participating partner running store.'
+            },
+            {
+                id: 'rew-bottle',
+                title: 'Insulated Water Bottle',
+                cost: 500,
+                stock: 15,
+                fulfillment: 'Physical Shipping ($0 Fee)',
+                emoji: '🧴',
+                bg: 'from-sky-100 to-cyan-100',
+                description: 'Double-walled 750ml stainless steel hydration flask with high-flow athletic spout.',
+                instructions: 'Claim your voucher code and enter your shipping address at checkout with complimentary delivery.'
+            },
+            {
+                id: 'rew-race',
+                title: 'VIP Trail Race Entry Pass',
+                cost: 900,
+                stock: 1, // Limited 1-stock item to test concurrent race conditions
+                fulfillment: 'Digital Race Registration Code',
+                emoji: '🏅',
+                bg: 'from-amber-100 to-orange-100',
+                description: 'Complimentary entry bib for the upcoming City 10K & Trail Challenge (Limited 1 remaining slot!).',
+                instructions: 'Apply your generated race pass code on the official event registration portal.'
+            },
+            {
+                id: 'rew-gels',
+                title: 'Energy Gel Pack (6x)',
+                cost: 350,
+                stock: 20,
+                fulfillment: 'Digital Voucher / Partner Store',
+                emoji: '⚡',
+                bg: 'from-emerald-100 to-teal-100',
+                description: 'Six isotonic endurance energy gels with electrolytes and 22g fast-absorbing carbohydrates.',
+                instructions: 'Redeem voucher code online or at partner nutrition counters.'
+            },
+            {
+                id: 'rew-cap',
+                title: 'Featherweight Running Cap',
+                cost: 750,
+                stock: 6,
+                fulfillment: 'Physical Shipping ($0 Fee)',
+                emoji: '🧢',
+                bg: 'from-purple-100 to-fuchsia-100',
+                description: 'Laser-perforated breathable running cap with reflective night-visibility trim.',
+                instructions: 'Generates a unique Redemption ID & Voucher Code for free delivery.'
+            },
+            {
+                id: 'rew-jacket',
+                title: 'Reflective Windbreaker Jacket',
+                cost: 1500,
+                stock: 0, // Out-of-stock item per BRD requirement
+                fulfillment: 'Physical Shipping',
+                emoji: '🧥',
+                bg: 'from-slate-200 to-slate-300',
+                description: 'Ultralight packable wind-resistant shell designed for early-morning and night road runs.',
+                instructions: 'Currently out of stock. Check back next season for inventory restock.'
+            }
+        ];
+
+        const DEFAULT_LEDGER = [
+            { auditId: 'TXN-90418', title: '10km Weekend Tempo Run', timestamp: '2026-11-30 08:15', delta: +200 },
+            { auditId: 'TXN-90392', title: 'Insulated Water Bottle Redemption', timestamp: '2026-11-24 17:40', delta: -500 },
+            { auditId: 'TXN-90341', title: '5km Morning Recovery Run', timestamp: '2026-11-21 07:10', delta: +100 },
+            { auditId: 'TXN-90288', title: 'Season Kickoff Bonus + Runs', timestamp: '2026-11-05 09:00', delta: +1450 }
+        ];
+
+        const DEFAULT_WALLET = [
+            {
+                redemptionId: 'RDM-48291',
+                title: 'Insulated Water Bottle',
+                voucherCode: 'RUN-BTL-9421',
+                redeemedAt: 'Nov 24, 2026',
+                status: 'Active',
+                emoji: '🧴'
+            },
+            {
+                redemptionId: 'RDM-39104',
+                title: 'Energy Gel Pack (6x)',
+                voucherCode: 'RUN-GEL-3018',
+                redeemedAt: 'Oct 14, 2026',
+                status: 'Used',
+                emoji: '⚡'
+            },
+            {
+                redemptionId: 'RDM-10482',
+                title: 'Summer 5K Fun Run Pass',
+                voucherCode: 'RUN-5KM-1102',
+                redeemedAt: 'Aug 01, 2025',
+                status: 'Expired',
+                emoji: '🎟️'
+            }
+        ];
+
+        const CAROUSEL_SLIDES = [
+            {
+                pill: 'Highlight 1 of 3',
+                title: 'Track Runs',
+                body: 'Connect HealthKit or Google Fit to automatically import every outdoor run and treadmill session.',
+                gradient: 'from-indigo-600 to-violet-600',
+                svg: `<svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>`
+            },
+            {
+                pill: 'Highlight 2 of 3',
+                title: 'Earn Points',
+                body: 'Every verified kilometer converts directly into Running Points recorded in your immutable point ledger.',
+                gradient: 'from-emerald-500 to-teal-600',
+                svg: `<svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`
+            },
+            {
+                pill: 'Highlight 3 of 3',
+                title: 'Claim Rewards',
+                body: 'Exchange earned points for performance running socks, hydration flasks, race entries, and gear vouchers.',
+                gradient: 'from-amber-500 to-orange-600',
+                svg: `<svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>`
+            }
+        ];
+
+        function createFreshState() {
+            return {
+                jwtToken: null,
+                isOnboarded: true,
+                onboardingStage: 1,
+                carouselSlide: 0,
+                failedAttempts: 0,
+                lockoutUntil: null,
+                activeSection: 'dashboard',
+                catalogFilter: 'all',
+                walletFilter: 'all',
+                selectedRewardId: null,
+                pendingIdempotencyKey: null,
+                user: {
+                    name: 'Alex Rivera',
+                    email: 'alex.runner@striderewards.app',
+                    weightKg: 68,
+                    heightCm: 175,
+                    weeklyGoalKm: 15,
+                    weeklyCompletedKm: 9,
+                    points: 1250
+                },
+                catalog: JSON.parse(JSON.stringify(DEFAULT_CATALOG)),
+                ledger: JSON.parse(JSON.stringify(DEFAULT_LEDGER)),
+                wallet: JSON.parse(JSON.stringify(DEFAULT_WALLET))
+            };
+        }
+
+        let appState = loadPersistedState();
+
+        function loadPersistedState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return createFreshState();
+                const parsed = JSON.parse(raw);
+                return { ...createFreshState(), ...parsed };
+            } catch (e) {
+                return createFreshState();
+            }
+        }
+
+        function persistState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                // Ignore storage quota errors in restricted sandboxes
+            }
+        }
+
+        // =========================================================================
+        // TOAST NOTIFICATION SYSTEM (No alert/confirm)
+        // =========================================================================
+        function showToast(message, variant = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const borderColor = variant === 'error' ? 'border-rose-500/60' : variant === 'warning' ? 'border-amber-500/60' : 'border-emerald-500/60';
+            const dotColor = variant === 'error' ? 'bg-rose-400' : variant === 'warning' ? 'bg-amber-400' : 'bg-emerald-400';
+
+            toast.className = `pointer-events-auto bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-4 py-3 rounded-2xl shadow-xl border ${borderColor} flex items-center gap-2.5 transition-all duration-300 opacity-0 translate-y-2`;
+            toast.innerHTML = `
+                <span class="w-2 h-2 rounded-full ${dotColor} shrink-0"></span>
+                <span class="leading-snug">${message}</span>
+            `;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', 'translate-y-2');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        // =========================================================================
+        // TOP-LEVEL ROUTER (Auth vs Onboarding vs Main App)
+        // =========================================================================
+        function syncTopLevelView() {
+            const viewAuth = document.getElementById('view-auth');
+            const viewOnboarding = document.getElementById('view-onboarding');
+            const viewApp = document.getElementById('view-app');
+
+            viewAuth.classList.add('hidden');
+            viewOnboarding.classList.add('hidden');
+            viewApp.classList.add('hidden');
+
+            if (!appState.jwtToken) {
+                viewAuth.classList.remove('hidden');
+                updateLockoutUI();
+            } else if (!appState.isOnboarded) {
+                viewOnboarding.classList.remove('hidden');
+                setOnboardingStage(appState.onboardingStage || 1, false);
+            } else {
+                viewApp.classList.remove('hidden');
+                navigateAppSection(appState.activeSection || 'dashboard', false);
+                renderAllAppViews();
+            }
+        }
+
+        // =========================================================================
+        // 1. AUTHENTICATION & LOCKOUT TIMER (FR-1.1, FR-1.2, FR-1.4)
+        // =========================================================================
+        let authMode = 'login';
+        let lockoutInterval = null;
+
+        function setAuthMode(mode) {
+            authMode = mode;
+            const tabLogin = document.getElementById('auth-tab-login');
+            const tabReg = document.getElementById('auth-tab-register');
+            const heading = document.getElementById('auth-heading');
+            const sub = document.getElementById('auth-subheading');
+            const btn = document.getElementById('auth-submit-btn');
+
+            if (mode === 'login') {
+                tabLogin.className = 'py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition';
+                tabReg.className = 'py-2.5 rounded-xl text-slate-500 hover:text-slate-900 transition';
+                heading.textContent = 'Welcome back, runner';
+                sub.textContent = 'Sign in with your email and password to access your rewards.';
+                btn.textContent = 'Sign In & Open Dashboard';
+            } else {
+                tabReg.className = 'py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition';
+                tabLogin.className = 'py-2.5 rounded-xl text-slate-500 hover:text-slate-900 transition';
+                heading.textContent = 'Create your runner account';
+                sub.textContent = 'Register now to start earning points and complete your guided setup.';
+                btn.textContent = 'Create Account & Start Onboarding';
+            }
+        }
+
+        function togglePasswordInput() {
+            const inp = document.getElementById('input-password');
+            inp.type = inp.type === 'password' ? 'text' : 'password';
+        }
+
+        function checkPasswordPolicy() {
+            const pwd = document.getElementById('input-password').value;
+            const okLen = pwd.length >= 8;
+            const okUpper = /[A-Z]/.test(pwd);
+            const okNum = /[0-9]/.test(pwd);
+
+            setRuleState('pwd-rule-len', okLen);
+            setRuleState('pwd-rule-upper', okUpper);
+            setRuleState('pwd-rule-num', okNum);
+
+            return okLen && okUpper && okNum;
+        }
+
+        function setRuleState(id, valid) {
+            const el = document.getElementById(id);
+            const badge = el.querySelector('span:first-child');
+            if (valid) {
+                el.className = 'flex items-center gap-1.5 text-emerald-600 font-medium';
+                badge.className = 'w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-[10px] font-bold';
+                badge.textContent = '✓';
+            } else {
+                el.className = 'flex items-center gap-1.5 text-slate-500';
+                badge.className = 'w-4 h-4 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[10px] font-bold';
+                badge.textContent = '•';
+            }
+        }
+
+        function simulateWrongPasswordAttempt() {
+            if (isAccountLocked()) return;
+            appState.failedAttempts += 1;
+
+            if (appState.failedAttempts >= 5) {
+                appState.lockoutUntil = Date.now() + 15 * 60 * 1000; // 15 minutes
+                showToast('5 consecutive failed attempts. Account locked for 15 minutes (FR-1.2).', 'error');
+            } else {
+                showToast(`Invalid password (${appState.failedAttempts}/5 failed attempts)`, 'warning');
+            }
+            persistState();
+            updateLockoutUI();
+        }
+
+        function isAccountLocked() {
+            if (!appState.lockoutUntil) return false;
+            if (Date.now() >= appState.lockoutUntil) {
+                appState.lockoutUntil = null;
+                appState.failedAttempts = 0;
+                persistState();
+                return false;
+            }
+            return true;
+        }
+
+        function clearAccountLockout() {
+            appState.lockoutUntil = null;
+            appState.failedAttempts = 0;
+            persistState();
+            updateLockoutUI();
+            showToast('Account lockout cleared.', 'success');
+        }
+
+        function updateLockoutUI() {
+            const alertBox = document.getElementById('auth-lockout-alert');
+            const submitBtn = document.getElementById('auth-submit-btn');
+            const attemptPill = document.getElementById('failed-attempt-pill');
+
+            if (appState.failedAttempts > 0) {
+                attemptPill.classList.remove('hidden');
+                attemptPill.textContent = `Failed Attempts: ${appState.failedAttempts}/5`;
+            } else {
+                attemptPill.classList.add('hidden');
+            }
+
+            clearInterval(lockoutInterval);
+
+            if (isAccountLocked()) {
+                alertBox.classList.remove('hidden');
+                submitBtn.disabled = true;
+                submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+
+                const tick = () => {
+                    if (!isAccountLocked()) {
+                        updateLockoutUI();
+                        return;
+                    }
+                    const remainingMs = Math.max(0, appState.lockoutUntil - Date.now());
+                    const mins = Math.floor(remainingMs / 60000);
+                    const secs = Math.floor((remainingMs % 60000) / 1000);
+                    document.getElementById('lockout-countdown').textContent =
+                        `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+                };
+                tick();
+                lockoutInterval = setInterval(tick, 1000);
+            } else {
+                alertBox.classList.add('hidden');
+                submitBtn.disabled = false;
+                submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        function handleAuthFormSubmit(e) {
+            e.preventDefault();
+            if (isAccountLocked()) {
+                showToast('Account is temporarily locked for 15 minutes.', 'error');
+                return;
+            }
+            if (!checkPasswordPolicy()) {
+                showToast('Password must have 8+ chars, 1 uppercase letter, and 1 number (FR-1.2).', 'error');
+                return;
+            }
+
+            const email = document.getElementById('input-email').value.trim();
+            appState.failedAttempts = 0;
+            appState.lockoutUntil = null;
+            appState.jwtToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.' + btoa(email);
+            appState.user.email = email;
+
+            if (authMode === 'register') {
+                appState.isOnboarded = false;
+                appState.onboardingStage = 1;
+                appState.carouselSlide = 0;
+                appState.user.points = 0;
+                persistState();
+                syncTopLevelView();
+                showToast('Account registered! Complete onboarding to earn +250 PTS.', 'success');
+            } else {
+                appState.isOnboarded = true;
+                persistState();
+                syncTopLevelView();
+                showToast('Signed in successfully. JWT session persisted.', 'success');
+            }
+        }
+
+        function quickLoginPreset(preset) {
+            appState.failedAttempts = 0;
+            appState.lockoutUntil = null;
+            appState.jwtToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo_' + preset;
+
+            if (preset === 'existing_1250') {
+                appState.isOnboarded = true;
+                appState.user.name = 'Alex Rivera';
+                appState.user.email = 'alex.runner@striderewards.app';
+                appState.user.points = 1250;
+                appState.activeSection = 'dashboard';
+                persistState();
+                syncTopLevelView();
+                showToast('Logged in as Existing Runner (1,250 PTS)', 'success');
+            } else if (preset === 'new_onboarding') {
+                appState.isOnboarded = false;
+                appState.onboardingStage = 1;
+                appState.carouselSlide = 0;
+                appState.user.name = 'Jordan Taylor';
+                appState.user.email = 'jordan.new@striderewards.app';
+                appState.user.points = 0;
+                persistState();
+                syncTopLevelView();
+                showToast('New Runner session started (is_onboarded = false)', 'success');
+            } else if (preset === 'scenario_1') {
+                appState.isOnboarded = true;
+                appState.user.name = 'Alex Rivera';
+                appState.user.points = 1000;
+                const socks = appState.catalog.find(i => i.id === 'rew-socks');
+                if (socks && socks.stock <= 0) socks.stock = 5;
+                appState.activeSection = 'catalog';
+                persistState();
+                syncTopLevelView();
+                openItemDetailModal('rew-socks');
+                showToast('Scenario 1 Ready: 1,000 PTS balance & Running Socks (600 PTS)', 'success');
+            } else if (preset === 'scenario_2') {
+                appState.isOnboarded = true;
+                appState.user.name = 'Alex Rivera';
+                appState.user.points = 300;
+                const socks = appState.catalog.find(i => i.id === 'rew-socks');
+                if (socks && socks.stock <= 0) socks.stock = 5;
+                appState.activeSection = 'catalog';
+                persistState();
+                syncTopLevelView();
+                openItemDetailModal('rew-socks');
+                showToast('Scenario 2 Ready: 300 PTS balance vs 600 PTS Running Socks', 'warning');
+            }
+        }
+
+        function logoutSession() {
+            appState.jwtToken = null;
+            persistState();
+            syncTopLevelView();
+            showToast('Logged out & JWT token cleared (FR-1.4).', 'success');
+        }
+
+        // =========================================================================
+        // 2. ONBOARDING FLOW & MID-FLOW RESUME (FR-2.1 to FR-2.5)
+        // =========================================================================
+        function setOnboardingStage(stage, shouldPersist = true) {
+            appState.onboardingStage = stage;
+            document.getElementById('ob-stage-1').classList.add('hidden');
+            document.getElementById('ob-stage-2').classList.add('hidden');
+            document.getElementById('ob-stage-3').classList.add('hidden');
+
+            document.getElementById(`ob-stage-${stage}`).classList.remove('hidden');
+            document.getElementById('ob-stage-label').textContent = `Step ${stage} of 3`;
+            document.getElementById('ob-progress-bar').style.width = `${(stage / 3) * 100}%`;
+
+            if (stage === 1) {
+                goToCarouselSlide(appState.carouselSlide || 0, false);
+            } else if (stage === 2) {
+                document.getElementById('ob-input-name').value = appState.user.name || '';
+                document.getElementById('ob-input-weight').value = appState.user.weightKg || 68;
+                document.getElementById('ob-input-height').value = appState.user.heightCm || 175;
+                document.getElementById('ob-input-goal').value = appState.user.weeklyGoalKm || 15;
+                updateObSliderDisplay(appState.user.weeklyGoalKm || 15);
+            }
+
+            if (shouldPersist) persistState();
+        }
+
+        function goToCarouselSlide(index, shouldPersist = true) {
+            appState.carouselSlide = index;
+            const slide = CAROUSEL_SLIDES[index];
+            document.getElementById('carousel-pill').textContent = slide.pill;
+            document.getElementById('carousel-heading').textContent = slide.title;
+            document.getElementById('carousel-body').textContent = slide.body;
+
+            const iconBox = document.getElementById('carousel-icon-box');
+            iconBox.className = `w-24 h-24 mx-auto rounded-3xl bg-gradient-to-br ${slide.gradient} text-white flex items-center justify-center shadow-xl transition-all duration-300`;
+            iconBox.innerHTML = slide.svg;
+
+            for (let i = 0; i < 3; i++) {
+                const dot = document.getElementById(`c-dot-${i}`);
+                dot.className = i === index
+                    ? 'w-8 h-2.5 rounded-full bg-indigo-600 transition-all'
+                    : 'w-2.5 h-2.5 rounded-full bg-slate-300 transition-all';
+            }
+
+            const prevBtn = document.getElementById('c-prev-btn');
+            const nextBtn = document.getElementById('c-next-btn');
+            if (index === 0) prevBtn.classList.add('hidden');
+            else prevBtn.classList.remove('hidden');
+
+            nextBtn.textContent = index === 2 ? 'Set Up Profile →' : 'Next Benefit →';
+            if (shouldPersist) persistState();
+        }
+
+        function nextCarouselSlide() {
+            if (appState.carouselSlide < 2) {
+                goToCarouselSlide(appState.carouselSlide + 1);
+            } else {
+                setOnboardingStage(2);
+            }
+        }
+
+        function prevCarouselSlide() {
+            if (appState.carouselSlide > 0) {
+                goToCarouselSlide(appState.carouselSlide - 1);
+            }
+        }
+
+        function updateObSliderDisplay(val) {
+            document.getElementById('ob-slider-val').textContent = `${val} km / week`;
+        }
+
+        function validateAndAdvanceOnboarding() {
+            const name = document.getElementById('ob-input-name').value.trim();
+            if (!name) {
+                showToast('Display Name is required (FR-2.3).', 'error');
+                return;
+            }
+            appState.user.name = name;
+            appState.user.weightKg = parseInt(document.getElementById('ob-input-weight').value, 10) || 68;
+            appState.user.heightCm = parseInt(document.getElementById('ob-input-height').value, 10) || 175;
+            appState.user.weeklyGoalKm = parseInt(document.getElementById('ob-input-goal').value, 10) || 15;
+            setOnboardingStage(3);
+        }
+
+        function finishOnboardingFlow() {
+            appState.isOnboarded = true;
+            appState.onboardingStage = 1;
+            appState.user.points += 250;
+            appState.user.weeklyCompletedKm = 0;
+
+            const auditId = 'TXN-' + Math.floor(10000 + Math.random() * 90000);
+            appState.ledger.unshift({
+                auditId: auditId,
+                title: 'Onboarding Welcome Bonus',
+                timestamp: formatNowTimestamp(),
+                delta: +250
+            });
+
+            appState.activeSection = 'dashboard';
+            persistState();
+            syncTopLevelView();
+            showToast('Welcome aboard! is_onboarded = true & +250 PTS credited (FR-2.5).', 'success');
+        }
+
+        // =========================================================================
+        // 3. DASHBOARD, PROFILE, GOAL & POINT LEDGER (FR-3.1 to FR-3.4)
+        // =========================================================================
+        function navigateAppSection(section, shouldPersist = true) {
+            appState.activeSection = section;
+            ['dashboard', 'catalog', 'wallet'].forEach(sec => {
+                document.getElementById(`section-${sec}`).classList.add('hidden');
+
+                const sBtn = document.getElementById(`snav-${sec}`);
+                if (sBtn) {
+                    sBtn.className = sec === section
+                        ? 'w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white shadow-md shadow-indigo-950/50 transition'
+                        : 'w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition';
+                }
+
+                const mBtn = document.getElementById(`mnav-${sec}`);
+                if (mBtn) {
+                    mBtn.className = sec === section
+                        ? 'py-2 rounded-lg bg-white text-indigo-600 shadow-sm transition'
+                        : 'py-2 rounded-lg text-slate-600 transition';
+                }
+            });
+
+            document.getElementById(`section-${section}`).classList.remove('hidden');
+            if (shouldPersist) persistState();
+        }
+
+        function logSampleRun() {
+            const earnedPts = 100;
+            const runKm = 5;
+            appState.user.points += earnedPts;
+            appState.user.weeklyCompletedKm = +(appState.user.weeklyCompletedKm + runKm).toFixed(1);
+
+            const auditId = 'TXN-' + Math.floor(10000 + Math.random() * 90000);
+            appState.ledger.unshift({
+                auditId: auditId,
+                title: '5km Outdoor Run (HealthKit Sync)',
+                timestamp: formatNowTimestamp(),
+                delta: +earnedPts
+            });
+
+            persistState();
+            renderAllAppViews();
+            showToast(`+100 PTS earned from 5km Run! (${auditId})`, 'success');
+        }
+
+        function openEditProfileModal() {
+            document.getElementById('edit-profile-name').value = appState.user.name;
+            document.getElementById('edit-profile-weight').value = appState.user.weightKg;
+            document.getElementById('edit-profile-height').value = appState.user.heightCm;
+            document.getElementById('edit-profile-goal').value = appState.user.weeklyGoalKm;
+            document.getElementById('modal-edit-profile').classList.remove('hidden');
+        }
+
+        function closeEditProfileModal() {
+            document.getElementById('modal-edit-profile').classList.add('hidden');
+        }
+
+        function saveEditedProfile() {
+            const name = document.getElementById('edit-profile-name').value.trim();
+            if (!name) {
+                showToast('Display Name cannot be empty.', 'error');
+                return;
+            }
+            appState.user.name = name;
+            appState.user.weightKg = parseInt(document.getElementById('edit-profile-weight').value, 10) || 68;
+            appState.user.heightCm = parseInt(document.getElementById('edit-profile-height').value, 10) || 175;
+            appState.user.weeklyGoalKm = Math.max(5, parseInt(document.getElementById('edit-profile-goal').value, 10) || 15);
+
+            closeEditProfileModal();
+            persistState();
+            renderAllAppViews();
+            showToast('Profile settings saved!', 'success');
+        }
+
+        function renderLedgerTable() {
+            const tbody = document.getElementById('ledger-table-body');
+            const query = (document.getElementById('ledger-search').value || '').toLowerCase().trim();
+            const filter = document.getElementById('ledger-filter').value;
+
+            const filtered = appState.ledger.filter(tx => {
+                if (filter === 'earned' && tx.delta <= 0) return false;
+                if (filter === 'redeemed' && tx.delta >= 0) return false;
+                if (query && !tx.title.toLowerCase().includes(query) && !tx.auditId.toLowerCase().includes(query)) return false;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="4" class="py-8 px-5 text-center text-xs text-slate-400">
+                            No matching point transactions found.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(tx => {
+                const isEarned = tx.delta > 0;
+                return `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3.5 px-5 font-mono text-xs font-semibold text-slate-500">${tx.auditId}</td>
+                        <td class="py-3.5 px-5 font-semibold text-slate-800">${tx.title}</td>
+                        <td class="py-3.5 px-5 font-mono text-xs text-slate-500">${tx.timestamp}</td>
+                        <td class="py-3.5 px-5 text-right font-mono text-xs font-extrabold ${isEarned ? 'text-emerald-600' : 'text-rose-600'}">
+                            ${isEarned ? '+' : ''}${tx.delta.toLocaleString()} PTS
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // =========================================================================
+        // 4. REWARD CATALOG & ATOMIC REDEMPTION (FR-4.1 to FR-4.5)
+        // =========================================================================
+        function setCatalogFilter(filter) {
+            appState.catalogFilter = filter;
+            ['all', 'eligible', 'instock'].forEach(f => {
+                const btn = document.getElementById(`cat-filter-${f}`);
+                btn.className = f === filter
+                    ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition'
+                    : 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition';
+            });
+            renderCatalogGrid();
+        }
+
+        function renderCatalogGrid() {
+            const grid = document.getElementById('catalog-items-grid');
+            const items = appState.catalog.filter(item => {
+                if (appState.catalogFilter === 'eligible') {
+                    return item.stock > 0 && appState.user.points >= item.cost;
+                }
+                if (appState.catalogFilter === 'instock') {
+                    return item.stock > 0;
+                }
+                return true;
+            });
+
+            grid.innerHTML = items.map(item => {
+                const inStock = item.stock > 0;
+                const eligible = inStock && appState.user.points >= item.cost;
+                const needed = Math.max(0, item.cost - appState.user.points);
+
+                return `
+                    <div onclick="openItemDetailModal('${item.id}')" class="cursor-pointer bg-white rounded-3xl border border-slate-200/90 shadow-sm hover:shadow-lg hover:border-indigo-300 transition overflow-hidden flex flex-col justify-between group">
+                        <div>
+                            <div class="relative h-40 bg-gradient-to-br ${item.bg} flex items-center justify-center">
+                                <span class="text-6xl group-hover:scale-110 transition-transform duration-200 select-none">${item.emoji}</span>
+                                <span class="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold shadow-xs ${inStock ? (item.stock === 1 ? 'bg-amber-500 text-white' : 'bg-white/95 text-emerald-700') : 'bg-rose-600 text-white'}">
+                                    ${!inStock ? 'Out of Stock' : item.stock === 1 ? 'Only 1 Left!' : `${item.stock} in stock`}
+                                </span>
+                            </div>
+
+                            <div class="p-5 space-y-2">
+                                <span class="text-[11px] font-semibold text-slate-400">${item.fulfillment}</span>
+                                <h3 class="text-base font-extrabold text-slate-900 group-hover:text-indigo-600 transition">${item.title}</h3>
+                                <p class="text-xs text-slate-600 line-clamp-2 leading-relaxed">${item.description}</p>
+                            </div>
+                        </div>
+
+                        <div class="px-5 pb-5 pt-2 flex items-center justify-between gap-2">
+                            <div>
+                                <span class="block text-[10px] font-bold uppercase text-slate-400">Point Cost</span>
+                                <span class="font-mono text-base font-extrabold text-indigo-600">${item.cost.toLocaleString()} PTS</span>
+                            </div>
+
+                            <span class="px-3.5 py-2 rounded-xl text-xs font-bold ${
+                                !inStock
+                                    ? 'bg-slate-100 text-slate-400'
+                                    : eligible
+                                        ? 'bg-indigo-600 text-white shadow-sm group-hover:bg-indigo-700'
+                                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }">
+                                ${!inStock ? 'Out of Stock' : eligible ? 'View & Redeem' : `Need ${needed.toLocaleString()} PTS`}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openItemDetailModal(rewardId) {
+            appState.selectedRewardId = rewardId;
+            const item = appState.catalog.find(r => r.id === rewardId);
+            if (!item) return;
+
+            const banner = document.getElementById('detail-banner');
+            banner.className = `relative h-44 bg-gradient-to-br ${item.bg} flex items-center justify-center`;
+            document.getElementById('detail-emoji').textContent = item.emoji;
+            document.getElementById('detail-fulfillment-tag').textContent = item.fulfillment;
+            document.getElementById('detail-title').textContent = item.title;
+            document.getElementById('detail-cost-label').textContent = `${item.cost.toLocaleString()} PTS`;
+            document.getElementById('detail-balance-label').textContent = `${appState.user.points.toLocaleString()} PTS`;
+            document.getElementById('detail-description').textContent = item.description;
+            document.getElementById('detail-instructions').textContent = item.instructions;
+
+            const stockLabel = document.getElementById('detail-stock-label');
+            if (item.stock > 0) {
+                stockLabel.textContent = `In Stock (${item.stock} available)`;
+                stockLabel.className = 'font-bold text-emerald-600';
+            } else {
+                stockLabel.textContent = 'Out of Stock (0 available)';
+                stockLabel.className = 'font-bold text-rose-600';
+            }
+
+            // FR-4.3 Eligibility Check
+            const actionBtn = document.getElementById('detail-redeem-action');
+            if (item.stock <= 0) {
+                actionBtn.disabled = true;
+                actionBtn.textContent = 'Out of Stock';
+                actionBtn.className = 'flex-1 py-3.5 px-5 rounded-xl font-bold text-sm bg-slate-200 text-slate-500 cursor-not-allowed';
+            } else if (appState.user.points < item.cost) {
+                const deficit = item.cost - appState.user.points;
+                actionBtn.disabled = true;
+                actionBtn.textContent = `Need ${deficit.toLocaleString()} more points`;
+                actionBtn.className = 'flex-1 py-3.5 px-5 rounded-xl font-bold text-sm bg-amber-100 text-amber-900 border border-amber-300 cursor-not-allowed';
+            } else {
+                actionBtn.disabled = false;
+                actionBtn.textContent = `Redeem Now (${item.cost.toLocaleString()} PTS)`;
+                actionBtn.className = 'flex-1 py-3.5 px-5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-200 transition';
+            }
+
+            document.getElementById('modal-item-detail').classList.remove('hidden');
+        }
+
+        function closeDetailModal() {
+            document.getElementById('modal-item-detail').classList.add('hidden');
+        }
+
+        function openRedeemConfirmModal() {
+            const item = appState.catalog.find(r => r.id === appState.selectedRewardId);
+            if (!item || item.stock <= 0 || appState.user.points < item.cost) return;
+
+            appState.pendingIdempotencyKey = 'idem_' + Math.random().toString(36).substring(2, 10);
+
+            document.getElementById('confirm-item-title').textContent = item.title;
+            document.getElementById('confirm-idempotency-key').textContent = appState.pendingIdempotencyKey;
+            document.getElementById('confirm-current-pts').textContent = `${appState.user.points.toLocaleString()} PTS`;
+            document.getElementById('confirm-cost-pts').textContent = `-${item.cost.toLocaleString()} PTS`;
+            document.getElementById('confirm-remaining-pts').textContent = `${(appState.user.points - item.cost).toLocaleString()} PTS`;
+
+            document.getElementById('modal-confirm-redeem').classList.remove('hidden');
+        }
+
+        function closeRedeemConfirmModal() {
+            document.getElementById('modal-confirm-redeem').classList.add('hidden');
+        }
+
+        // FR-4.4 Atomic Transaction with Row-Level Stock Check & Rollback Safety
+        function executeAtomicRedemptionTransaction() {
+            const item = appState.catalog.find(r => r.id === appState.selectedRewardId);
+            if (!item) return;
+
+            // Atomic Pre-Commit Guard (handles concurrent last-item depletion)
+            if (item.stock <= 0) {
+                closeRedeemConfirmModal();
+                openItemDetailModal(item.id);
+                showToast('Transaction Rolled Back: Item just went Out of Stock! 0 points lost.', 'error');
+                return;
+            }
+            if (appState.user.points < item.cost) {
+                closeRedeemConfirmModal();
+                showToast('Transaction Rolled Back: Insufficient point balance.', 'error');
+                return;
+            }
+
+            // 1. Deduct points
+            appState.user.points -= item.cost;
+
+            // 2. Decrement stock by 1
+            item.stock -= 1;
+
+            // 3. Create immutable audit record in point_transactions
+            const auditId = 'TXN-' + Math.floor(10000 + Math.random() * 90000);
+            appState.ledger.unshift({
+                auditId: auditId,
+                title: `${item.title} Redemption`,
+                timestamp: formatNowTimestamp(),
+                delta: -item.cost
+            });
+
+            // 4. Generate unique Redemption ID & Voucher Code in My Rewards
+            const rdmId = 'RDM-' + Math.floor(10000 + Math.random() * 90000);
+            const prefix = item.title.replace(/[^A-Za-z]/g, '').substring(0, 3).toUpperCase() || 'RUN';
+            const voucherCode = `RUN-${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+            appState.wallet.unshift({
+                redemptionId: rdmId,
+                title: item.title,
+                voucherCode: voucherCode,
+                redeemedAt: 'Today, Just Now',
+                status: 'Active',
+                emoji: item.emoji
+            });
+
+            closeRedeemConfirmModal();
+            closeDetailModal();
+            persistState();
+            renderAllAppViews();
+            navigateAppSection('wallet');
+            showToast(`Atomic Redemption Complete! Voucher ${voucherCode} issued.`, 'success');
+        }
+
+        // =========================================================================
+        // 5. MY REWARDS WALLET (FR-4.5)
+        // =========================================================================
+        function setWalletFilter(status) {
+            appState.walletFilter = status;
+            ['all', 'Active', 'Used', 'Expired'].forEach(st => {
+                const btn = document.getElementById(`w-tab-${st}`);
+                btn.className = st === status
+                    ? 'px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition'
+                    : 'px-3 py-1.5 rounded-lg text-slate-600 transition';
+            });
+            renderWalletGrid();
+        }
+
+        function renderWalletGrid() {
+            const grid = document.getElementById('wallet-cards-grid');
+            const filtered = appState.wallet.filter(w =>
+                appState.walletFilter === 'all' ? true : w.status === appState.walletFilter
+            );
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `
+                    <div class="md:col-span-2 bg-white rounded-3xl border border-slate-200 p-10 text-center space-y-2">
+                        <p class="text-sm font-bold text-slate-700">No rewards in "${appState.walletFilter}" status</p>
+                        <p class="text-xs text-slate-400">Browse the Reward Catalog to redeem your running points.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(w => {
+                const realIdx = appState.wallet.indexOf(w);
+                const isActive = w.status === 'Active';
+                const badgeClass = w.status === 'Active'
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : w.status === 'Used'
+                        ? 'bg-slate-200 text-slate-700 border-slate-300'
+                        : 'bg-rose-100 text-rose-800 border-rose-200';
+
+                return `
+                    <div class="bg-white rounded-3xl border ${isActive ? 'border-indigo-200/90' : 'border-slate-200 opacity-80'} shadow-sm p-5 flex flex-col justify-between space-y-4">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex items-center gap-3.5">
+                                <div class="w-13 h-13 w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-2xl shrink-0">
+                                    ${w.emoji}
+                                </div>
+                                <div>
+                                    <h3 class="text-base font-extrabold text-slate-900">${w.title}</h3>
+                                    <p class="font-mono text-xs text-slate-500 mt-0.5">${w.redemptionId} &bull; ${w.redeemedAt}</p>
+                                </div>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-full text-xs font-bold border ${badgeClass}">
+                                ${w.status}
+                            </span>
+                        </div>
+
+                        <!-- Voucher Code & Stylized Barcode Preview -->
+                        <div class="p-3.5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Redemption Voucher Code</span>
+                                <span class="font-mono text-sm font-extrabold text-slate-900 tracking-wider">${w.voucherCode}</span>
+                                <!-- Decorative Barcode SVG -->
+                                <svg class="h-5 w-32 mt-1 text-slate-700" viewBox="0 0 120 20" fill="currentColor" aria-hidden="true">
+                                    <rect x="0" y="0" width="3" height="20"/><rect x="5" y="0" width="1" height="20"/><rect x="9" y="0" width="4" height="20"/>
+                                    <rect x="16" y="0" width="2" height="20"/><rect x="21" y="0" width="1" height="20"/><rect x="25" y="0" width="3" height="20"/>
+                                    <rect x="31" y="0" width="2" height="20"/><rect x="36" y="0" width="4" height="20"/><rect x="43" y="0" width="1" height="20"/>
+                                    <rect x="47" y="0" width="3" height="20"/><rect x="53" y="0" width="2" height="20"/><rect x="58" y="0" width="1" height="20"/>
+                                    <rect x="62" y="0" width="4" height="20"/><rect x="69" y="0" width="2" height="20"/><rect x="74" y="0" width="3" height="20"/>
+                                    <rect x="80" y="0" width="1" height="20"/><rect x="84" y="0" width="3" height="20"/><rect x="90" y="0" width="2" height="20"/>
+                                    <rect x="95" y="0" width="4" height="20"/><rect x="102" y="0" width="1" height="20"/><rect x="106" y="0" width="3" height="20"/>
+                                    <rect x="112" y="0" width="2" height="20"/><rect x="116" y="0" width="4" height="20"/>
+                                </svg>
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="copyVoucherToClipboard('${w.voucherCode}')" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs">
+                                    Copy Code
+                                </button>
+                                ${isActive ? `
+                                    <button type="button" onclick="toggleVoucherUsed(${realIdx})" class="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition">
+                                        Mark Used
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function copyVoucherToClipboard(code) {
+            try {
+                const textarea = document.createElement('textarea');
+                textarea.value = code;
+                textarea.style.position = 'fixed';
+                textarea.style.opacity = '0';
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                showToast(`Copied voucher code ${code} to clipboard!`, 'success');
+            } catch (e) {
+                showToast(`Voucher Code: ${code}`, 'success');
+            }
+        }
+
+        function toggleVoucherUsed(idx) {
+            if (appState.wallet[idx]) {
+                appState.wallet[idx].status = 'Used';
+                persistState();
+                renderAllAppViews();
+                showToast('Reward status updated to Used.', 'success');
+            }
+        }
+
+        // =========================================================================
+        // RENDER ALL APP VIEWS & HELPERS
+        // =========================================================================
+        function renderAllAppViews() {
+            const initials = (appState.user.name || 'RN')
+                .split(' ')
+                .map(s => s[0])
+                .join('')
+                .toUpperCase()
+                .slice(0, 2);
+
+            // Sidebar & Header Badges
+            document.getElementById('sidebar-avatar').textContent = initials;
+            document.getElementById('sidebar-username').textContent = appState.user.name;
+            document.getElementById('sidebar-balance').textContent = appState.user.points.toLocaleString();
+            document.getElementById('mobile-header-balance').textContent = appState.user.points.toLocaleString();
+
+            const activeWalletCount = appState.wallet.filter(w => w.status === 'Active').length;
+            document.getElementById('sidebar-wallet-badge').textContent = activeWalletCount;
+            document.getElementById('mobile-wallet-count').textContent = activeWalletCount;
+
+            // Dashboard Profile & Points
+            document.getElementById('dash-avatar').textContent = initials;
+            document.getElementById('dash-name').textContent = appState.user.name;
+            document.getElementById('dash-email').textContent = appState.user.email;
+            document.getElementById('dash-meta').textContent = `${appState.user.heightCm} cm • ${appState.user.weightKg} kg • HealthKit Synced`;
+
+            const pct = Math.min(100, Math.round((appState.user.weeklyCompletedKm / appState.user.weeklyGoalKm) * 100));
+            document.getElementById('dash-goal-summary').textContent =
+                `${appState.user.weeklyCompletedKm} km completed of ${appState.user.weeklyGoalKm} km goal (${pct}%)`;
+            document.getElementById('dash-goal-bar').style.width = `${pct}%`;
+
+            document.getElementById('dash-points-display').textContent = appState.user.points.toLocaleString();
+            document.getElementById('catalog-header-points').textContent = `${appState.user.points.toLocaleString()} PTS`;
+
+            const eligibleItemsCount = appState.catalog.filter(i => i.stock > 0 && appState.user.points >= i.cost).length;
+            document.getElementById('dash-eligible-count').textContent = eligibleItemsCount;
+
+            renderLedgerTable();
+            renderCatalogGrid();
+            renderWalletGrid();
+        }
+
+        function formatNowTimestamp() {
+            const d = new Date();
+            const pad = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+
+        // =========================================================================
+        // 6. QA & EDGE CASE DRAWER ACTIONS
+        // =========================================================================
+        function toggleQaDrawer() {
+            document.getElementById('qa-drawer').classList.toggle('hidden');
+        }
+
+        function runGherkinScenario1() {
+            closeRedeemConfirmModal();
+            quickLoginPreset('scenario_1');
+        }
+
+        function runGherkinScenario2() {
+            closeRedeemConfirmModal();
+            quickLoginPreset('scenario_2');
+        }
+
+        function simulateRaceConditionDepletion() {
+            const raceItem = appState.catalog.find(i => i.id === 'rew-race');
+            if (raceItem) {
+                raceItem.stock = 0;
+            }
+            persistState();
+            renderAllAppViews();
+            if (appState.selectedRewardId === 'rew-race') {
+                openItemDetailModal('rew-race');
+            }
+            showToast('Simulated concurrent redemption: "VIP Trail Race Entry Pass" stock is now 0!', 'warning');
+        }
+
+        function triggerMidOnboardingResumeTest() {
+            appState.jwtToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.resume_test';
+            appState.isOnboarded = false;
+            appState.onboardingStage = 2;
+            persistState();
+            syncTopLevelView();
+            showToast('Mid-onboarding state saved at Step 2. Refresh page to verify resume!', 'success');
+        }
+
+        function resetAllDemoData() {
+            localStorage.removeItem(STORAGE_KEY);
+            appState = createFreshState();
+            closeDetailModal();
+            closeRedeemConfirmModal();
+            closeEditProfileModal();
+            syncTopLevelView();
+            showToast('All demo data reset to BRD v1.0 defaults.', 'success');
+        }
+
+        // Initialize Application on Load
+        window.addEventListener('DOMContentLoaded', () => {
+            checkPasswordPolicy();
+            syncTopLevelView();
+        });
+    </script>
+</body>
+</html>
