@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { Server } from 'node:http';
 import { createApp } from '../app';
 import { closePool, getPool } from '../db';
+import { ensureSchema } from '../schema';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -47,11 +48,14 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // Union cleanup (KAN-5 + KAN-4 suites share the test DB): CASCADE clears
+  // the FK graph (sessions/login_attempts reference users).
   await getPool().query('TRUNCATE users, point_ledger, sessions, login_attempts RESTART IDENTITY CASCADE');
 });
 
 afterEach(async () => {
   await getPool().query('TRUNCATE users, point_ledger, sessions, login_attempts RESTART IDENTITY CASCADE');
+
 });
 
 async function postOnboarding(body: unknown): Promise<Response> {
@@ -70,6 +74,52 @@ describe('POST /api/onboarding', () => {
     expect(user.is_onboarded).toBe(true);
     expect(user.display_name).toBe('Runner One');
     expect(user.date_of_birth).toBe('1990-05-15');
+  });
+
+  describe('welcome bonus (AC-11/AC-12)', () => {
+    async function ledgerRows(userId: number) {
+      const result = await getPool().query(
+        `SELECT delta, reason FROM point_ledger WHERE user_id = $1 ORDER BY id`,
+        [userId],
+      );
+      return result.rows;
+    }
+
+    it('credits +250 to the ledger on first completion and returns the balance (AC-11/AC-12)', async () => {
+      const response = await postOnboarding(validPayload);
+      expect(response.status).toBe(201);
+      const user = (await response.json()) as { id: number; balance: number };
+
+      expect(user.balance).toBe(250);
+      expect(await ledgerRows(user.id)).toEqual([{ delta: 250, reason: 'welcome_bonus' }]);
+    });
+
+    it('is idempotent: repeat submissions by the same (now onboarded) user never duplicate the bonus', async () => {
+      const first = await postOnboarding(validPayload);
+      const created = (await first.json()) as { id: number; balance: number };
+      expect(created.balance).toBe(250);
+
+      // Resumed / repeat submission with the same id (already onboarded).
+      const second = await postOnboarding({ ...validPayload, id: created.id, displayName: 'Runner One Again' });
+      expect(second.status).toBe(200);
+      const updated = (await second.json()) as { id: number; balance: number };
+
+      expect(updated.id).toBe(created.id);
+      expect(updated.balance).toBe(250); // unchanged — exactly one bonus entry
+      expect(await ledgerRows(created.id)).toEqual([{ delta: 250, reason: 'welcome_bonus' }]);
+    });
+
+    it('awards the bonus once per user (a second new user gets their own bonus)', async () => {
+      await postOnboarding(validPayload);
+      const response = await postOnboarding({ ...validPayload, displayName: 'Runner Two' });
+      const second = (await response.json()) as { id: number; balance: number };
+
+      expect(second.balance).toBe(250);
+      const total = await getPool().query(
+        `SELECT COUNT(*)::int AS count FROM point_ledger WHERE reason = 'welcome_bonus'`,
+      );
+      expect(total.rows[0].count).toBe(2);
+    });
   });
 
   it('stores optional fields as NULL when omitted (EC-3)', async () => {
@@ -161,6 +211,7 @@ describe('GET /api/users/:id', () => {
     expect(user.id).toBe(createdUser.id);
     expect(user.display_name).toBe('Runner One');
     expect(user.is_onboarded).toBe(true);
+    expect(user.balance).toBe(250); // AC-12: computed ledger balance
   });
 
   it('returns 404 for an unknown user', async () => {
@@ -171,5 +222,51 @@ describe('GET /api/users/:id', () => {
   it('returns 400 for a malformed id', async () => {
     const response = await fetch(`${baseUrl}/api/users/not-a-number`);
     expect(response.status).toBe(400);
+  });
+});
+
+describe('schema bootstrap (self-migration at startup)', () => {
+  it('re-creates a missing welcome-bonus index and POST /api/onboarding succeeds again (stale-DB 500 regression)', async () => {
+    // Simulate the user's stale database (predates the welcome-bonus index):
+    // the bonus insert's ON CONFLICT clause fails without it, so saves 500.
+    await getPool().query('DROP INDEX IF EXISTS idx_point_ledger_welcome_bonus');
+    const missing = await getPool().query(
+      "SELECT 1 FROM pg_indexes WHERE indexname = 'idx_point_ledger_welcome_bonus'",
+    );
+    expect(missing.rowCount).toBe(0);
+
+    // Server startup path: ensureSchema() applies the idempotent schema.
+    await ensureSchema(getPool());
+
+    // Index restored -> POST /api/onboarding saves and credits the bonus.
+    const indexes = await getPool().query(
+      "SELECT 1 FROM pg_indexes WHERE indexname = 'idx_point_ledger_welcome_bonus'",
+    );
+    expect(indexes.rowCount).toBe(1);
+
+    const response = await postOnboarding({ ...validPayload, displayName: 'Bootstrap Runner' });
+    expect(response.status).toBe(201);
+    const user = (await response.json()) as { id: number; balance: number };
+    expect(user.balance).toBe(250);
+    const ledger = await getPool().query(
+      'SELECT reason FROM point_ledger WHERE user_id = $1',
+      [user.id],
+    );
+    expect(ledger.rows).toEqual([{ reason: 'welcome_bonus' }]);
+  });
+
+  it('ensureSchema is idempotent (safe to run on every startup)', async () => {
+    await expect(ensureSchema(getPool())).resolves.toBeUndefined();
+    await expect(ensureSchema(getPool())).resolves.toBeUndefined();
+  });
+
+  it('ensureSchema fails loudly when schema.sql cannot be found', async () => {
+    const originalCwd = process.cwd();
+    try {
+      process.chdir('/'); // no server/schema.sql reachable from here
+      await expect(ensureSchema(getPool())).rejects.toThrow(/schema\.sql/);
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 });

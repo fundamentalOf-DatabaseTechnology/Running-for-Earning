@@ -34,6 +34,8 @@ docker exec running-rewards-pg createdb -U postgres running_rewards
 
 ### 2. Schema
 
+Applied automatically at server startup — `ensureSchema()` (in `src/server/schema.ts`) applies the idempotent `schema.sql` through the pg pool before the API starts listening, so stale databases (e.g. missing the welcome-bonus index) self-migrate on start; failures are fatal with a clear error. To apply it manually anyway:
+
 ```bash
 psql "postgres://postgres:postgres@localhost:5432/running_rewards" -f src/server/schema.sql
 ```

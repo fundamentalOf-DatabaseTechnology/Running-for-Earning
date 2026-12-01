@@ -1,118 +1,132 @@
 import { useState } from 'react';
 
-type PermissionChoice = 'granted' | 'not_now' | 'denied';
-
 /**
- * FR-2.4 mapped to web (decision recorded in .agents/work/KAN-5/handoff.md):
- * HealthKit/Google Fit do not apply to a web app, so the fitness prompt is a
- * non-blocking opt-in and push notifications use the browser Notification
- * API. Both prompts always offer "Not now" (AC-8) and neither choice ever
- * blocks onboarding (AC-9 / EC-4).
+ * FR-2.4 (revised AC-8): permissions are toggle switches, defaulting ON.
+ * Toggling OFF shows a "skipped" status pill; finishing is never blocked
+ * (AC-9/EC-4). Web mapping (recorded decision): HealthKit/Google Fit do not
+ * apply on web — "Fitness Tracking" is a non-blocking opt-in; when Push
+ * Notifications are left ON we attempt the browser Notification permission
+ * on completion (non-blocking, failures ignored).
  */
-export default function PermissionsStep({
-  onFinish,
-  submitting = false,
-}: {
+
+const WELCOME_BONUS_PTS = 250;
+
+interface PermissionsStepProps {
+  onBack: () => void;
   onFinish: () => void;
   submitting?: boolean;
-}) {
-  const [fitnessChoice, setFitnessChoice] = useState<PermissionChoice | null>(null);
-  const [notificationChoice, setNotificationChoice] = useState<PermissionChoice | null>(null);
+}
 
-  const enableNotifications = async () => {
-    if (typeof Notification !== 'undefined' && typeof Notification.requestPermission === 'function') {
+export default function PermissionsStep({ onBack, onFinish, submitting = false }: PermissionsStepProps) {
+  const [fitnessEnabled, setFitnessEnabled] = useState(true);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+
+  const handleFinish = () => {
+    // Web mapping of FR-2.4: request browser notification permission only
+    // when the toggle is ON; never block completion regardless of outcome.
+    if (notificationsEnabled && typeof Notification !== 'undefined' && typeof Notification.requestPermission === 'function') {
       try {
-        const result = await Notification.requestPermission();
-        setNotificationChoice(result === 'granted' ? 'granted' : 'denied');
-        return;
+        void Notification.requestPermission().catch(() => undefined);
       } catch {
-        setNotificationChoice('denied');
-        return;
+        /* non-blocking */
       }
     }
-    setNotificationChoice('denied');
+    onFinish();
   };
 
   return (
-    <section className="screen" aria-label="Permissions">
-      <div className="screen-head">
-        <span className="eyebrow">Step 3 of 3</span>
-        <h2>Stay in the loop</h2>
-        <p className="sub">
-          Optional permissions that make tracking effortless. You can skip both and continue.
-        </p>
+    <div className="ob-stage">
+      <div className="ob-stage-head">
+        <h2>Sync &amp; Notification Permissions</h2>
+        <p className="sub">Enable activity syncing and reminders before claiming your welcome bonus.</p>
       </div>
 
-      <div className="perm-grid">
-        <div className="card perm-card">
-          <div className="perm-icon" aria-hidden="true">
-            <svg viewBox="0 0 26 26" fill="none">
-              <path d="M13 3v6M9.5 5.5l1.4 1.4M16.5 5.5l-1.4 1.4" stroke="#15803D" strokeWidth="1.8" strokeLinecap="round" />
-              <path d="M13 9c-3 0-5 2.2-5 5.5V19h10v-4.5C18 11.2 16 9 13 9Z" stroke="#15803D" strokeWidth="1.8" strokeLinejoin="round" />
-              <path d="M11 21.5a2 2 0 0 0 4 0" stroke="#15803D" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-          </div>
-          <div className="perm-body">
-            <h3>Fitness Tracking</h3>
-            <p className="perm-desc">Allow fitness tracking so your runs earn points automatically.</p>
-            <div className="perm-actions">
-              <button type="button" className="btn btn-primary" onClick={() => setFitnessChoice('granted')} data-testid="fitness-enable">
-                Enable Fitness Tracking
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setFitnessChoice('not_now')} data-testid="fitness-not-now">
-                Not now
-              </button>
+      <div className="perm-list">
+        {/* Fitness tracking — web mapping: no HealthKit/Google Fit on web; non-blocking opt-in */}
+        <div className="perm-row">
+          <div className="perm-row-main">
+            <div className="perm-icon heart" aria-hidden="true">
+              <svg fill="currentColor" viewBox="0 0 24 24">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
             </div>
-            {fitnessChoice === 'granted' && (
-              <p className="perm-status granted" data-testid="fitness-status">Fitness tracking enabled.</p>
-            )}
-            {fitnessChoice === 'not_now' && (
-              <p className="perm-status skipped" data-testid="fitness-status">
-                Fitness tracking skipped. You can enable it later in Settings.
-              </p>
-            )}
+            <div className="perm-info">
+              <h3>Fitness Tracking</h3>
+              <p>Automatically verify completed runs and credit points to your ledger.</p>
+              {fitnessEnabled ? null : (
+                <p className="perm-status skipped" data-testid="fitness-status">
+                  Skipped — you can enable this later in Settings.
+                </p>
+              )}
+            </div>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={fitnessEnabled}
+            aria-label="Fitness tracking"
+            data-testid="fitness-toggle"
+            className="switch"
+            onClick={() => setFitnessEnabled((v) => !v)}
+          />
         </div>
 
-        <div className="card perm-card">
-          <div className="perm-icon" aria-hidden="true">
-            <svg viewBox="0 0 26 26" fill="none">
-              <path d="M13 3a7 7 0 0 0-7 7v4l-2 3.5h18L20 14v-4a7 7 0 0 0-7-7Z" stroke="#15803D" strokeWidth="1.8" strokeLinejoin="round" />
-              <path d="M10.5 20.5a2.6 2.6 0 0 0 5 0" stroke="#15803D" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-          </div>
-          <div className="perm-body">
-            <h3>Push Notifications</h3>
-            <p className="perm-desc">Get push notifications about rewards and streaks.</p>
-            <div className="perm-actions">
-              <button type="button" className="btn btn-primary" onClick={enableNotifications} data-testid="notifications-enable">
-                Enable Notifications
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setNotificationChoice('not_now')} data-testid="notifications-not-now">
-                Not now
-              </button>
+        {/* Push notifications (browser Notification API on the web) */}
+        <div className="perm-row">
+          <div className="perm-row-main">
+            <div className="perm-icon bell" aria-hidden="true">
+              <svg fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                />
+              </svg>
             </div>
-            {notificationChoice === 'granted' && (
-              <p className="perm-status granted" data-testid="notifications-status">Notifications enabled.</p>
-            )}
-            {(notificationChoice === 'not_now' || notificationChoice === 'denied') && (
-              <p className="perm-status skipped" data-testid="notifications-status">
-                Notifications skipped. You can enable them later in Settings.
-              </p>
-            )}
+            <div className="perm-info">
+              <h3>Push Notifications</h3>
+              <p>Receive alerts when rewards launch or your points are about to expire.</p>
+              {notificationsEnabled ? null : (
+                <p className="perm-status skipped" data-testid="notifications-status">
+                  Skipped — you can enable this later in Settings.
+                </p>
+              )}
+            </div>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={notificationsEnabled}
+            aria-label="Push notifications"
+            data-testid="notifications-toggle"
+            className="switch"
+            onClick={() => setNotificationsEnabled((v) => !v)}
+          />
+        </div>
+
+        {/* Welcome bonus callout (from the design) */}
+        <div className="bonus-callout">
+          <div className="bonus-callout-main">
+            <span className="bonus-emoji" aria-hidden="true">
+              🎉
+            </span>
+            <div>
+              <p className="bonus-callout-title">First-Time Runner Welcome Bonus</p>
+              <p className="bonus-callout-sub">Credited immediately upon completing onboarding.</p>
+            </div>
+          </div>
+          <span className="bonus-amount">+{WELCOME_BONUS_PTS} PTS</span>
         </div>
       </div>
 
-      <div className="perm-footer">
-        {/* AC-9: finishing never requires a permission grant. */}
-        <button type="button" className="btn btn-primary" onClick={onFinish} disabled={submitting} data-testid="permissions-finish">
-          Finish
+      <div className="ob-footer">
+        <button type="button" className="btn-outline" data-testid="perm-back" onClick={onBack}>
+          ← Back
         </button>
-        <p className="non-blocking-note">
-          Both permissions are optional — "Not now" never blocks you from finishing.
-        </p>
+        <button type="button" className="btn-primary btn-action" data-testid="permissions-finish" onClick={handleFinish} disabled={submitting}>
+          Complete Setup &amp; Claim +{WELCOME_BONUS_PTS} PTS
+        </button>
       </div>
-    </section>
+    </div>
   );
 }

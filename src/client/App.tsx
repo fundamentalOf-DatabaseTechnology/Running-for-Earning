@@ -86,7 +86,7 @@ export default function App() {
 }
 
 /**
- * KAN-5 / US-02 onboarding gate (unchanged behavior for authenticated users).
+ * KAN-5 / US-02 onboarding gate (StrideRewards design + welcome bonus).
  *
  * AC-1: a brand-new user (no DB record) enters the onboarding flow
  * before any other screen.
@@ -98,6 +98,8 @@ export default function App() {
 function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   const [phase, setPhase] = useState<'loading' | 'onboarding' | 'dashboard'>('loading');
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  // AC-12: real balance from the API (null = unknown, e.g. API unreachable).
+  const [balance, setBalance] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,6 +117,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
           return;
         }
         setProfile(toProfile(user));
+        setBalance(typeof user.balance === 'number' ? user.balance : null);
         setPhase(user.is_onboarded ? 'dashboard' : 'onboarding');
       } catch {
         // API unreachable: fall back to the cached flag (never blocks the flow).
@@ -138,7 +141,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
       weeklyGoalKm: completed.weeklyRunningGoal,
     });
     // Persist the DB-assigned id so the next launch reads the authoritative
-    // row (is_onboarded = true) and never re-shows onboarding (AC-2).
+    // row (is_onboarded = true, AC-2) and the welcome-bonus balance (AC-12).
     if (user && typeof user.id === 'number') {
       writeUserId(user.id);
     }
@@ -146,24 +149,33 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
     writeUserProfile(completed);
     clearOnboardingStep();
     setProfile(user ? toProfile(user) : completed);
+    setBalance(user && typeof user.balance === 'number' ? user.balance : null);
     setPhase('dashboard');
   };
 
+  if (phase === 'loading') {
+    return <p>Loading…</p>;
+  }
+
+  if (phase === 'onboarding') {
+    // StrideRewards onboarding: full-bleed card with its own dark top bar —
+    // the site navbar is hidden during onboarding.
+    return (
+      <OnboardingFlow
+        initialStep={readOnboardingStep()}
+        // EC-1: a locally typed draft wins (most recent input); otherwise
+        // the DB row, otherwise nothing.
+        initialProfile={readUserProfile() ?? profile ?? undefined}
+        onComplete={handleComplete}
+      />
+    );
+  }
+
   return (
     <>
-      <Navbar dashboardActive={phase === 'dashboard'} onLogout={onLogout} />
+      <Navbar dashboardActive onLogout={onLogout} />
       <main className="app-main">
-        {phase === 'loading' && <p>Loading…</p>}
-        {phase === 'dashboard' && <HomeDashboard profile={profile ?? emptyProfile()} />}
-        {phase === 'onboarding' && (
-          <OnboardingFlow
-            initialStep={readOnboardingStep()}
-            // EC-1: a locally typed draft wins (most recent input); otherwise
-            // the DB row, otherwise nothing.
-            initialProfile={readUserProfile() ?? profile ?? undefined}
-            onComplete={handleComplete}
-          />
-        )}
+        <HomeDashboard profile={profile ?? emptyProfile()} balance={balance} />
       </main>
     </>
   );

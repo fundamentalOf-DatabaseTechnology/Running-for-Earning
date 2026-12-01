@@ -1,7 +1,10 @@
--- KAN-5 (US-02 Onboarding) — minimal MVP schema (product-owner decision:
--- onboarding/profile data lives in PostgreSQL, not only in localStorage).
+-- KAN-5 (US-02 Onboarding) + KAN-4 (US-01 Login/Registration) — union schema.
+-- Onboarding/profile data lives in PostgreSQL (product-owner decision);
+-- credentials/sessions/lockout added by KAN-4.
 --
--- Apply with:  psql "$DATABASE_URL" -f server/schema.sql
+-- Idempotent (IF NOT EXISTS everywhere). Applied automatically at server
+-- startup (ensureSchema, src/server/index.ts) or manually:
+--   psql "$DATABASE_URL" -f server/schema.sql
 
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
@@ -22,6 +25,13 @@ CREATE TABLE IF NOT EXISTS point_ledger (
   reason VARCHAR NOT NULL,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+
+-- AC-11: the first-time welcome bonus is granted at most once per user.
+-- The onboarding route also checks the is_onboarded transition; this partial
+-- unique index makes the guard race-safe.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_point_ledger_welcome_bonus
+  ON point_ledger (user_id)
+  WHERE reason = 'welcome_bonus';
 
 -- KAN-4 (US-01 Login): credentials live on the users row; email is stored
 -- normalized (trimmed + lowercased) and looked up case-insensitively.

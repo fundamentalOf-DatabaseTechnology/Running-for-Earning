@@ -1,18 +1,17 @@
 import type { UserProfile } from '../onboarding/storage';
 
 /**
- * AC-10: Home/Profile dashboard the user lands on after completing
- * onboarding. FR-3.1 shows the captured profile, including empty
- * optional fields (rendered as an em dash), without altering the
- * Point Balance display.
+ * AC-10/AC-12: the Home dashboard. Keeps the real profile data and the
+ * grid layout; restyled to the StrideRewards palette (white rounded-3xl
+ * cards, indigo accents, mono numerals).
  *
- * DATA TRUTHFULNESS: the point balance is the user's real balance —
- * a brand-new user has no point_ledger entries, so it is 0 PTS. The
- * mockup's "1,250 PTS" is an example value and is deliberately NOT used.
- * The two cards on the right are visual-only placeholders for future
- * features (goal progress, reward catalog) and show no fake data.
+ * DATA TRUTHFULNESS (AC-12): `balance` comes from the API (SUM of the
+ * user's point_ledger deltas). A user who just completed onboarding sees
+ * 250 (welcome bonus); the "1,250" from the design file is an example and
+ * must never appear in app code. When the API is unreachable the true
+ * balance is unknown, so an em dash is shown instead of a fake number.
  */
-export default function HomeDashboard({ profile }: { profile: UserProfile }) {
+export default function HomeDashboard({ profile, balance }: { profile: UserProfile; balance: number | null }) {
   const name = profile.displayName.trim();
   const goal = Number.parseFloat(profile.weeklyRunningGoal);
   const goalHint =
@@ -21,7 +20,7 @@ export default function HomeDashboard({ profile }: { profile: UserProfile }) {
       : 'No runs tracked yet.';
 
   const profileRows: Array<[string, string, string]> = [
-    ['Display Name', profile.displayName.trim(), 'dashboard-display-name'],
+    ['Display Name', name, 'dashboard-display-name'],
     ['Gender', profile.gender, 'dashboard-gender'],
     ['Date of Birth', profile.dateOfBirth, 'dashboard-date-of-birth'],
     ['Weight', profile.weight, 'dashboard-weight'],
@@ -30,46 +29,45 @@ export default function HomeDashboard({ profile }: { profile: UserProfile }) {
   ];
 
   return (
-    <section className="screen" aria-label="Home dashboard">
+    <section className="animate-enter" aria-label="Home dashboard">
       <div className="dash-header">
         <div>
           <h2>Home</h2>
           <p className="greeting">
-            Hi, <strong>{name || 'there'}</strong>
+            Welcome back, <strong>{name || 'runner'}</strong>
           </p>
         </div>
         <div className="avatar" aria-hidden="true">
-          {(name ? name.charAt(0) : 'A').toUpperCase()}
+          {(name ? name.charAt(0) : 'R').toUpperCase()}
         </div>
       </div>
 
       <div className="dash-grid">
         <div className="dash-col">
-          {/* FR-3.2: real balance — 0 PTS until runs are tracked. */}
+          {/* AC-12: real ledger balance from the API (250 after the welcome bonus) */}
           <div className="points-card">
             <div>
               <p className="pts-label">Point Balance</p>
               <p>
                 <span className="pts-value" data-testid="dashboard-point-balance">
-                  0
+                  {balance === null ? '—' : balance.toLocaleString('en-US')}
                 </span>
                 <span className="pts-unit">PTS</span>
               </p>
             </div>
             <div className="points-medal" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none">
-                <circle cx="16" cy="13" r="8.5" stroke="#FFFFFF" strokeWidth="2.4" />
-                <path d="M11 20.5 9 28l7-3.4L23 28l-2-7.5" stroke="#FFFFFF" strokeWidth="2.4" strokeLinejoin="round" />
+              <svg fill="none" stroke="#ffffff" strokeWidth="2" viewBox="0 0 24 24">
                 <path
-                  d="m16 8.6 1.2 2.4 2.7.4-2 1.9.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.9 2.7-.4L16 8.6Z"
-                  fill="#FFFFFF"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
                 />
               </svg>
             </div>
           </div>
 
-          <div className="card profile-list">
-            <dl>
+          <div className="card profile-card">
+            <dl className="profile-list">
               {profileRows.map(([label, value, testId]) => (
                 <div className="profile-row" key={testId}>
                   <dt>{label}</dt>
@@ -86,9 +84,8 @@ export default function HomeDashboard({ profile }: { profile: UserProfile }) {
           {/* Visual-only placeholder for a future feature (not new functionality). */}
           <div className="card empty-card">
             <div className="empty-icon" aria-hidden="true">
-              <svg viewBox="0 0 28 28" fill="none">
-                <circle cx="14" cy="14" r="10" stroke="#16A34A" strokeWidth="2" />
-                <path d="M14 8.5V14l3.5 2.5" stroke="#16A34A" strokeWidth="2" strokeLinecap="round" />
+              <svg fill="none" stroke="#4f46e5" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
               </svg>
             </div>
             <h3>Weekly Goal progress</h3>
@@ -104,20 +101,12 @@ export default function HomeDashboard({ profile }: { profile: UserProfile }) {
           {/* Visual-only placeholder for a future feature (not new functionality). */}
           <div className="card empty-card">
             <div className="empty-icon" aria-hidden="true">
-              <svg viewBox="0 0 28 28" fill="none">
-                <rect x="5" y="11" width="18" height="5" rx="1.5" stroke="#16A34A" strokeWidth="2" />
-                <path d="M7 16v5.5A1.5 1.5 0 0 0 8.5 23h11a1.5 1.5 0 0 0 1.5-1.5V16" stroke="#16A34A" strokeWidth="2" />
-                <path d="M14 11v12" stroke="#16A34A" strokeWidth="2" />
-                <path
-                  d="M14 11c-3.2 0-4.4-1.6-4.4-3.2C9.6 6.7 10.4 6 11.6 6c1.6 0 2.4 2 2.4 5Zm0 0c3.2 0 4.4-1.6 4.4-3.2C18.4 6.7 17.6 6 16.4 6c-1.6 0-2.4 2-2.4 5Z"
-                  stroke="#16A34A"
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                />
+              <svg fill="none" stroke="#4f46e5" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
               </svg>
             </div>
             <h3>Reward Catalog coming soon</h3>
-            <p>Browse discounts and exclusive perks you can claim with your points — the catalog is on its way.</p>
+            <p>Browse rewards you can claim with your points — the catalog is on its way.</p>
             <span className="empty-badge">Coming soon</span>
           </div>
         </div>

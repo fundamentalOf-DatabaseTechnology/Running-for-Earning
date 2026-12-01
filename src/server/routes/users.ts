@@ -4,7 +4,11 @@ import { toClientUser } from './onboarding';
 
 export const usersRouter = Router();
 
-/** FR-2.5 / EC-1: the DB row is the source of truth for onboarding state. */
+/**
+ * EC-1/EC-2: the DB row is the source of truth for onboarding state.
+ * AC-12: the response includes the computed point balance
+ * (SUM of the user's point_ledger deltas).
+ */
 usersRouter.get('/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -13,9 +17,20 @@ usersRouter.get('/:id', async (req, res) => {
   }
   try {
     const result = await getPool().query(
-      `SELECT id, display_name, gender, date_of_birth, weight_kg,
-              height_cm, weekly_goal_km, is_onboarded, created_at
-         FROM users WHERE id = $1`,
+      `SELECT u.id,
+              u.display_name,
+              u.gender,
+              u.date_of_birth,
+              u.weight_kg,
+              u.height_cm,
+              u.weekly_goal_km,
+              u.is_onboarded,
+              u.created_at,
+              COALESCE(SUM(p.delta), 0)::int AS balance
+         FROM users u
+         LEFT JOIN point_ledger p ON p.user_id = u.id
+        WHERE u.id = $1
+        GROUP BY u.id`,
       [id],
     );
     if (result.rows.length === 0) {
