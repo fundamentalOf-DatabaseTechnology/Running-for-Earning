@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KAN-4 · US-01 Login — Web UI Mockup (Clean &amp; Light)</title>
+<style>
+  /* ============================================================
+     DESIGN TOKENS — identical to kan5-onboarding.html (1:1 reuse)
+     ============================================================ */
+  :root {
+    /* Color */
+    --color-green-700: #15803D;   /* primary action bg / accent text (AA on white) */
+    --color-green-600: #16A34A;   /* brand accent, icons, active states */
+    --color-green-500: #22C55E;   /* decorative highlights, gradients */
+    --color-green-100: #DCFCE7;   /* tint fills (icon chips, soft badges) */
+    --color-green-50:  #F0FDF4;   /* soft tint background (demo helper, navbar tint) */
+    --color-ink-900:   #0F172A;   /* headings, primary text */
+    --color-ink-600:   #475569;   /* body text */
+    --color-ink-400:   #94A3B8;   /* placeholders, muted captions */
+    --color-surface:   #FFFFFF;   /* cards, navbar */
+    --color-bg:        #F4F6F8;   /* app background */
+    --color-border:    #E2E8F0;   /* input borders, dividers */
+    --color-error:     #DC2626;   /* validation error text */
+    --color-error-bg:  #FEF2F2;   /* error banner / error field tint */
+    --color-error-border: #FECACA;
+
+    /* Radius */
+    --radius-card: 24px;
+    --radius-control: 14px;
+    --radius-chip: 999px;
+
+    /* Type scale (px / line-height) */
+    --fs-display: 28px;  --lh-display: 1.2;   /* screen titles / greeting (32px at ≥1024px) */
+    --fs-title:   22px;  --lh-title: 1.25;    /* card titles, section heads */
+    --fs-body:    15px;  --lh-body: 1.5;      /* body copy, inputs */
+    --fs-caption: 13px;  --lh-caption: 1.4;   /* hints, labels-as-caption */
+
+    /* Spacing scale (base 4) */
+    --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+    --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+    --space-12: 48px; --space-16: 64px;
+
+    /* Elevation */
+    --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.06);
+    --shadow-hero: 0 12px 28px rgba(21, 128, 61, 0.35);
+
+    /* Layout */
+    --content-max: 1120px;   /* page content max width */
+    --form-max: 560px;       /* centered form column */
+    --navbar-h: 64px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background:
+      radial-gradient(1400px 500px at 15% -10%, #F0FDF4 0%, transparent 55%),
+      var(--color-bg);
+    color: var(--color-ink-900);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- Focus & shared controls (same as KAN-5) ---------- */
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 3px solid var(--color-green-600);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  input:focus-visible { outline-offset: 0; border-radius: var(--radius-control); }
+
+  .btn {
+    font: inherit; font-size: var(--fs-body); font-weight: 700;
+    border: none; border-radius: var(--radius-control);
+    padding: 14px 28px; cursor: pointer;
+    transition: transform .12s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+    text-align: center;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary { background: var(--color-green-700); color: #fff; box-shadow: var(--shadow-card); }
+  .btn-primary:hover { background: #166534; }
+  .btn[disabled] { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
+
+  .card {
+    background: var(--color-surface);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    padding: var(--space-6);
+  }
+
+  /* ============================================================
+     TOP NAVBAR — identical to KAN-5 (brand left, placeholders right)
+     ============================================================ */
+  .navbar {
+    position: sticky; top: 0; z-index: 20;
+    height: var(--navbar-h);
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .navbar-inner {
+    max-width: var(--content-max); margin: 0 auto; height: 100%;
+    padding: 0 var(--space-6);
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-6);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -0.01em; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 10px; flex: none;
+    background: linear-gradient(135deg, var(--color-green-700), var(--color-green-500));
+    display: flex; align-items: center; justify-content: center;
+  }
+  .brand-mark svg { width: 20px; height: 20px; }
+  .nav-right { display: flex; align-items: center; gap: var(--space-5); }
+  .nav-links { display: flex; align-items: center; gap: var(--space-2); }
+  .nav-link {
+    font-size: var(--fs-body); font-weight: 600; color: var(--color-ink-600);
+    padding: 8px 14px; border-radius: var(--radius-control);
+  }
+  .nav-link:hover { color: var(--color-ink-900); background: rgba(15,23,42,0.05); }
+
+  /* ============================================================
+     SCREEN — login: centered column in a white card (KAN-5 form)
+     ============================================================ */
+  .screen { flex: 1; width: 100%; max-width: var(--content-max); margin: 0 auto;
+    padding: var(--space-10) var(--space-6) var(--space-12); }
+  .login-wrap { max-width: 420px; margin: 0 auto; }
+  .screen-head { margin-bottom: var(--space-8); text-align: center; }
+  .screen-head .eyebrow {
+    font-size: var(--fs-caption); font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--color-green-700);
+  }
+  .screen-head h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; margin-top: 6px; }
+  .screen-head .sub { color: var(--color-ink-600); font-size: var(--fs-body); margin-top: 8px; }
+
+  .login-card { padding: var(--space-8); }
+
+  /* ---------- Error banner: generic + lockout states ---------- */
+  .error-banner {
+    background: var(--color-error-bg); border: 1px solid var(--color-error-border);
+    border-radius: var(--radius-control); padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+  }
+  .error-banner[hidden] { display: none; }
+  .error-banner p {
+    display: flex; gap: 8px; align-items: flex-start;
+    color: var(--color-error); font-size: var(--fs-caption); font-weight: 600;
+    line-height: var(--lh-caption);
+  }
+  .error-banner p::before {
+    content: ""; flex: none; width: 14px; height: 14px; margin-top: 2px;
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M7 0a7 7 0 1 0 0 14A7 7 0 0 0 7 0Zm.9 10.6H6.1V9.2h1.8v1.4Zm0-2.6H6.1V3.4h1.8V8Z" fill="%23DC2626"/></svg>');
+    background-size: contain; background-repeat: no-repeat;
+  }
+
+  /* ---------- Fields: identical to KAN-5 profile form ---------- */
+  .field { margin-bottom: var(--space-4); }
+  .field label {
+    display: block; font-size: var(--fs-caption); font-weight: 700;
+    color: var(--color-ink-900); margin-bottom: 6px;
+  }
+  .field input {
+    width: 100%; font: inherit; font-size: var(--fs-body); color: var(--color-ink-900);
+    background: var(--color-surface); border: 1.5px solid var(--color-border);
+    border-radius: var(--radius-control); padding: 13px 14px;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .field input::placeholder { color: var(--color-ink-400); }
+  .field input:hover { border-color: #CBD5E1; }
+  .field input:focus {
+    border-color: var(--color-green-600); outline: none;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
+  }
+  .field.is-invalid input { border-color: var(--color-error); background: var(--color-error-bg); }
+  .field .field-error {
+    display: none; color: var(--color-error); font-size: var(--fs-caption);
+    font-weight: 600; margin-top: 5px;
+  }
+  .field.is-invalid .field-error { display: flex; align-items: center; gap: 5px; }
+  .field-error::before {
+    content: ""; width: 12px; height: 12px; flex: none;
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M7 0a7 7 0 1 0 0 14A7 7 0 0 0 7 0Zm.9 10.6H6.1V9.2h1.8v1.4Zm0-2.6H6.1V3.4h1.8V8Z" fill="%23DC2626"/></svg>');
+    background-size: contain; background-repeat: no-repeat;
+  }
+
+  .login-submit { width: 100%; margin-top: var(--space-2); }
+
+  .login-footnote {
+    margin-top: var(--space-4); text-align: center;
+    font-size: var(--fs-caption); color: var(--color-ink-400);
+  }
+
+  /* ============================================================
+     DEMO-ONLY state switcher (not part of the real UI)
+     ============================================================ */
+  .demo-toggle-row {
+    display: flex; align-items: center; gap: 12px;
+    margin-top: var(--space-5);
+    padding: 12px 16px; border-radius: var(--radius-control);
+    background: var(--color-green-50); border: 1px dashed var(--color-green-600);
+  }
+  .demo-toggle-row p { font-size: var(--fs-caption); color: var(--color-ink-600); flex: 1; }
+  .switch {
+    position: relative; width: 42px; height: 24px; flex: none;
+    border-radius: var(--radius-chip); border: none; cursor: pointer;
+    background: #CBD5E1; transition: background-color .2s ease;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px;
+    width: 18px; height: 18px; border-radius: 999px; background: #fff;
+    box-shadow: 0 1px 3px rgba(15,23,42,.25);
+    transition: transform .2s ease;
+  }
+  .switch[aria-pressed="true"] { background: var(--color-green-600); }
+  .switch[aria-pressed="true"]::after { transform: translateX(18px); }
+
+  @media (max-width: 640px) {
+    .screen { padding: var(--space-6) var(--space-4) var(--space-8); }
+    .screen-head h1 { font-size: var(--fs-display); }
+    .login-card { padding: var(--space-5); }
+  }
+</style>
+</head>
+<body>
+  <header class="navbar" data-testid="navbar">
+    <div class="navbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M4 17c3.5-.7 5.5-3.5 7.5-6.3 1.7-2.4 3.4-3.7 6-3.7" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M3.5 20h17" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="17.5" cy="5.5" r="1.8" fill="#FFFFFF"/>
+          </svg>
+        </span>
+        Running &amp; Rewards
+      </div>
+      <div class="nav-right">
+        <nav class="nav-links" aria-label="Main navigation (visual placeholders)">
+          <span class="nav-link">Dashboard</span>
+          <span class="nav-link">Rewards</span>
+          <span class="nav-link">Profile</span>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="screen">
+    <div class="login-wrap">
+      <div class="screen-head">
+        <span class="eyebrow">Runner sign-in</span>
+        <h1>Welcome back</h1>
+        <p class="sub">Log in to track runs, earn points, and claim your rewards.</p>
+      </div>
+
+      <div class="card login-card">
+        <!-- Generic invalid-credentials error state (AC-2/AC-4) -->
+        <div class="error-banner" id="errorCredentials" role="alert" hidden>
+          <p>Invalid email or password</p>
+        </div>
+
+        <!-- Lockout error state (AC-5) -->
+        <div class="error-banner" id="errorLockout" role="alert" hidden>
+          <p>Too many failed login attempts. Account temporarily locked. Try again in 15 minutes.</p>
+        </div>
+
+        <form id="loginForm" novalidate>
+          <div class="field" id="field-email">
+            <label for="login-email">Email</label>
+            <input type="email" id="login-email" name="email" placeholder="you@example.com"
+                   autocomplete="email" aria-describedby="err-email" />
+            <p class="field-error" id="err-email">Email is required.</p>
+          </div>
+
+          <div class="field" id="field-password">
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" name="password" placeholder="Your password"
+                   autocomplete="current-password" aria-describedby="err-password" />
+            <p class="field-error" id="err-password">Password is required.</p>
+          </div>
+
+          <button type="submit" class="btn btn-primary login-submit" id="loginSubmit">Log in</button>
+          <p class="login-footnote">Sessions stay active for 24 hours of use.</p>
+        </form>
+      </div>
+
+      <!-- Demo-only: preview each state; not part of the real UI -->
+      <div class="demo-toggle-row">
+        <p>Demo: preview a state</p>
+        <select id="statePicker" aria-label="Pick a mockup state to preview">
+          <option value="default">Default</option>
+          <option value="empty">Empty field (inline)</option>
+          <option value="malformed">Malformed email (inline)</option>
+          <option value="credentials">Invalid credentials (banner)</option>
+          <option value="lockout">Lockout (banner)</option>
+          <option value="pending">Pending (button disabled)</option>
+        </select>
+      </div>
+    </div>
+  </main>
+
+<script>
+(function () {
+  var statePicker = document.getElementById('statePicker');
+  var emailField = document.getElementById('field-email');
+  var passwordField = document.getElementById('field-password');
+  var emailInput = document.getElementById('login-email');
+  var passwordInput = document.getElementById('login-password');
+  var emailError = document.getElementById('err-email');
+  var passwordError = document.getElementById('err-password');
+  var bannerCredentials = document.getElementById('errorCredentials');
+  var bannerLockout = document.getElementById('errorLockout');
+  var submit = document.getElementById('loginSubmit');
+
+  function setInvalid(field, input, error, message) {
+    field.classList.toggle('is-invalid', message !== null);
+    error.textContent = message || error.dataset.defaultText || error.textContent;
+    error.dataset.defaultText = error.dataset.defaultText || error.textContent;
+    if (message !== null) error.textContent = message;
+    input.setAttribute('aria-invalid', message !== null ? 'true' : 'false');
+  }
+
+  function applyState(state) {
+    setInvalid(emailField, emailInput, emailError, null);
+    setInvalid(passwordField, passwordInput, passwordError, null);
+    bannerCredentials.hidden = true;
+    bannerLockout.hidden = true;
+    submit.disabled = false;
+    submit.textContent = 'Log in';
+
+    if (state === 'empty') {
+      setInvalid(emailField, emailInput, emailError, 'Email is required.');
+    } else if (state === 'malformed') {
+      setInvalid(emailField, emailInput, emailError, 'Enter a valid email address.');
+    } else if (state === 'credentials') {
+      bannerCredentials.hidden = false;
+    } else if (state === 'lockout') {
+      bannerLockout.hidden = false;
+    } else if (state === 'pending') {
+      submit.disabled = true;
+      submit.textContent = 'Logging in…';
+    }
+  }
+
+  statePicker.addEventListener('change', function () { applyState(statePicker.value); });
+  applyState('default');
+})();
+</script>
+</body>
+</html>

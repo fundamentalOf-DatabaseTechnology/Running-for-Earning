@@ -58,7 +58,16 @@ export default function App() {
     return <p>Loading…</p>;
   }
   if (sessionState === 'anonymous') {
-    return <LoginForm onSuccess={() => setSessionState('authenticated')} />;
+    // Per the KAN-4 mockup the login screen keeps the persistent navbar
+    // (no Log out button while anonymous).
+    return (
+      <>
+        <Navbar dashboardActive={false} />
+        <main className="app-main">
+          <LoginForm onSuccess={() => setSessionState('authenticated')} />
+        </main>
+      </>
+    );
   }
   return <AuthenticatedApp onLogout={handleLogout} />;
 }

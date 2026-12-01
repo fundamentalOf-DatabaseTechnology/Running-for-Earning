@@ -37,6 +37,52 @@ describe('validateLoginInput (AC-3 + malformed email edge case)', () => {
   });
 });
 
+describe('LoginForm styling per kan4-login.html mockup', () => {
+  it('renders the mockup screen: eyebrow, "Welcome back" headline, and card', () => {
+    render(<LoginForm onSuccess={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+    expect(screen.getByText('Runner sign-in')).toBeInTheDocument();
+    expect(screen.getByTestId('login-form').closest('.form-card')).not.toBeNull();
+    expect(screen.getByTestId('login-form').closest('.card')).not.toBeNull();
+  });
+
+  it('uses the shared primary-button classes and full-width submit', () => {
+    render(<LoginForm onSuccess={vi.fn()} />);
+    const submit = screen.getByTestId('login-submit');
+    expect(submit).toHaveClass('btn');
+    expect(submit).toHaveClass('btn-primary');
+    expect(submit).toHaveClass('login-submit');
+  });
+
+  it('inline validation errors use the KAN-5 field-error pattern with is-invalid tint', async () => {
+    const user = userEvent.setup();
+    render(<LoginForm onSuccess={vi.fn()} />);
+    await user.click(screen.getByTestId('login-submit'));
+
+    const error = await screen.findByTestId('login-validation-error');
+    expect(error).toHaveClass('field-error');
+    const emailField = screen.getByLabelText('Email').closest('.field');
+    expect(emailField).toHaveClass('is-invalid');
+  });
+
+  it('server errors render in the shared error-banner (mockup banner styling)', async () => {
+    mockLoginRequest.mockResolvedValue({
+      ok: false,
+      status: 401,
+      error: 'Invalid email or password',
+      user: null,
+    });
+    const user = userEvent.setup();
+    render(<LoginForm onSuccess={vi.fn()} />);
+    await user.type(screen.getByLabelText('Email'), 'runner@test.dev');
+    await user.type(screen.getByLabelText('Password'), 'wrong-pass');
+    await user.click(screen.getByTestId('login-submit'));
+
+    const banner = await screen.findByTestId('login-server-error');
+    expect(banner).toHaveClass('error-banner');
+  });
+});
+
 describe('LoginForm submit behavior', () => {
   it('AC-3: empty fields show inline errors and never call the auth API', async () => {
     const onSuccess = vi.fn();
