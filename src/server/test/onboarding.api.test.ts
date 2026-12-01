@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { Server } from 'node:http';
 import { createApp } from '../app';
 import { closePool, getPool } from '../db';
+import { ensureSchema } from '../schema';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -220,5 +221,51 @@ describe('GET /api/users/:id', () => {
   it('returns 400 for a malformed id', async () => {
     const response = await fetch(`${baseUrl}/api/users/not-a-number`);
     expect(response.status).toBe(400);
+  });
+});
+
+describe('schema bootstrap (self-migration at startup)', () => {
+  it('re-creates a missing welcome-bonus index and POST /api/onboarding succeeds again (stale-DB 500 regression)', async () => {
+    // Simulate the user's stale database (predates the welcome-bonus index):
+    // the bonus insert's ON CONFLICT clause fails without it, so saves 500.
+    await getPool().query('DROP INDEX IF EXISTS idx_point_ledger_welcome_bonus');
+    const missing = await getPool().query(
+      "SELECT 1 FROM pg_indexes WHERE indexname = 'idx_point_ledger_welcome_bonus'",
+    );
+    expect(missing.rowCount).toBe(0);
+
+    // Server startup path: ensureSchema() applies the idempotent schema.
+    await ensureSchema(getPool());
+
+    // Index restored -> POST /api/onboarding saves and credits the bonus.
+    const indexes = await getPool().query(
+      "SELECT 1 FROM pg_indexes WHERE indexname = 'idx_point_ledger_welcome_bonus'",
+    );
+    expect(indexes.rowCount).toBe(1);
+
+    const response = await postOnboarding({ ...validPayload, displayName: 'Bootstrap Runner' });
+    expect(response.status).toBe(201);
+    const user = (await response.json()) as { id: number; balance: number };
+    expect(user.balance).toBe(250);
+    const ledger = await getPool().query(
+      'SELECT reason FROM point_ledger WHERE user_id = $1',
+      [user.id],
+    );
+    expect(ledger.rows).toEqual([{ reason: 'welcome_bonus' }]);
+  });
+
+  it('ensureSchema is idempotent (safe to run on every startup)', async () => {
+    await expect(ensureSchema(getPool())).resolves.toBeUndefined();
+    await expect(ensureSchema(getPool())).resolves.toBeUndefined();
+  });
+
+  it('ensureSchema fails loudly when schema.sql cannot be found', async () => {
+    const originalCwd = process.cwd();
+    try {
+      process.chdir('/'); // no server/schema.sql reachable from here
+      await expect(ensureSchema(getPool())).rejects.toThrow(/schema\.sql/);
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 });
