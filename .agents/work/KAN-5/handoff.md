@@ -1,7 +1,7 @@
 # Ticket: KAN-5 — Implement US-02
 - **Type:** Requirement (Task)
 - **Branch:** `feat/KAN-5-implement-us-02`
-- **Current Stage:** QA
+- **Current Stage:** READY_FOR_MERGE
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
