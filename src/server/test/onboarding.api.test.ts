@@ -47,11 +47,11 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await getPool().query('TRUNCATE users, point_ledger');
+  await getPool().query('TRUNCATE users, point_ledger, sessions, login_attempts RESTART IDENTITY CASCADE');
 });
 
 afterEach(async () => {
-  await getPool().query('TRUNCATE users, point_ledger');
+  await getPool().query('TRUNCATE users, point_ledger, sessions, login_attempts RESTART IDENTITY CASCADE');
 });
 
 async function postOnboarding(body: unknown): Promise<Response> {

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import HomeDashboard from './dashboard/HomeDashboard';
 import Navbar from './components/Navbar';
 import OnboardingFlow from './onboarding/OnboardingFlow';
+import LoginForm from './auth/LoginForm';
+import { fetchCurrentUser, logoutRequest } from './auth/api';
 import {
   clearOnboardingStep,
   readIsOnboarded,
@@ -16,7 +18,75 @@ import {
 import { fetchUser, submitOnboarding } from './onboarding/api';
 
 /**
- * KAN-5 / US-02 onboarding gate.
+ * KAN-4 / US-01 authentication gate.
+ *
+ * AC-6: authenticated views are only reachable with a valid server-side
+ * session; without one the login form is shown. After login (AC-1) the
+ * KAN-5 onboarding/dashboard gate below decides what the runner sees.
+ */
+export default function App() {
+  const [sessionState, setSessionState] = useState<'checking' | 'anonymous' | 'authenticated'>(
+    'checking',
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const user = await fetchCurrentUser();
+        if (!cancelled) {
+          setSessionState(user === null ? 'anonymous' : 'authenticated');
+        }
+      } catch {
+        // API unreachable: fail closed to the login form (never blocks login).
+        if (!cancelled) {
+          setSessionState('anonymous');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    await logoutRequest();
+    setSessionState('anonymous');
+  };
+
+  /**
+   * KAN-4 scope expansion (AC-9): both login and registration land here.
+   * The authenticated user's id is cached so the KAN-5 onboarding upsert
+   * (POST /api/onboarding with id) updates the registered row instead of
+   * creating a duplicate. Stale onboarding caches from a different account
+   * are cleared; the current account's draft/resume state is kept.
+   */
+  const handleAuthSuccess = (user: { id: number; is_onboarded: boolean }) => {
+    if (readUserId() !== user.id) {
+      clearOnboardingStep();
+      writeUserProfile(emptyProfile());
+      writeIsOnboarded(false);
+    }
+    writeUserId(user.id);
+    writeIsOnboarded(user.is_onboarded);
+    setSessionState('authenticated');
+  };
+
+  if (sessionState === 'checking') {
+    return <p>Loading…</p>;
+  }
+  if (sessionState === 'anonymous') {
+    // Per the doc (running_rewards_web_application_mvp.html VIEW 1): the
+    // login view is a full-bleed split-screen (hero + auth card) and has
+    // no navbar while anonymous. The KAN-5 navbar only applies to
+    // authenticated screens.
+    return <LoginForm onSuccess={handleAuthSuccess} />;
+  }
+  return <AuthenticatedApp onLogout={handleLogout} />;
+}
+
+/**
+ * KAN-5 / US-02 onboarding gate (unchanged behavior for authenticated users).
  *
  * AC-1: a brand-new user (no DB record) enters the onboarding flow
  * before any other screen.
@@ -25,7 +95,7 @@ import { fetchUser, submitOnboarding } from './onboarding/api';
  * EC-1: if a DB record exists but onboarding is not complete, the flow
  * resumes (step restore handled by OnboardingFlow/storage).
  */
-export default function App() {
+function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   const [phase, setPhase] = useState<'loading' | 'onboarding' | 'dashboard'>('loading');
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
@@ -81,7 +151,7 @@ export default function App() {
 
   return (
     <>
-      <Navbar dashboardActive={phase === 'dashboard'} />
+      <Navbar dashboardActive={phase === 'dashboard'} onLogout={onLogout} />
       <main className="app-main">
         {phase === 'loading' && <p>Loading…</p>}
         {phase === 'dashboard' && <HomeDashboard profile={profile ?? emptyProfile()} />}
@@ -113,7 +183,7 @@ function emptyProfile(): UserProfile {
 function toProfile(user: {
   display_name: string;
   gender: string | null;
-  date_of_birth: string;
+  date_of_birth: string | null;
   weight_kg: string | number | null;
   height_cm: string | number | null;
   weekly_goal_km: string | number | null;
@@ -121,7 +191,8 @@ function toProfile(user: {
   return {
     displayName: user.display_name,
     gender: user.gender ?? '',
-    dateOfBirth: user.date_of_birth,
+    // Registered-but-not-onboarded users (KAN-4 AC-9) have no DOB yet.
+    dateOfBirth: user.date_of_birth ?? '',
     weight: user.weight_kg === null ? '' : String(user.weight_kg),
     height: user.height_cm === null ? '' : String(user.height_cm),
     weeklyRunningGoal: user.weekly_goal_km === null ? '' : String(user.weekly_goal_km),

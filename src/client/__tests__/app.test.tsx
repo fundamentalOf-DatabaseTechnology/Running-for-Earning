@@ -4,17 +4,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { readIsOnboarded } from '../onboarding/storage';
 
-// The App gate talks to the backend API through this module; mock it so the
-// gate logic itself is under test here (server integration is covered in
-// server/test/onboarding.api.test.ts).
+// The App gate talks to the backend API through these modules; mock them so
+// the gate logic itself is under test here (server integration is covered in
+// server/test/onboarding.api.test.ts and server/test/auth.api.test.ts).
 vi.mock('../onboarding/api', () => ({
   fetchUser: vi.fn(),
   submitOnboarding: vi.fn(),
 }));
+vi.mock('../auth/api', () => ({
+  fetchCurrentUser: vi.fn(),
+  logoutRequest: vi.fn(),
+  loginRequest: vi.fn(),
+  registerRequest: vi.fn(),
+}));
 
 import { fetchUser, submitOnboarding } from '../onboarding/api';
+import { fetchCurrentUser, registerRequest } from '../auth/api';
 const mockFetchUser = vi.mocked(fetchUser);
 const mockSubmitOnboarding = vi.mocked(submitOnboarding);
+const mockFetchCurrentUser = vi.mocked(fetchCurrentUser);
+const mockRegisterRequest = vi.mocked(registerRequest);
 
 const onboardedUser = {
   id: 7,
@@ -43,6 +52,14 @@ const freshUser = {
 beforeEach(() => {
   window.localStorage.clear();
   vi.clearAllMocks();
+  // KAN-4: the auth gate resolves the server-side session; the KAN-5 tests
+  // below exercise the authenticated branch.
+  mockFetchCurrentUser.mockResolvedValue({
+    id: 7,
+    display_name: 'Existing Runner',
+    email: 'existing@runningrewards.test',
+    is_onboarded: true,
+  });
 });
 
 describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
@@ -197,7 +214,7 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
 
     render(<App />);
     expect(await screen.findByTestId('navbar')).toBeInTheDocument();
-    expect(screen.getByText('Running & Rewards')).toBeInTheDocument();
+    expect(screen.getByText('Running & Earning')).toBeInTheDocument();
     expect(screen.getByTestId('nav-dashboard')).not.toHaveClass('is-active'); // onboarding, not dashboard
     expect(screen.getByText('Rewards')).toBeInTheDocument();
     expect(screen.getByText('Profile')).toBeInTheDocument();
@@ -211,5 +228,73 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     render(<App />);
     await screen.findByTestId('dashboard-display-name');
     expect(screen.getByTestId('nav-dashboard')).toHaveClass('is-active');
+  });
+});
+
+describe('App auth gate (KAN-4 / US-01, AC-6)', () => {
+  it('shows the login form when there is no valid session', async () => {
+    mockFetchCurrentUser.mockResolvedValue(null);
+    render(<App />);
+    expect(await screen.findByTestId('login-form')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-display-name')).not.toBeInTheDocument();
+    expect(screen.queryByText('Track Runs')).not.toBeInTheDocument();
+  });
+
+  it('blocks authenticated views when the session check fails (fail closed)', async () => {
+    mockFetchCurrentUser.mockRejectedValue(new Error('network down'));
+    render(<App />);
+    expect(await screen.findByTestId('login-form')).toBeInTheDocument();
+  });
+
+  it('returns to the login form after logging out (AC-6)', async () => {
+    window.localStorage.setItem('is_onboarded', 'true');
+    window.localStorage.setItem('user_id', '7');
+    mockFetchUser.mockResolvedValue(onboardedUser);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+
+    await user.click(screen.getByTestId('logout-button'));
+    expect(await screen.findByTestId('login-form')).toBeInTheDocument();
+  });
+
+  it('AC-9: registering routes a first-time runner straight into onboarding', async () => {
+    mockFetchCurrentUser.mockResolvedValue(null); // anonymous
+    mockRegisterRequest.mockResolvedValue({
+      ok: true,
+      status: 201,
+      error: null,
+      fieldErrors: null,
+      user: { id: 42, display_name: '', email: 'new.runner@test.dev', is_onboarded: false },
+    });
+    mockFetchUser.mockResolvedValue(freshUser); // is_onboarded = false
+
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByTestId('login-form');
+
+    await user.click(screen.getByTestId('auth-tab-register'));
+    await user.type(screen.getByLabelText('Email Address'), 'new.runner@test.dev');
+    await user.type(screen.getByLabelText('Password'), 'Str0ngPass');
+    await user.click(screen.getByTestId('login-submit'));
+
+    // Lands in the KAN-5 onboarding flow (never the dashboard) and the
+    // registered row id is cached so onboarding upserts the same row.
+    expect(await screen.findByText('Track Runs')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-display-name')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('user_id')).toBe('42');
+    expect(readIsOnboarded()).toBe(false);
+    expect(mockRegisterRequest).toHaveBeenCalledWith('new.runner@test.dev', 'Str0ngPass');
+  });
+
+  it('AC-11: the navbar brand reads "Running & Earning" on authenticated screens', async () => {
+    window.localStorage.setItem('is_onboarded', 'true');
+    window.localStorage.setItem('user_id', '7');
+    mockFetchUser.mockResolvedValue(onboardedUser);
+
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+    expect(screen.getByText('Running & Earning')).toBeInTheDocument();
   });
 });
