@@ -1,4 +1,4 @@
-# Running & Rewards API (KAN-5 / US-02 Onboarding)
+# Running & Earning API (KAN-5 / US-02 Onboarding)
 
 Small Node.js + Express + TypeScript API backing the onboarding flow.
 Lives under `src/server/`; the React client lives under `src/client/`.
@@ -15,6 +15,7 @@ fallback needed).
 | POST   | `/api/auth/login` | KAN-4 / US-01 login. Body: `{ email, password }`. Email is trimmed and matched case-insensitively. 200 sets an httpOnly `rr_session` cookie (server-side session, sliding 24h). 401 = generic `Invalid email or password` (same message for unknown emails — no account enumeration; unknown emails verify against a dummy hash for comparable timing). 423 = lockout: 5 consecutive failures per email trigger a 15-minute lockout; the counter resets on success. |
 | GET    | `/api/auth/me`    | KAN-4: resolves the session cookie to `{ user }` (401 when unauthenticated/expired). Slides the 24h expiry forward on each call. |
 | POST   | `/api/auth/logout`| KAN-4: destroys the server-side session and clears the cookie. Idempotent. |
+| POST   | `/api/auth/register` | KAN-4 scope expansion (AC-9/AC-10). Body: `{ email, password }`. Validates email format and the FR-1.2 password policy (400 with per-field `errors`), rejects duplicates case-insensitively (409 `An account with this email already exists`). Success: 201 + user (`is_onboarded = false`, profile fields NULL until the KAN-5 onboarding upsert) + session cookie. |
 | GET    | `/api/health`     | Liveness probe. |
 
 ## Setup

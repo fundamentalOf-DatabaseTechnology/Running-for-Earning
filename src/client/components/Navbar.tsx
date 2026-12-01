@@ -26,7 +26,7 @@ export default function Navbar({ dashboardActive, onLogout }: NavbarProps) {
               <circle cx="17.5" cy="5.5" r="1.8" fill="#FFFFFF" />
             </svg>
           </span>
-          Running &amp; Rewards
+          Running &amp; Earning
         </div>
         <div className="nav-right">
           <nav className="nav-links" aria-label="Main navigation (visual placeholders)">

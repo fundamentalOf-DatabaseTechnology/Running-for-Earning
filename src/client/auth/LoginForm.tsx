@@ -1,22 +1,18 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { loginRequest } from './api';
+import { loginRequest, registerRequest } from './api';
 
 /**
- * US-01 (KAN-4) login — split-screen auth per
+ * US-01 (KAN-4) login + registration — split-screen auth per
  * project-docs/running_rewards_web_application_mvp.html (VIEW 1).
- * Left: dark brand hero (desktop only). Right: white auth card.
+ * Left: dark brand hero (desktop only). Right: white auth card with the
+ * Sign In / Create Account switcher (AC-7).
  *
- * Behavior preserved from the first implementation:
- * - AC-3: empty email/password rejected client-side before any request.
- * - Malformed email rejected client-side with a distinct message.
- * - AC-2/AC-4: generic server error message in the rose error banner.
- * - AC-5: 423 renders the FR-1.2 lockout banner with a live mm:ss countdown
- *   (client-side, derived from the documented fixed 15-minute lockout — the
- *   API does not return a retry-after timestamp; no server changes made).
- * - Masked password by default; eye toggle is additive.
- * - Double-submit guard.
- * The doc's demo helpers (Simulate Failed Login, One-Click BRD Demo Logins,
- * Unlock Account QA Reset) are mockup-only and intentionally NOT rendered.
+ * Login behavior (AC-1..AC-6): generic error banner, FR-1.2 lockout banner
+ * with live countdown, masked-by-default password, double-submit guard.
+ * Registration (AC-8..AC-10): FR-1.2 password policy enforced live
+ * (checklist chips + submit blocked until satisfied); duplicate emails
+ * (409) render as an inline email-field error, never the generic banner.
+ * The doc's demo helpers are mockup-only and intentionally NOT rendered.
  */
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -24,6 +20,15 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LOCKOUT_SECONDS = 15 * 60;
 /** Documented FR-1.2 consecutive-failure threshold. */
 const MAX_FAILED_ATTEMPTS = 5;
+/** FR-1.2 password policy message (mirrors the server's register 400). */
+export const PASSWORD_POLICY_MESSAGE =
+  'Password must have 8+ characters, 1 uppercase letter, and 1 number.';
+export const DUPLICATE_EMAIL_MESSAGE = 'An account with this email already exists';
+
+/** FR-1.2 password policy: >=8 chars, >=1 uppercase, >=1 digit. */
+export function isPasswordPolicyCompliant(password: string): boolean {
+  return password.length >= 8 && /[A-Z]/.test(password) && /[0-9]/.test(password);
+}
 
 export function validateLoginInput(email: string, password: string): string | null {
   if (email.trim() === '') {
@@ -36,6 +41,25 @@ export function validateLoginInput(email: string, password: string): string | nu
     return 'Password is required.';
   }
   return null;
+}
+
+/** Per-field registration validation (AC-8). Returns null when all pass. */
+export function validateRegistrationInput(
+  email: string,
+  password: string,
+): { email?: string; password?: string } | null {
+  const errors: { email?: string; password?: string } = {};
+  if (email.trim() === '') {
+    errors.email = 'Email is required.';
+  } else if (!EMAIL_PATTERN.test(email.trim())) {
+    errors.email = 'Enter a valid email address.';
+  }
+  if (password === '') {
+    errors.password = 'Password is required.';
+  } else if (!isPasswordPolicyCompliant(password)) {
+    errors.password = PASSWORD_POLICY_MESSAGE;
+  }
+  return Object.keys(errors).length > 0 ? errors : null;
 }
 
 function formatCountdown(totalSeconds: number): string {
@@ -57,17 +81,34 @@ function passwordRules(password: string): PasswordRule[] {
   ];
 }
 
+type AuthMode = 'login' | 'register';
+
+const MODE_COPY: Record<AuthMode, { heading: string; sub: string; submit: string }> = {
+  login: {
+    heading: 'Welcome back, runner',
+    sub: 'Sign in with your email and password to access your rewards.',
+    submit: 'Sign In & Open Dashboard',
+  },
+  register: {
+    heading: 'Create your runner account',
+    sub: 'Register now to start earning points and complete your guided setup.',
+    submit: 'Create Account & Start Onboarding',
+  },
+};
+
 interface LoginFormProps {
   onSuccess: (user: { id: number; is_onboarded: boolean }) => void;
 }
 
 export default function LoginForm({ onSuccess }: LoginFormProps) {
+  const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [validation, setValidation] = useState<{ field: 'email' | 'password'; message: string } | null>(
     null,
   );
   const [serverError, setServerError] = useState<string | null>(null);
+  const [serverFieldErrors, setServerFieldErrors] = useState<Record<string, string> | null>(null);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutSeconds, setLockoutSeconds] = useState<number | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -91,45 +132,93 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
   }, [lockoutSeconds]);
 
   const lockoutActive = lockoutSeconds !== null;
+  const copy = MODE_COPY[mode];
+
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setValidation(null);
+    setServerError(null);
+    setServerFieldErrors(null);
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending || lockoutActive) {
-      return; // double-click guard + locked accounts cannot retry
+      return; // double-submit guard + locked accounts cannot retry
     }
     setServerError(null);
-    const clientMessage = validateLoginInput(email, password);
-    if (clientMessage !== null) {
-      setValidation({
-        field: password === '' && clientMessage === 'Password is required.' ? 'password' : 'email',
-        message: clientMessage,
-      });
-      return; // no authentication request is made (AC-3)
+    setServerFieldErrors(null);
+
+    if (mode === 'login') {
+      const clientMessage = validateLoginInput(email, password);
+      if (clientMessage !== null) {
+        setValidation({
+          field: password === '' && clientMessage === 'Password is required.' ? 'password' : 'email',
+          message: clientMessage,
+        });
+        return; // no authentication request is made (AC-3)
+      }
+      setValidation(null);
+    } else {
+      // AC-8: registration validates client-side first, FR-1.2 included.
+      const clientErrors = validateRegistrationInput(email, password);
+      if (clientErrors !== null) {
+        setValidation(
+          clientErrors.email !== undefined
+            ? { field: 'email', message: clientErrors.email }
+            : { field: 'password', message: clientErrors.password ?? PASSWORD_POLICY_MESSAGE },
+        );
+        return; // no request is made until every rule passes
+      }
+      setValidation(null);
     }
-    setValidation(null);
+
     setPending(true);
     try {
-      const result = await loginRequest(email.trim(), password);
+      const result =
+        mode === 'login'
+          ? await loginRequest(email.trim(), password)
+          : await registerRequest(email.trim(), password);
+
       if (result.ok && result.user !== null) {
         onSuccess(result.user);
         return;
       }
+
       if (result.status === 423) {
         setLockoutSeconds(LOCKOUT_SECONDS);
+        return;
+      }
+
+      if (mode === 'register') {
+        // AC-10: duplicate email (409) and 400s render inline, never in the
+        // generic login banner.
+        const inlineErrors: Record<string, string> = { ...(result.fieldErrors ?? {}) };
+        if (result.status === 409) {
+          inlineErrors.email = result.error ?? DUPLICATE_EMAIL_MESSAGE;
+        }
+        setServerFieldErrors(Object.keys(inlineErrors).length > 0 ? inlineErrors : null);
+        if (Object.keys(inlineErrors).length === 0) {
+          setServerError(result.error ?? 'Registration failed.');
+        }
       } else {
         setFailedAttempts((count) => Math.min(count + 1, MAX_FAILED_ATTEMPTS));
         setServerError(result.error ?? 'Login failed.');
       }
     } catch {
-      setFailedAttempts((count) => Math.min(count + 1, MAX_FAILED_ATTEMPTS));
-      setServerError('Login failed.');
+      if (mode === 'register') {
+        setServerError('Registration failed.');
+      } else {
+        setFailedAttempts((count) => Math.min(count + 1, MAX_FAILED_ATTEMPTS));
+        setServerError('Login failed.');
+      }
     } finally {
       setPending(false);
     }
   };
 
-  const emailInvalid = validation?.field === 'email';
-  const passwordInvalid = validation?.field === 'password';
+  const emailInvalid = validation?.field === 'email' || serverFieldErrors?.email !== undefined;
+  const passwordInvalid = validation?.field === 'password' || serverFieldErrors?.password !== undefined;
   const rules = passwordRules(password);
 
   return (
@@ -143,7 +232,7 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
             </svg>
           </div>
           <div>
-            <span className="auth-hero-name">StrideRewards</span>
+            <span className="auth-hero-name">Running &amp; Earning</span>
             <span className="auth-hero-badge">MVP v1.0</span>
           </div>
         </div>
@@ -186,25 +275,26 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
         <div className="auth-card">
           <div>
             <div className="auth-tabs">
-              <button type="button" className="auth-tab is-active" data-testid="auth-tab-signin">
-                Sign In
-              </button>
-              {/* Registration is out of scope for KAN-4 (coordinator decision 1). */}
               <button
                 type="button"
-                className="auth-tab"
-                disabled
-                title="Coming soon"
-                aria-label="Create Account (coming soon)"
+                className={mode === 'login' ? 'auth-tab is-active' : 'auth-tab'}
+                onClick={() => switchMode('login')}
+                data-testid="auth-tab-signin"
+              >
+                Sign In
+              </button>
+              {/* KAN-4 scope expansion: registration is now functional (AC-7). */}
+              <button
+                type="button"
+                className={mode === 'register' ? 'auth-tab is-active' : 'auth-tab'}
+                onClick={() => switchMode('register')}
                 data-testid="auth-tab-register"
               >
                 Create Account
               </button>
             </div>
-            <h2 className="auth-heading">Welcome back, runner</h2>
-            <p className="auth-subheading">
-              Sign in with your email and password to access your rewards.
-            </p>
+            <h2 className="auth-heading">{copy.heading}</h2>
+            <p className="auth-subheading">{copy.sub}</p>
           </div>
 
           {lockoutActive && (
@@ -252,9 +342,14 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
                 placeholder="runner@example.com"
                 aria-invalid={emailInvalid}
               />
-              {emailInvalid && validation !== null && (
+              {validation?.field === 'email' && (
                 <p className="field-error" data-testid="login-validation-error" role="alert">
                   {validation.message}
+                </p>
+              )}
+              {serverFieldErrors?.email !== undefined && (
+                <p className="field-error" data-testid="register-error" role="alert">
+                  {serverFieldErrors.email}
                 </p>
               )}
             </div>
@@ -277,7 +372,7 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  autoComplete="current-password"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   placeholder="Enter your password"
                   aria-invalid={passwordInvalid}
                 />
@@ -299,14 +394,20 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
                   </svg>
                 </button>
               </div>
-              {passwordInvalid && validation !== null && (
+              {validation?.field === 'password' && (
                 <p className="field-error" data-testid="login-validation-error" role="alert">
                   {validation.message}
                 </p>
               )}
+              {serverFieldErrors?.password !== undefined && (
+                <p className="field-error" data-testid="register-error" role="alert">
+                  {serverFieldErrors.password}
+                </p>
+              )}
 
-              {/* FR-1.2 live checklist — informational on login; enforcement
-                  belongs to the future registration story. */}
+              {/* FR-1.2 live checklist — enforced for registration (AC-8);
+                  informational on login. Server-side registration validates
+                  the same policy. */}
               <div className="auth-rules" data-testid="password-rules">
                 <p className="auth-rules-title">Password Security Rules (FR-1.2)</p>
                 <ul className="auth-rules-list">
@@ -332,7 +433,7 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
               disabled={pending || lockoutActive}
               data-testid="login-submit"
             >
-              {pending ? 'Signing in…' : 'Sign In & Open Dashboard'}
+              {pending ? (mode === 'login' ? 'Signing in…' : 'Creating account…') : copy.submit}
             </button>
           </form>
         </div>

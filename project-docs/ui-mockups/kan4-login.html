@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KAN-4 · US-01 Login — StrideRewards MVP Mockup (per running_rewards_web_application_mvp.html)</title>
+    <title>KAN-4 · US-01 Login &amp; Registration — Running &amp; Earning Mockup (per running_rewards_web_application_mvp.html)</title>
     <!-- Inter & JetBrains Mono Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,6 +30,7 @@
     </script>
 </head>
 <body class="font-sans">
+<div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 <!-- =====================================================================
      KAN-4 / US-01 LOGIN MOCKUP — extracted 1:1 from
      project-docs/running_rewards_web_application_mvp.html (VIEW 1: AUTH).
@@ -49,7 +50,7 @@
                 <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
             </div>
             <div>
-                <span class="text-xl font-extrabold tracking-tight">StrideRewards</span>
+                <span class="text-xl font-extrabold tracking-tight">Running &amp; Earning</span>
                 <span class="ml-2 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white/10 text-indigo-200 border border-white/15">MVP v1.0</span>
             </div>
         </div>
@@ -94,15 +95,14 @@
     <!-- Right Authentication Form Panel -->
     <div class="lg:w-7/12 xl:w-1/2 flex items-center justify-center p-6 sm:p-10 lg:p-14 bg-slate-50">
         <div class="w-full max-w-md bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-6 sm:p-8 space-y-6">
-            <!-- Auth Mode Switcher (registration out of scope for KAN-4) -->
+            <!-- Auth Mode Switcher (registration is functional since the KAN-4 scope expansion) -->
             <div>
                 <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-2xl text-sm font-semibold">
-                    <button type="button" class="py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition">Sign In</button>
-                    <button type="button" disabled title="Coming soon" aria-label="Create Account (coming soon)"
-                            class="py-2.5 rounded-xl text-slate-500 transition cursor-not-allowed opacity-60">Create Account</button>
+                    <button type="button" id="auth-tab-login" onclick="setAuthMode('login')" class="py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition">Sign In</button>
+                    <button type="button" id="auth-tab-register" onclick="setAuthMode('register')" class="py-2.5 rounded-xl text-slate-500 hover:text-slate-900 transition">Create Account</button>
                 </div>
-                <h2 class="text-2xl font-extrabold text-slate-900 mt-5">Welcome back, runner</h2>
-                <p class="text-sm text-slate-500 mt-1">Sign in with your email and password to access your rewards.</p>
+                <h2 id="auth-heading" class="text-2xl font-extrabold text-slate-900 mt-5">Welcome back, runner</h2>
+                <p id="auth-subheading" class="text-sm text-slate-500 mt-1">Sign in with your email and password to access your rewards.</p>
             </div>
 
             <!-- FR-1.2 Account Lockout Banner -->
@@ -131,7 +131,7 @@
             </div>
 
             <!-- Login Form -->
-            <form id="auth-form" novalidate class="space-y-4">
+            <form id="auth-form" onsubmit="handleAuthFormSubmit(event)" novalidate class="space-y-4">
                 <div>
                     <label for="input-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Address</label>
                     <input id="input-email" type="email" placeholder="runner@example.com" autocomplete="email"
@@ -225,7 +225,7 @@
 (function () {
     var MAX_ATTEMPTS = 5;
     var LOCKOUT_SECONDS = 15 * 60;
-    var state = { failedAttempts: 0, lockoutUntil: null, countdownTimer: null, pending: false };
+    var state = { failedAttempts: 0, lockoutUntil: null, countdownTimer: null, pending: false, authMode: 'login' };
 
     var el = {
         email: document.getElementById('input-email'),
@@ -237,8 +237,45 @@
         credentialsAlert: document.getElementById('auth-credentials-alert'),
         countdown: document.getElementById('lockout-countdown'),
         submit: document.getElementById('auth-submit-btn'),
+        heading: document.getElementById('auth-heading'),
+        subheading: document.getElementById('auth-subheading'),
+        tabLogin: document.getElementById('auth-tab-login'),
+        tabRegister: document.getElementById('auth-tab-register'),
         rules: { len: document.getElementById('pwd-rule-len'), upper: document.getElementById('pwd-rule-upper'), num: document.getElementById('pwd-rule-num') }
     };
+
+    var MODE_COPY = {
+        login: {
+            heading: 'Welcome back, runner',
+            sub: 'Sign in with your email and password to access your rewards.',
+            submit: 'Sign In & Open Dashboard'
+        },
+        register: {
+            heading: 'Create your runner account',
+            sub: 'Register now to start earning points and complete your guided setup.',
+            submit: 'Create Account & Start Onboarding'
+        }
+    };
+
+    window.setAuthMode = function (mode) {
+        state.authMode = mode;
+        el.tabLogin.className = mode === 'login'
+            ? 'py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition'
+            : 'py-2.5 rounded-xl text-slate-500 hover:text-slate-900 transition';
+        el.tabRegister.className = mode === 'register'
+            ? 'py-2.5 rounded-xl bg-white text-slate-900 shadow-sm transition'
+            : 'py-2.5 rounded-xl text-slate-500 hover:text-slate-900 transition';
+        el.heading.textContent = MODE_COPY[mode].heading;
+        el.subheading.textContent = MODE_COPY[mode].sub;
+        el.errEmail.classList.add('hidden');
+        el.errPassword.classList.add('hidden');
+        el.credentialsAlert.classList.add('hidden');
+        el.submit.textContent = MODE_COPY[mode].submit;
+    };
+
+    function isPasswordPolicyCompliant(pwd) {
+        return pwd.length >= 8 && /[A-Z]/.test(pwd) && /[0-9]/.test(pwd);
+    }
 
     function setRule(node, met) {
         node.classList.toggle('text-emerald-600', met);
@@ -352,6 +389,45 @@
     document.getElementById('statePicker').addEventListener('change', function (e) { applyState(e.target.value); });
     el.password.addEventListener('input', checkPasswordPolicy);
     applyState('default');
+
+    // Demo submit: FR-1.2 is enforced client-side in both modes (registration
+    // validates against the mock "existing" emails to show the 409 state).
+    var REGISTERED_DEMO_EMAILS = ['alex.runner@striderewards.app', 'taken@runningrewards.test'];
+    window.handleAuthFormSubmit = function (e) {
+        e.preventDefault();
+        if (state.lockoutUntil !== null && Date.now() < state.lockoutUntil) { return; }
+        var email = el.email.value.trim();
+        var pwd = el.password.value;
+        el.errEmail.classList.add('hidden');
+        el.errPassword.classList.add('hidden');
+        el.credentialsAlert.classList.add('hidden');
+
+        if (email === '') { el.errEmail.textContent = 'Email is required.'; el.errEmail.classList.remove('hidden'); return; }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { el.errEmail.textContent = 'Enter a valid email address.'; el.errEmail.classList.remove('hidden'); return; }
+        if (pwd === '') { el.errPassword.textContent = 'Password is required.'; el.errPassword.classList.remove('hidden'); return; }
+        if (state.authMode === 'register' && !isPasswordPolicyCompliant(pwd)) {
+            el.errPassword.textContent = 'Password must have 8+ characters, 1 uppercase letter, and 1 number.';
+            el.errPassword.classList.remove('hidden');
+            return;
+        }
+        if (state.authMode === 'register' && REGISTERED_DEMO_EMAILS.indexOf(email.toLowerCase()) !== -1) {
+            el.errEmail.textContent = 'An account with this email already exists';
+            el.errEmail.classList.remove('hidden');
+            return;
+        }
+        showToast(state.authMode === 'register'
+            ? 'Account registered! Complete onboarding to earn +250 PTS. (demo)'
+            : 'Signed in successfully. Session persisted. (demo)');
+    };
+
+    function showToast(message) {
+        var container = document.getElementById('toast-container');
+        var toast = document.createElement('div');
+        toast.className = 'pointer-events-auto px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg';
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(function () { toast.remove(); }, 3200);
+    }
 })();
 </script>
 </body>

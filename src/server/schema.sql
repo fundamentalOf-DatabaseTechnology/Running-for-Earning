@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS point_ledger (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
+-- KAN-4 scope expansion (AC-9): a freshly registered user has no profile
+-- yet — date_of_birth is collected during KAN-5 onboarding, so the column
+-- must accept NULL until onboarding completes (idempotent no-op afterwards).
+ALTER TABLE users ALTER COLUMN date_of_birth DROP NOT NULL;
+
 -- NULLs are distinct, so onboarding-only rows (no email yet) are unaffected.
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_uq ON users (lower(email));
 

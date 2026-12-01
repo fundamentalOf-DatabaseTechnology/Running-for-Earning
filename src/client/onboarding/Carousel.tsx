@@ -74,7 +74,7 @@ export default function Carousel({ onSkip, onFinish }: CarouselProps) {
     <section className="screen" aria-label="Onboarding value proposition">
       <div className="screen-head">
         <span className="eyebrow">Welcome</span>
-        <h1>Welcome to Running &amp; Rewards</h1>
+        <h1>Welcome to Running &amp; Earning</h1>
         <p className="sub">
           Turn every kilometre into something tangible. Here is what the app does for you.
         </p>

@@ -281,3 +281,113 @@ async function measurePost(body: unknown): Promise<number> {
   await postLogin(body);
   return Date.now() - started;
 }
+
+describe('POST /api/auth/register (KAN-4 scope expansion, AC-9/AC-10)', () => {
+  const NEW_EMAIL = 'new.runner@runningrewards.test';
+  const VALID_PASSWORD = 'Str0ngPass';
+
+  async function postRegister(body: unknown): Promise<Response> {
+    return fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('AC-9: creates the account, sets the session cookie, and is resolvable via /me', async () => {
+    const response = await postRegister({ email: NEW_EMAIL, password: VALID_PASSWORD });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { user: { email: string; is_onboarded: boolean } };
+    expect(body.user.email).toBe(NEW_EMAIL);
+    expect(body.user.is_onboarded).toBe(false);
+
+    const setCookie = response.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain('rr_session=');
+    expect(setCookie).toContain('HttpOnly');
+
+    const me = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: sessionCookieFrom(response) },
+    });
+    expect(me.status).toBe(200);
+    expect(((await me.json()) as { user: { email: string } }).user.email).toBe(NEW_EMAIL);
+
+    // Row exists with a scrypt hash and a NULL date_of_birth until onboarding.
+    const row = await getPool().query(
+      'SELECT email, password_hash, is_onboarded, date_of_birth FROM users WHERE lower(email) = $1',
+      [NEW_EMAIL],
+    );
+    expect(row.rows[0].is_onboarded).toBe(false);
+    expect(row.rows[0].password_hash).toMatch(/^scrypt\$/);
+    expect(row.rows[0].date_of_birth).toBeNull();
+  });
+
+  it('AC-10: duplicate email (case/whitespace variant) returns 409 and creates no second row', async () => {
+    const first = await postRegister({ email: NEW_EMAIL, password: VALID_PASSWORD });
+    expect(first.status).toBe(201);
+
+    const duplicate = await postRegister({ email: `  ${NEW_EMAIL.toUpperCase()}  `, password: VALID_PASSWORD });
+    expect(duplicate.status).toBe(409);
+    expect(((await duplicate.json()) as { error: string }).error).toBe(
+      'An account with this email already exists',
+    );
+    expect(duplicate.headers.get('set-cookie')).toBeNull();
+
+    const count = await getPool().query('SELECT COUNT(*)::int AS count FROM users WHERE lower(email) = $1', [
+      NEW_EMAIL,
+    ]);
+    expect(count.rows[0].count).toBe(1);
+  });
+
+  it('AC-10: duplicate against an existing login account also returns 409', async () => {
+    const duplicate = await postRegister({ email: REGISTERED_EMAIL, password: VALID_PASSWORD });
+    expect(duplicate.status).toBe(409);
+  });
+
+  it('AC-8 (server-side): weak passwords are rejected 400 per FR-1.2 rule', async () => {
+    for (const weak of ['short1A', 'alllowercase1x', 'NoDigitsHere', 'NoDigitsHereX']) {
+      // eslint-disable-next-line no-await-in-loop
+      const response = await postRegister({ email: NEW_EMAIL, password: weak });
+      // eslint-disable-next-line no-await-in-loop
+      expect(response.status).toBe(400);
+      // eslint-disable-next-line no-await-in-loop
+      const body = (await response.json()) as { errors: Record<string, string> };
+      expect(body.errors.password).toContain('8+ characters');
+    }
+  });
+
+  it('AC-8 (server-side): empty/malformed email is rejected 400 with per-field errors', async () => {
+    const empty = await postRegister({ email: '', password: VALID_PASSWORD });
+    expect(empty.status).toBe(400);
+    expect(((await empty.json()) as { errors: Record<string, string> }).errors.email).toBe(
+      'Email is required.',
+    );
+
+    const malformed = await postRegister({ email: 'not-an-email', password: VALID_PASSWORD });
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as { errors: Record<string, string> }).errors.email).toBe(
+      'Enter a valid email address.',
+    );
+  });
+
+  it('AC-9: register → login round-trip works with the registered credentials', async () => {
+    const registered = await postRegister({ email: NEW_EMAIL, password: VALID_PASSWORD });
+    expect(registered.status).toBe(201);
+
+    const login = await postLogin({ email: NEW_EMAIL.toUpperCase(), password: VALID_PASSWORD });
+    expect(login.status).toBe(200);
+    const me = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: sessionCookieFrom(login) },
+    });
+    expect(me.status).toBe(200);
+  });
+
+  it('AC-12: registration failure paths never crash and stay JSON', async () => {
+    const response = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'not-json',
+    });
+    expect([400, 500]).toContain(response.status);
+    expect(((await response.json()) as { error: string }).error).toBeTruthy();
+  });
+});

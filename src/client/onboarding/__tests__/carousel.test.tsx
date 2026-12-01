@@ -21,7 +21,7 @@ describe('Carousel (FR-2.2)', () => {
   it('renders the welcome header and the 3 panels side-by-side with step badges', () => {
     render(<Carousel onSkip={vi.fn()} onFinish={vi.fn()} />);
 
-    expect(screen.getByRole('heading', { level: 1, name: /Welcome to Running & Rewards/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /Welcome to Running & Earning/ })).toBeInTheDocument();
     expect(screen.getByTestId('carousel-track')).toHaveClass('carousel-panels'); // 3-up grid on desktop
     const panels = screen.getAllByTestId('carousel-screen');
     expect(panels).toHaveLength(3);

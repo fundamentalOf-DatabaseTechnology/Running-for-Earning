@@ -54,6 +54,24 @@ export default function App() {
     setSessionState('anonymous');
   };
 
+  /**
+   * KAN-4 scope expansion (AC-9): both login and registration land here.
+   * The authenticated user's id is cached so the KAN-5 onboarding upsert
+   * (POST /api/onboarding with id) updates the registered row instead of
+   * creating a duplicate. Stale onboarding caches from a different account
+   * are cleared; the current account's draft/resume state is kept.
+   */
+  const handleAuthSuccess = (user: { id: number; is_onboarded: boolean }) => {
+    if (readUserId() !== user.id) {
+      clearOnboardingStep();
+      writeUserProfile(emptyProfile());
+      writeIsOnboarded(false);
+    }
+    writeUserId(user.id);
+    writeIsOnboarded(user.is_onboarded);
+    setSessionState('authenticated');
+  };
+
   if (sessionState === 'checking') {
     return <p>Loading…</p>;
   }
@@ -62,7 +80,7 @@ export default function App() {
     // login view is a full-bleed split-screen (hero + auth card) and has
     // no navbar while anonymous. The KAN-5 navbar only applies to
     // authenticated screens.
-    return <LoginForm onSuccess={() => setSessionState('authenticated')} />;
+    return <LoginForm onSuccess={handleAuthSuccess} />;
   }
   return <AuthenticatedApp onLogout={handleLogout} />;
 }
@@ -165,7 +183,7 @@ function emptyProfile(): UserProfile {
 function toProfile(user: {
   display_name: string;
   gender: string | null;
-  date_of_birth: string;
+  date_of_birth: string | null;
   weight_kg: string | number | null;
   height_cm: string | number | null;
   weekly_goal_km: string | number | null;
@@ -173,7 +191,8 @@ function toProfile(user: {
   return {
     displayName: user.display_name,
     gender: user.gender ?? '',
-    dateOfBirth: user.date_of_birth,
+    // Registered-but-not-onboarded users (KAN-4 AC-9) have no DOB yet.
+    dateOfBirth: user.date_of_birth ?? '',
     weight: user.weight_kg === null ? '' : String(user.weight_kg),
     height: user.height_cm === null ? '' : String(user.height_cm),
     weeklyRunningGoal: user.weekly_goal_km === null ? '' : String(user.weekly_goal_km),
