@@ -11,7 +11,7 @@ export interface ApiUser {
   id: number;
   display_name: string;
   gender: string | null;
-  date_of_birth: string;
+  date_of_birth: string | null; // YYYY-MM-DD; null for registered-but-not-onboarded users (KAN-4 AC-9)
   weight_kg: string | number | null;
   height_cm: string | number | null;
   weekly_goal_km: string | number | null;

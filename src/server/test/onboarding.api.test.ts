@@ -48,13 +48,14 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  // CASCADE: the shared test DB also holds KAN-4 tables (e.g. sessions)
-  // with FKs to users; CASCADE clears the FK graph our tests create.
-  await getPool().query('TRUNCATE users, point_ledger RESTART IDENTITY CASCADE');
+  // Union cleanup (KAN-5 + KAN-4 suites share the test DB): CASCADE clears
+  // the FK graph (sessions/login_attempts reference users).
+  await getPool().query('TRUNCATE users, point_ledger, sessions, login_attempts RESTART IDENTITY CASCADE');
 });
 
 afterEach(async () => {
-  await getPool().query('TRUNCATE users, point_ledger RESTART IDENTITY CASCADE');
+  await getPool().query('TRUNCATE users, point_ledger, sessions, login_attempts RESTART IDENTITY CASCADE');
+
 });
 
 async function postOnboarding(body: unknown): Promise<Response> {

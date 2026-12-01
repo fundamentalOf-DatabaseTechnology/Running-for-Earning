@@ -1,9 +1,10 @@
 # Project Agent Conventions
 
 ## Stack & Commands
-- Language/Runtime: <e.g., Python 3.12 / TypeScript Node 22>
-- Test command: `<e.g., pytest -q or npm test>`
-- Lint/Typecheck command: `<e.g., ruff check . && mypy src>`
+- Language/Runtime: TypeScript (Node 22). Monorepo layout under `src/`: Express + `pg` backend (`src/server`), React 18 + Vite frontend (`src/client`).
+- Local database: PostgreSQL 16 via Docker (`.devcontainer/docker-compose.yml`, service `db`; connection string in `DATABASE_URL`, see `src/server/.env.example`).
+- Test command: `cd src && npm test` (Vitest run; covers server and client).
+- Lint/Typecheck command: `cd src && npm run lint` (`tsc --noEmit`).
 
 ## Git & Jira Rules
 - Never commit directly to `main`.

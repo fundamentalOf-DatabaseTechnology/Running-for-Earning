@@ -2,12 +2,14 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
-    ports:
-      - "54329:5432" # publish for host-side seeding/tooling (scripts/dev-up.sh); harmless inside Codespaces
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: running_rewards
+    ports:
+      # host access for scripts/dev-up.sh (seeding/tooling), `npm test`
+      # (server integration suite); harmless inside Codespaces
+      - '54329:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro

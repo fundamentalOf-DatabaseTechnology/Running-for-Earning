@@ -84,3 +84,40 @@
   --card-max-w: 672px;  /* Tailwind max-w-2xl */
   --content-max: 1120px;
 }
+
+  /* KAN-4 auth palette (doc = Tailwind slate/indigo/volt/rose/amber/emerald).
+     Namespaced so the KAN-5 green onboarding screens are unaffected. */
+  --auth-indigo-50:  #EEF2FF;
+  --auth-indigo-200: #C7D2FE;
+  --auth-indigo-300: #A5B4FC;
+  --auth-indigo-500: #6366F1;
+  --auth-indigo-600: #4F46E5;
+  --auth-indigo-700: #4338CA;
+  --auth-indigo-950: #1E1B4B;
+  --auth-violet-500: #8B5CF6;
+  --auth-volt-400:   #A3E635;
+  --auth-slate-950:  #020617;
+  --auth-slate-900:  #0F172A;
+  --auth-slate-800:  #1E293B;
+  --auth-slate-700:  #334155;
+  --auth-slate-600:  #475569;
+  --auth-slate-500:  #64748B;
+  --auth-slate-400:  #94A3B8;
+  --auth-slate-300:  #CBD5E1;
+  --auth-slate-200:  #E2E8F0;
+  --auth-slate-100:  #F1F5F9;
+  --auth-slate-50:   #F8FAFC;
+  --auth-rose-50:    #FFF1F2;
+  --auth-rose-100:   #FFE4E6;
+  --auth-rose-200:   #FECDD3;
+  --auth-rose-600:   #E11D48;
+  --auth-rose-700:   #BE123C;
+  --auth-rose-800:   #9F1239;
+  --auth-rose-900:   #881337;
+  --auth-amber-50:   #FFFBEB;
+  --auth-amber-200:  #FDE68A;
+  --auth-amber-600:  #D97706;
+  --auth-emerald-100:#D1FAE5;
+  --auth-emerald-600:#059669;
+  --auth-emerald-700:#047857;
+}

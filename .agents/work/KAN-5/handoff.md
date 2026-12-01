@@ -54,7 +54,24 @@
 
 - **Files Changed (dev tooling):** `scripts/dev-up.sh`, `scripts/dev-down.sh` (now tracked, executable), `.devcontainer/docker-compose.yml` (db port), `src/package.json` (`seed` script), `src/server/seed.ts` (new).
 
-- **Files Changed:
+### Main integration (merge of origin/main — KAN-4 US-01 — into this branch)
+- **Scope merged:** KAN-4 delivered US-01 login + registration (server-side sessions via httpOnly cookie, 5-attempts/15-min lockout, scrypt password hashing, split-screen login per the doc VIEW 1) and the brand rename to "Running & Earning". This branch contributed the StrideRewards onboarding redesign, one-time +250 welcome bonus + computed balance, self-healing schema bootstrap, and dev tooling. All 13 conflicts resolved in place (merge not restarted).
+- **Per-file resolutions:**
+  - `src/client/App.tsx` — KAN-4's auth gate kept wholesale (session check → anonymous login form, `handleAuthSuccess` caching the registered id, logout); its inner `AuthenticatedApp` upgraded to this branch's newest version (StrideRewards onboarding full-bleed without navbar, balance state from the API, writeUserId on completion) + KAN-4's nullable-DOB `toProfile`.
+  - `src/client/onboarding/api.ts` — union: `date_of_birth: string | null` (KAN-4) + `balance?: number` (KAN-5).
+  - `src/client/components/Navbar.tsx` — body auto-merged (StrideRewards styles + KAN-4 `onLogout`/logout-button + "Running & Earning"); doc comment unioned.
+  - `src/client/index.html` — KAN-4 title "Running & Earning" won; both sides' identical Google Fonts links deduped.
+  - `src/client/onboarding/Carousel.tsx` + its test — HEAD (this branch's StrideRewards single-panel carousel) won; main still carried the superseded side-by-side version.
+  - `src/client/__tests__/app.test.tsx` — union of both suites (KAN-4 auth-gate describe kept; the navbar-during-onboarding test resolved in favor of the design: in-card dark top bar instead of the site navbar); branding "Running & Earning" kept.
+  - `src/client/styles/tokens.css` — union: StrideRewards token scale (brand/action/volt/slate/error) + KAN-4's namespaced `--auth-*` palette; superseded green/clean-light tokens dropped (no dead duplicates); fonts kept once.
+  - `src/client/styles/app.css` — HEAD's StrideRewards rewrite as base + KAN-4's split-screen `auth-*` section appended, with its old-token references mechanically remapped (`--color-*`/`--space-*`/`--radius-*`/`--fs-caption` → StrideRewards equivalents: auth green hover → brand-600, error → auth-rose-600, border → slate-200); `--color-*`/`--space-*`/`--fs-*` scale tokens dropped as dead.
+  - `src/server/index.ts` — HEAD's ensureSchema bootstrap kept (now also provisions KAN-4 tables), startup log updated; "Running & Earning" branding.
+  - `src/server/schema.sql` — union: users/point_ledger + welcome-bonus partial unique index (KAN-5) + KAN-4's email/password columns (nullable, `DROP NOT NULL` on date_of_birth per KAN-4 AC-9), `users_email_uq`, `sessions`, `login_attempts`; all IF NOT EXISTS / idempotent.
+  - `src/server/seed.ts` — union: KAN-4's QA accounts (email upsert, password refresh) + KAN-5's Demo Runner/New Runner (display_name idempotency, no `welcome_bonus` reason).
+  - `src/server/test/onboarding.api.test.ts` — HEAD's newest suite (bonus/balance) kept; TRUNCATE list unioned with KAN-4's (users, point_ledger, sessions, login_attempts ... CASCADE).
+  - Auto-merged without conflict: `src/server/app.ts` (auth router + JSON error handler), `src/server/routes/auth.ts`, `auth/{password,sessions,lockout}.ts`, `src/client/auth/*` (LoginForm + 26 tests), `vite.config.ts` (`fileParallelism: false` for the shared test DB), server README.
+- **Integration flow:** login/registration (KAN-4) → `handleAuthSuccess` caches the registered user id → onboarding gate: `is_onboarded = false` → StrideRewards onboarding (bonus +250 on the false→true transition) → dashboard with real balance; `is_onboarded = true` → dashboard. Onboarding upserts the registered row via id (no duplicates).
+- **Files Changed:**
   - `src/client/index.html` — Inter + JetBrains Mono Google Fonts links (system fallbacks kept)
   - `src/client/styles/tokens.css` — StrideRewards design tokens (indigo/emerald/volt/slate/rose, radii, elevation, type, motion, layout)
   - `src/client/styles/app.css` — full restyle: onboarding shell/card, dark top bar, progress bar, single-panel carousel, form, toggles, bonus callout, dashboard, site navbar, breakpoints

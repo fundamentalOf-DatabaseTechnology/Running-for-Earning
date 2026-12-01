@@ -14,6 +14,9 @@ export default defineConfig({
     setupFiles: './test/setup.ts',
     globals: true,
     css: false,
+    // Server integration suites share one PostgreSQL test database; their
+    // TRUNCATEs would race if the files ran in parallel workers.
+    fileParallelism: false,
     include: [
       '**/*.{test,spec}.?(c|m)[jt]s?(x)',
       '../server/**/*.{test,spec}.?(c|m)[jt]s?(x)',

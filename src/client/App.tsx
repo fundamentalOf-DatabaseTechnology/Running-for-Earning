@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import HomeDashboard from './dashboard/HomeDashboard';
 import Navbar from './components/Navbar';
 import OnboardingFlow from './onboarding/OnboardingFlow';
+import LoginForm from './auth/LoginForm';
+import { fetchCurrentUser, logoutRequest } from './auth/api';
 import {
   clearOnboardingStep,
   readIsOnboarded,
@@ -16,18 +18,84 @@ import {
 import { fetchUser, submitOnboarding } from './onboarding/api';
 
 /**
- * KAN-5 gate (visual design: "StrideRewards" onboarding view).
+ * KAN-4 / US-01 authentication gate.
  *
- * AC-1: a brand-new user (no DB record) enters the onboarding flow.
- * AC-2: an onboarded user lands directly on the dashboard and never sees
- * onboarding again. The DB row is the source of truth; localStorage is a
- * fallback cache for when the API is unreachable.
- * EC-1: an incomplete onboarding resumes where it was left.
- *
- * The site navbar is hidden while onboarding (the flow card has its own
- * dark top bar per the design) and shown on the dashboard.
+ * AC-6: authenticated views are only reachable with a valid server-side
+ * session; without one the login form is shown. After login (AC-1) the
+ * KAN-5 onboarding/dashboard gate below decides what the runner sees.
  */
 export default function App() {
+  const [sessionState, setSessionState] = useState<'checking' | 'anonymous' | 'authenticated'>(
+    'checking',
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const user = await fetchCurrentUser();
+        if (!cancelled) {
+          setSessionState(user === null ? 'anonymous' : 'authenticated');
+        }
+      } catch {
+        // API unreachable: fail closed to the login form (never blocks login).
+        if (!cancelled) {
+          setSessionState('anonymous');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    await logoutRequest();
+    setSessionState('anonymous');
+  };
+
+  /**
+   * KAN-4 scope expansion (AC-9): both login and registration land here.
+   * The authenticated user's id is cached so the KAN-5 onboarding upsert
+   * (POST /api/onboarding with id) updates the registered row instead of
+   * creating a duplicate. Stale onboarding caches from a different account
+   * are cleared; the current account's draft/resume state is kept.
+   */
+  const handleAuthSuccess = (user: { id: number; is_onboarded: boolean }) => {
+    if (readUserId() !== user.id) {
+      clearOnboardingStep();
+      writeUserProfile(emptyProfile());
+      writeIsOnboarded(false);
+    }
+    writeUserId(user.id);
+    writeIsOnboarded(user.is_onboarded);
+    setSessionState('authenticated');
+  };
+
+  if (sessionState === 'checking') {
+    return <p>Loading…</p>;
+  }
+  if (sessionState === 'anonymous') {
+    // Per the doc (running_rewards_web_application_mvp.html VIEW 1): the
+    // login view is a full-bleed split-screen (hero + auth card) and has
+    // no navbar while anonymous. The KAN-5 navbar only applies to
+    // authenticated screens.
+    return <LoginForm onSuccess={handleAuthSuccess} />;
+  }
+  return <AuthenticatedApp onLogout={handleLogout} />;
+}
+
+/**
+ * KAN-5 / US-02 onboarding gate (StrideRewards design + welcome bonus).
+ *
+ * AC-1: a brand-new user (no DB record) enters the onboarding flow
+ * before any other screen.
+ * AC-2: an existing onboarded user lands directly on the Home/Profile
+ * dashboard and never sees onboarding again.
+ * EC-1: if a DB record exists but onboarding is not complete, the flow
+ * resumes (step restore handled by OnboardingFlow/storage).
+ */
+function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
   const [phase, setPhase] = useState<'loading' | 'onboarding' | 'dashboard'>('loading');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   // AC-12: real balance from the API (null = unknown, e.g. API unreachable).
@@ -73,7 +141,7 @@ export default function App() {
       weeklyGoalKm: completed.weeklyRunningGoal,
     });
     // Persist the DB-assigned id so the next launch reads the authoritative
-    // row (AC-2; QA rework 1) and the welcome-bonus balance (AC-12).
+    // row (is_onboarded = true, AC-2) and the welcome-bonus balance (AC-12).
     if (user && typeof user.id === 'number') {
       writeUserId(user.id);
     }
@@ -86,17 +154,26 @@ export default function App() {
   };
 
   if (phase === 'loading') {
-    return <p style={{ padding: 24 }}>Loading…</p>;
+    return <p>Loading…</p>;
   }
 
   if (phase === 'onboarding') {
-    // The onboarding card carries its own dark top bar (per design).
-    return <OnboardingFlow initialStep={readOnboardingStep()} initialProfile={readUserProfile() ?? profile ?? undefined} onComplete={handleComplete} />;
+    // StrideRewards onboarding: full-bleed card with its own dark top bar —
+    // the site navbar is hidden during onboarding.
+    return (
+      <OnboardingFlow
+        initialStep={readOnboardingStep()}
+        // EC-1: a locally typed draft wins (most recent input); otherwise
+        // the DB row, otherwise nothing.
+        initialProfile={readUserProfile() ?? profile ?? undefined}
+        onComplete={handleComplete}
+      />
+    );
   }
 
   return (
     <>
-      <Navbar dashboardActive />
+      <Navbar dashboardActive onLogout={onLogout} />
       <main className="app-main">
         <HomeDashboard profile={profile ?? emptyProfile()} balance={balance} />
       </main>
@@ -118,7 +195,7 @@ function emptyProfile(): UserProfile {
 function toProfile(user: {
   display_name: string;
   gender: string | null;
-  date_of_birth: string;
+  date_of_birth: string | null;
   weight_kg: string | number | null;
   height_cm: string | number | null;
   weekly_goal_km: string | number | null;
@@ -126,7 +203,8 @@ function toProfile(user: {
   return {
     displayName: user.display_name,
     gender: user.gender ?? '',
-    dateOfBirth: user.date_of_birth,
+    // Registered-but-not-onboarded users (KAN-4 AC-9) have no DOB yet.
+    dateOfBirth: user.date_of_birth ?? '',
     weight: user.weight_kg === null ? '' : String(user.weight_kg),
     height: user.height_cm === null ? '' : String(user.height_cm),
     weeklyRunningGoal: user.weekly_goal_km === null ? '' : String(user.weekly_goal_km),
