@@ -51,7 +51,8 @@
   - `src/client/auth/__tests__/loginForm.test.tsx` (12 tests): AC-3 validation before any request (empty email/password), distinct malformed-email error, AC-2 generic error rendering, AC-5 lockout message rendering, AC-1 success callback, masked password input, double-submit guard.
   - `src/client/__tests__/app.test.tsx`: +3 auth-gate tests (login form without session, fail-closed on network error, logout returns to login); existing KAN-5 gate tests updated only to mock the new auth module.
   - Full suite: `cd src && npm test` → **81 passed (9 files)**, twice, stable. `npm run lint` (tsc --noEmit) → clean.
-- **GitHub PR:** (filled after PR creation)
+- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/6 (Draft, `[KAN-4] Implement US-01 login`, KAN-4 linked in body)
+  - Note: `gh pr create` failed 5x with `Post "https://api.github.com/graphql": net/http: TLS handshake timeout` (gh 2.101.0; `gh auth status` also shows a keyring timeout). Workaround: created the draft PR via `curl` against the GitHub REST API with the gh token — curl reaches api.github.com fine, so this is a gh/Go-TLS-specific local issue, not a repo or auth problem. Branch push via git worked normally.
 
 ## QA Verification
 - **Verdict:** PENDING
