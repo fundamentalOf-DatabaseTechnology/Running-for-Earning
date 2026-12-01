@@ -57,6 +57,11 @@
   - Test DB: PostgreSQL 16 via Docker (`postgres:16-alpine`, port 54329, DBs `running_rewards` / `running_rewards_test`); setup documented in `src/server/README.md`.
 - **GitHub PR:** PENDING — coordinator could not open the Draft PR: the GitHub App integration lacks PR-write permission on this repo (403 "Resource not accessible by integration") and the gh CLI keyring auth timed out for TrungNguyen150195. Branch is pushed (`feat/KAN-5-implement-us-02` @ bf99efd); open the Draft PR against `mistral-ai-agent-creation` once access is restored.
 
+## Closeout Notes
+- QA Verdict: PASS (round 2, after dev rework loop 1). Current Stage: READY_FOR_MERGE.
+- Jira: delivery summary posted as a comment on KAN-5 (comment id 10000). Status intentionally left "To Do" per product owner.
+- Pre-merge manual testing: product owner requested a GitHub VM. Added `.devcontainer/` (Codespaces: Node 22 + PostgreSQL 16 compose, auto-setup applies schema, test DB provisioned). Steps in `.devcontainer/README.md`.
+
 ## QA Verification
 - **Verdict:** PASS (re-verification round 2 @ 9bae0d5 — D1 fixed and verified, O1 fixed and verified, no new defects)
 - **Independent Execution (QA round 1 @ bf99efd, resulted in FAIL/D1):**
