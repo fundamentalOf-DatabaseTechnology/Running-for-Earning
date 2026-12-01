@@ -17,10 +17,14 @@ describe('ProfileForm (FR-2.3 / AC-5..AC-7, EC-3)', () => {
     expect(screen.getByLabelText('Display Name')).toBeInTheDocument();
     expect(screen.getByLabelText('Gender')).toBeInTheDocument();
     expect(screen.getByLabelText('Date of Birth')).toBeInTheDocument();
-    // Optional fields are explicitly marked "(optional)"
-    expect(screen.getByText('Weight (optional)')).toBeInTheDocument();
-    expect(screen.getByText('Height (optional)')).toBeInTheDocument();
-    expect(screen.getByText('Weekly Running Goal (optional)')).toBeInTheDocument();
+    // Optional fields are explicitly marked "(optional)". The mockup splits
+    // the marker into a muted <span class="opt"> inside the label, so we
+    // assert on the associated label element (AC-5 assertion unchanged).
+    for (const id of ['weight', 'height', 'weeklyRunningGoal']) {
+      const label = document.querySelector(`label[for="${id}"]`);
+      expect(label).not.toBeNull();
+      expect(label).toHaveTextContent('(optional)');
+    }
   });
 
   it('submits successfully with valid mandatory fields and empty optional fields (AC-6, EC-3)', async () => {

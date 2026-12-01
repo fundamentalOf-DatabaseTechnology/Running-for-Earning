@@ -189,4 +189,27 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     await waitFor(() => expect(screen.getByLabelText('Display Name')).toBeInTheDocument());
     expect(screen.queryByTestId('dashboard-display-name')).not.toBeInTheDocument();
   });
+
+  it('renders the persistent navbar with nav placeholders on every screen', async () => {
+    window.localStorage.setItem('is_onboarded', 'false');
+    window.localStorage.setItem('user_id', '8');
+    mockFetchUser.mockResolvedValue(freshUser);
+
+    render(<App />);
+    expect(await screen.findByTestId('navbar')).toBeInTheDocument();
+    expect(screen.getByText('Running & Rewards')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-dashboard')).not.toHaveClass('is-active'); // onboarding, not dashboard
+    expect(screen.getByText('Rewards')).toBeInTheDocument();
+    expect(screen.getByText('Profile')).toBeInTheDocument();
+  });
+
+  it('tints the Dashboard nav link active only while the dashboard is shown (AC-2)', async () => {
+    window.localStorage.setItem('is_onboarded', 'true');
+    window.localStorage.setItem('user_id', '7');
+    mockFetchUser.mockResolvedValue(onboardedUser);
+
+    render(<App />);
+    await screen.findByTestId('dashboard-display-name');
+    expect(screen.getByTestId('nav-dashboard')).toHaveClass('is-active');
+  });
 });

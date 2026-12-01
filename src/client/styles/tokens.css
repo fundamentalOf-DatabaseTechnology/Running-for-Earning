@@ -1,0 +1,51 @@
+/* ============================================================
+   DESIGN TOKENS — Clean & Light (from project-docs/ui-mockups/
+   kan5-onboarding.html legend; implemented 1:1)
+   ============================================================ */
+:root {
+  /* Color */
+  --color-green-700: #15803D;   /* primary action bg / accent text (AA on white) */
+  --color-green-600: #16A34A;   /* brand accent, icons, active states */
+  --color-green-500: #22C55E;   /* decorative highlights, gradients */
+  --color-green-100: #DCFCE7;   /* tint fills (icon chips, soft badges) */
+  --color-green-50:  #F0FDF4;   /* soft tint background */
+  --color-ink-900:   #0F172A;   /* headings, primary text */
+  --color-ink-600:   #475569;   /* body text */
+  --color-ink-400:   #94A3B8;   /* placeholders, muted captions */
+  --color-surface:   #FFFFFF;   /* cards, navbar */
+  --color-bg:        #F4F6F8;   /* app background */
+  --color-border:    #E2E8F0;   /* input borders, dividers */
+  --color-error:     #DC2626;   /* validation error text */
+  --color-error-bg:  #FEF2F2;   /* error banner / error field tint */
+  --color-error-border: #FECACA;
+
+  /* Radius */
+  --radius-card: 24px;
+  --radius-control: 14px;
+  --radius-chip: 999px;
+
+  /* Type scale (px / line-height) */
+  --fs-display: 28px;  --lh-display: 1.2;   /* screen titles / greeting (32px at >=1024px) */
+  --fs-title:   22px;  --lh-title: 1.25;    /* card titles, section heads */
+  --fs-body:    15px;  --lh-body: 1.5;      /* body copy, inputs */
+  --fs-caption: 13px;  --lh-caption: 1.4;   /* hints, labels-as-caption */
+
+  /* Spacing scale (base 4) */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --space-12: 48px; --space-16: 64px;
+
+  /* Elevation */
+  --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.06);
+  --shadow-hero: 0 12px 28px rgba(21, 128, 61, 0.35);
+
+  /* Layout */
+  --content-max: 1120px;   /* page content max width */
+  --form-max: 560px;       /* centered form column */
+  --navbar-h: 64px;
+
+  /* Motion */
+  --motion-screen-duration: 280ms;
+  --motion-screen-easing: ease;
+  --motion-screen-distance: 28px;
+}

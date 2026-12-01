@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import HomeDashboard from './dashboard/HomeDashboard';
+import Navbar from './components/Navbar';
 import OnboardingFlow from './onboarding/OnboardingFlow';
 import {
   clearOnboardingStep,
@@ -46,9 +47,10 @@ export default function App() {
         setProfile(toProfile(user));
         setPhase(user.is_onboarded ? 'dashboard' : 'onboarding');
       } catch {
-        // API unreachable: fall back to the cached flag (EC-2 safety net;
-        // never blocks the flow).
-        setPhase(readIsOnboarded() ? 'dashboard' : 'onboarding');
+        // API unreachable: fall back to the cached flag (never blocks the flow).
+        if (!cancelled) {
+          setPhase(readIsOnboarded() ? 'dashboard' : 'onboarding');
+        }
       }
     })();
     return () => {
@@ -65,8 +67,8 @@ export default function App() {
       heightCm: completed.height,
       weeklyGoalKm: completed.weeklyRunningGoal,
     });
-    // D1 fix: persist the DB-assigned id so the next launch reads the
-    // authoritative row (is_onboarded = true) and never re-shows onboarding.
+    // Persist the DB-assigned id so the next launch reads the authoritative
+    // row (is_onboarded = true) and never re-shows onboarding (AC-2).
     if (user && typeof user.id === 'number') {
       writeUserId(user.id);
     }
@@ -77,20 +79,23 @@ export default function App() {
     setPhase('dashboard');
   };
 
-  if (phase === 'loading') {
-    return <p>Loading…</p>;
-  }
-  if (phase === 'dashboard') {
-    return <HomeDashboard profile={profile ?? emptyProfile()} />;
-  }
   return (
-    <OnboardingFlow
-      initialStep={readOnboardingStep()}
-      // EC-1: a locally typed draft wins (most recent input); otherwise the
-      // DB row, otherwise nothing.
-      initialProfile={readUserProfile() ?? profile ?? undefined}
-      onComplete={handleComplete}
-    />
+    <>
+      <Navbar dashboardActive={phase === 'dashboard'} />
+      <main className="app-main">
+        {phase === 'loading' && <p>Loading…</p>}
+        {phase === 'dashboard' && <HomeDashboard profile={profile ?? emptyProfile()} />}
+        {phase === 'onboarding' && (
+          <OnboardingFlow
+            initialStep={readOnboardingStep()}
+            // EC-1: a locally typed draft wins (most recent input); otherwise
+            // the DB row, otherwise nothing.
+            initialProfile={readUserProfile() ?? profile ?? undefined}
+            onComplete={handleComplete}
+          />
+        )}
+      </main>
+    </>
   );
 }
 
