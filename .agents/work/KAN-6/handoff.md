@@ -1,7 +1,7 @@
 # Ticket: KAN-6 — Implement US-03
 - **Type:** Requirement (Task) — https://trungnguyenduc150195.atlassian.net/browse/KAN-6
 - **Branch:** `feat/KAN-6-implement-us-03` (from `main`, includes merged KAN-4 + KAN-5)
-- **Current Stage:** CLOSED (merged + Done)
+- **Current Stage:** CLOSED (all PRs merged; Jira KAN-6 = Done)
 - **QA Retry Count:** 1 / 2
 
 ## BA Specification
@@ -132,3 +132,6 @@
 - **D5 (OQ-3):** Welcome bonus + seed entries follow the same uniform 12-month expiry rule.
 - **D6 (OQ-6):** Ledger returns all rows (no pagination) in MVP.
 - **D7 (OQ-5):** Expiring-soon widget shows total amount + earliest expiry date; hidden when nothing expires within 30 days. With D1 adjustment rows, "expiring soon" = positive earning entries whose `expires_at` is within 30 days and not yet expired/adjusted.
+- **Round 2 (fix/KAN-6-profile-session-cookie @ PR #13) — PASS:** independently re-ran gates (155 tests / 13 files, lint clean). Credentials 'include' verified on all 7 client fetches (+contract test); CORS echoes origin with allow-credentials; cookie still HttpOnly/SameSite=Lax; KAN-6 guard still 401s without session; users.ts/ledger.ts/profile.ts/schema.sql = 0 diff vs main (D2 + append-only intact). E2E reproduced: preflight → login → cookie-bearing GET /api/profile = 200 (email, DOB, balance 1800, 8 rows newest-first, expiring_soon 650); 401 without cookie. DOB TZ regression pinned at UTC+14 (provably fails on old code).
+- **Round 3 (fix/KAN-6-app-shell-sidebar @ PR #14) — PASS:** gates re-run (161 tests / 14 files, lint clean). AppShell matches mockup VIEW 3 (brand, live balance pill incl. AC-6 rerender + EC-2 em dash, disabled US-04 nav with Soon badges + aria-disabled, bottom user card, mobile header + pills); App.tsx 0-diff (auth/onboarding shell-free); token-based CSS, no new deps; Navbar.tsx deleted with zero lingering references.
+- **Final status:** all rounds PASS — AC-1…AC-10, EC-1…EC-6, D1–D7 verified; no open failures.
