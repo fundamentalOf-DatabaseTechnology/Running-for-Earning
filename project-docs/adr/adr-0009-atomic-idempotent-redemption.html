@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0009: Atomic redemption via row locking plus a client idempotency key — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0009: Atomic redemption via row locking plus a client idempotency key</h1>
+  <div class="meta">Date: 2026-12 (KAN-7, AC-11/AC-12/AC-21/EC-H) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>Redemption touches four tables (balance check over <code>point_ledger</code>, stock on <code>reward_items</code>, deduction row, <code>redemptions</code> row) and must survive two failure modes: concurrent redemptions of the same last item, and client retries after a network failure that must not double-charge.</p>
+<h2>Decision</h2>
+<p>Run redemption in <strong>one database transaction</strong>: <code>SELECT … FOR UPDATE</code> the reward item → re-validate balance (after expiry adjustments) and stock server-side → INSERT the <code>point_ledger</code> deduction (<code>delta = −cost</code>) → decrement stock → INSERT the redemption (unique <code>RDM-#####</code>/<code>RUN-XXX-####</code> codes, address for physical items) → COMMIT; any failure ROLLs BACK the entire transaction. The client sends an <strong>idempotency key</strong> (UUID) generated at confirmation; a unique index on <code>(user_id, idempotency_key)</code> makes a retry with the same key replay the original voucher instead of charging twice.</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>Optimistic concurrency (version columns)</strong> — more code paths for a single hot row; <code>FOR UPDATE</code> is simpler and sufficient at MVP scale.</li>
+<li><strong>Application-level mutex</strong> — doesn't survive multi-process/multi-instance and isn't durable; rejected.</li>
+<li><strong>Server-generated idempotency keys</strong> — the retry scenario needs the <em>client</em> to reuse the same key across attempts; server-side keys can't recognize a retry.</li></ul>
+<h2>Consequences</h2>
+<ul><li>Positive: no double-sell of the last item, no negative balances, no double-charging on retries; failures are atomic (all-or-nothing), covered by dedicated API tests.</li>
+<li>Negative: serializes redemptions per item (row lock); acceptable for a rewards shop; machine-readable error codes (<code>OUT_OF_STOCK</code>, <code>INSUFFICIENT_POINTS</code>, …) keep client UX clean.</li></ul>
+<footer>Running &amp; Earning ADR-0009 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

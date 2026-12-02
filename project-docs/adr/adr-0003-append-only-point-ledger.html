@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0003: Append-only point ledger as the single source of truth for balances — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0003: Append-only point ledger as the single source of truth for balances</h1>
+  <div class="meta">Date: 2026-11 (KAN-5, refined KAN-6) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>US-02 needed a point balance (welcome bonus), and the BRD §6 requires auditability: every point change must be traceable, and no value may be silently mutated. A simple <code>points</code> column on <code>users</code> is easy but destroys history and invites race conditions (read-modify-write).</p>
+<h2>Decision</h2>
+<p>Store <strong>every point change as an immutable row in <code>point_ledger</code></strong> (<code>user_id</code>, <code>delta</code>, <code>reason</code>, timestamps). The displayed balance is always <code>COALESCE(SUM(delta), 0)</code>; there is no stored balance column. The table is <strong>append-only</strong>: application code only ever INSERTs — never UPDATEs or DELETEs point rows (enforced in code review and QA checks, e.g. AC-23).</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>Balance column on <code>users</code></strong> — cheaper reads, but no audit trail, and concurrent updates need locking; rejected.</li>
+<li><strong>Separate audit log + balance column</strong> — keeps reads fast but introduces two sources of truth that can drift; rejected for MVP scale.</li></ul>
+<h2>Consequences</h2>
+<ul><li>Positive: complete audit history for free (the dashboard's ledger view is the same table); balance is always consistent with history by construction; expiry adjustments are just more rows (ADR-0007).</li>
+<li>Negative: balance reads scan/index the user's ledger rows (indexed by <code>user_id</code>); acceptable at MVP volumes — documented as future work to add a materialized balance if needed.</li></ul>
+<footer>Running &amp; Earning ADR-0003 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

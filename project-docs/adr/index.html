@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Architecture Decision Records — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Fundamentals of Database Technologies · Course Deliverable</div>
+  <h1>Running &amp; Earning — Architecture Decision Records</h1>
+  <div class="meta">
+    12 records · All Accepted ·
+    <a href="../running_earning_specification.html">Specification</a> ·
+    <a href="../running_earning_documentation.html">Documentation</a> ·
+    <a href="https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning">Repository</a>
+  </div>
+</header>
+
+<p>Each record captures one architecturally significant decision: the context that forced it,
+the decision itself, the alternatives that were considered and rejected, and the consequences
+(positive and negative). Decisions D1–D7 referenced in the documentation are the product-owner
+decisions recorded in the per-ticket handoff files (<code>.agents/work/&lt;JIRA-KEY&gt;/handoff.md</code>)
+that these ADRs formalize.</p>
+
+<table>
+  <tr><th>#</th><th>Decision</th><th>Status</th><th>Origin</th></tr>
+  <tr><td><a href="adr-0001-postgresql-dbms.html">ADR-0001</a></td><td>Adopt PostgreSQL 16 as the DBMS</td><td>Accepted</td><td>Project start</td></tr>
+  <tr><td><a href="adr-0002-typescript-monorepo.html">ADR-0002</a></td><td>Full-stack TypeScript monorepo (Express + React, no ORM)</td><td>Accepted</td><td>Project start</td></tr>
+  <tr><td><a href="adr-0003-append-only-point-ledger.html">ADR-0003</a></td><td>Append-only point ledger as the single source of truth for balances</td><td>Accepted</td><td>KAN-5 / KAN-6</td></tr>
+  <tr><td><a href="adr-0004-server-side-sessions.html">ADR-0004</a></td><td>Server-side sessions with SHA-256-hashed opaque tokens in httpOnly cookies</td><td>Accepted</td><td>KAN-4</td></tr>
+  <tr><td><a href="adr-0005-scrypt-password-hashing.html">ADR-0005</a></td><td>scrypt password hashing with a self-describing stored format</td><td>Accepted</td><td>KAN-4</td></tr>
+  <tr><td><a href="adr-0006-db-backed-login-lockout.html">ADR-0006</a></td><td>Database-backed per-email login lockout (5 failures → 15 minutes)</td><td>Accepted</td><td>KAN-4</td></tr>
+  <tr><td><a href="adr-0007-expiry-adjustment-rows.html">ADR-0007</a></td><td>Point expiry as immutable adjustment ledger rows (12-month validity)</td><td>Accepted</td><td>KAN-6 (PO decision D1)</td></tr>
+  <tr><td><a href="adr-0008-computed-voucher-status.html">ADR-0008</a></td><td>Voucher status computed on read, not persisted</td><td>Accepted</td><td>KAN-7 (PO decision D1)</td></tr>
+  <tr><td><a href="adr-0009-atomic-idempotent-redemption.html">ADR-0009</a></td><td>Atomic redemption via row locking plus a client idempotency key</td><td>Accepted</td><td>KAN-7</td></tr>
+  <tr><td><a href="adr-0010-startup-schema-migration.html">ADR-0010</a></td><td>Idempotent startup schema bootstrap instead of a migration framework</td><td>Accepted</td><td>KAN-4…KAN-7</td></tr>
+  <tr><td><a href="adr-0011-devcontainer-test-deployment.html">ADR-0011</a></td><td>Devcontainer (Docker Compose: Node 22 + PostgreSQL 16) as the standard dev and test deployment</td><td>Accepted</td><td>KAN-5 closeout</td></tr>
+  <tr><td><a href="adr-0012-ai-agent-delivery-workflow.html">ADR-0012</a></td><td>AI-agent delivery workflow with BA/Dev/QA stage gates and per-ticket handoff files</td><td>Accepted</td><td>KAN-4…KAN-7</td></tr>
+</table>
+
+<h2>Format</h2>
+<p>Records follow a lightweight Nygard-style template: <strong>Context → Decision →
+Alternatives Considered → Consequences</strong>, with an immutable status line. New records are
+appended with the next number and never renumbered; superseding a record adds a new ADR that
+links back to the one it replaces.</p>
+
+<footer>Running &amp; Earning — ADR Index · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0001: Adopt PostgreSQL 16 as the DBMS — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0001: Adopt PostgreSQL 16 as the DBMS</h1>
+  <div class="meta">Date: 2026-11 (KAN-5 kickoff) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>The prototype must store data in a database as the single source of truth (course condition) and support a points economy with strict integrity invariants: unique emails, at-most-once bonuses, an auditable transaction history, and transactional redemptions. The team already had PostgreSQL available via Docker in the devcontainer, and the course syllabus uses relational databases (MS SQL Server, PostgreSQL, Oracle, SQLite) as its primary model.</p>
+<h2>Decision</h2>
+<p>Use <strong>PostgreSQL 16</strong> (Docker image <code>postgres:16-alpine</code>) as the sole persistent store, accessed from Node via the <code>pg</code> driver with hand-written parameterized SQL.</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>SQLite</strong> — zero-ops and fine for a demo, but weaker concurrency story, and the team wanted the PostgreSQL feature set (partial unique indexes, transactional DDL, rich date/interval arithmetic) that the business rules rely on.</li>
+<li><strong>Document DB (MongoDB)</strong> — flexible schema, but the domain is inherently relational (users → ledger → redemptions) and needs multi-row ACID transactions and constraints; the course also emphasizes the relational model.</li>
+<li><strong>MS SQL Server</strong> — equivalent relational power but heavier to run in a student devcontainer; PostgreSQL was already provisioned.</li></ul>
+<h2>Consequences</h2>
+<ul><li>Positive: partial unique indexes directly implement the once-only bonus and one-adjustment-per-expiry rules; <code>SUM(delta)</code> and window arithmetic (<code>make_interval</code>) keep expiry logic in SQL; transactional redemptions are straightforward.</li>
+<li>Positive: identical engine local (Docker) and in Codespaces — no environment drift.</li>
+<li>Negative: developers must know SQL; no ORM means migrations are hand-managed (see ADR-0010).</li></ul>
+<footer>Running &amp; Earning ADR-0001 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

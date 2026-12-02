@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Documentation — Running &amp; Earning</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; line-height: 1.65; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 48px 24px 96px; }
+  header.doc { border-bottom: 4px solid #2563eb; padding-bottom: 16px; margin-bottom: 32px; }
+  header.doc .kicker { text-transform: uppercase; letter-spacing: .12em; font-size: 12px; font-weight: 700; color: #2563eb; }
+  header.doc h1 { font-size: 34px; margin: 6px 0 8px; letter-spacing: -0.02em; }
+  header.doc .meta { color: #475569; font-size: 14px; }
+  h2 { font-size: 22px; margin-top: 44px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+  h3 { font-size: 17px; margin-top: 28px; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; background: #fff; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: #eff6ff; font-weight: 700; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  code { background: #eef2ff; padding: 1px 5px; border-radius: 4px; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+  pre code { background: transparent; padding: 0; color: inherit; }
+  .callout { border-left: 4px solid #2563eb; background: #eff6ff; padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 14px; }
+  .warn { border-left-color: #d97706; background: #fffbeb; }
+  .arch { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; margin: 16px 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; white-space: pre; overflow-x: auto; line-height: 1.5; }
+  ul { padding-left: 22px; }
+  .toc { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 22px; font-size: 14px; }
+  footer { margin-top: 64px; border-top: 1px solid #e2e8f0; padding-top: 12px; color: #64748b; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="kicker">Fundamentals of Database Technologies · Course Deliverable</div>
+  <h1>Running &amp; Earning — Project Documentation</h1>
+  <div class="meta">
+    Version 1.0 ·
+    Repository: <a href="https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning">github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning</a> ·
+    Related: <a href="running_earning_specification.html">Specification</a> ·
+    <a href="adr/index.html">ADRs</a> · <a href="running_rewards_app_brd_v1_0.html">BRD v1.1</a>
+  </div>
+</header>
+
+<nav class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#s1">System Overview &amp; Architecture</a></li>
+    <li><a href="#s2">Technology Stack</a></li>
+    <li><a href="#s3">Repository Layout</a></li>
+    <li><a href="#s4">Database Design</a></li>
+    <li><a href="#s5">REST API Reference</a></li>
+    <li><a href="#s6">Domain Flows (auth, onboarding, expiry, redemption)</a></li>
+    <li><a href="#s7">Client Application</a></li>
+    <li><a href="#s8">Security</a></li>
+    <li><a href="#s9">Testing &amp; Quality Gates</a></li>
+    <li><a href="#s10">Running the Project (local &amp; Codespaces)</a></li>
+    <li><a href="#s11">Seed Data &amp; Demo Flow</a></li>
+    <li><a href="#s12">Development Process &amp; Tooling</a></li>
+    <li><a href="#s13">Known Limitations &amp; Future Work</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1">1. System Overview &amp; Architecture</h2>
+<p>Running &amp; Earning is a classic three-tier web application with a thin, stateless API tier
+and PostgreSQL as the single source of truth. The React client is a single-page application
+that talks to the API exclusively over JSON/HTTP; it holds no business state of its own beyond
+the session cookie.</p>
+
+<figure style="margin:22px 0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 478" role="img" aria-label="System architecture diagram" style="width:100%;height:auto;display:block;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px"><defs><filter id="dsA" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.18"/></filter><marker id="arrA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs><rect x="30" y="80" width="240" height="310" rx="12" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.5" filter="url(#dsA)"/><rect x="30" y="80" width="240" height="36" rx="12" fill="#6c8ebf"/><rect x="30" y="102" width="240" height="14" fill="#6c8ebf"/><text x="150.0" y="104" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">React 18 SPA — Client</text><text x="150.0" y="132" text-anchor="middle" font-size="11" font-style="italic" fill="#64748b" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">Vite dev server · :5173</text><text x="48" y="158" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">App.tsx — view routing</text><text x="48" y="182" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">components/AppShell (sidebar)</text><text x="48" y="206" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">auth/ · onboarding/</text><text x="48" y="230" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">dashboard/ · rewards/</text><text x="48" y="254" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">styles/tokens.css + app.css</text><rect x="48" y="280" width="204" height="30" rx="8" fill="#ffffff" stroke="#6c8ebf" stroke-opacity="0.6"/><text x="158" y="300" text-anchor="middle" font-size="10.5" font-weight="400" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">fetch( credentials:'include' )</text><text x="150" y="372" text-anchor="middle" font-size="10.5" font-style="italic" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">session: rr_session cookie</text><rect x="330" y="60" width="260" height="350" rx="12" fill="#d5e8d4" stroke="#82b366" stroke-width="1.5" filter="url(#dsA)"/><rect x="330" y="60" width="260" height="36" rx="12" fill="#82b366"/><rect x="330" y="82" width="260" height="14" fill="#82b366"/><text x="460.0" y="84" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">Express API — Stateless</text><text x="460.0" y="112" text-anchor="middle" font-size="11" font-style="italic" fill="#64748b" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">:4000 · TypeScript (Node 22)</text><rect x="346" y="132" width="228" height="81" rx="8" fill="#ffffff" stroke="#82b366" stroke-opacity="0.6"/><text x="358" y="150" text-anchor="start" font-size="11" font-weight="700" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">routes/</text><text x="370" y="168" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">auth · onboarding · profile</text><text x="370" y="185" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">rewards · users</text><text x="370" y="202" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">global JSON error handler</text><rect x="346" y="225" width="228" height="81" rx="8" fill="#ffffff" stroke="#82b366" stroke-opacity="0.6"/><text x="358" y="243" text-anchor="start" font-size="11" font-weight="700" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">domain/</text><text x="370" y="261" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">ledger.ts — expiry, balance</text><text x="370" y="278" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">rewards.ts — redeem, vouchers</text><text x="370" y="295" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">auth/ — scrypt · sessions · lockout</text><rect x="346" y="318" width="228" height="64" rx="8" fill="#ffffff" stroke="#82b366" stroke-opacity="0.6"/><text x="358" y="336" text-anchor="start" font-size="11" font-weight="700" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">db.ts + schema.ts</text><text x="370" y="354" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">pg connection pool</text><text x="370" y="371" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="ui-monospace, Menlo, Consolas, monospace">ensureSchema at startup</text><path d="M 668 102 V 336 A 107 22 0 0 0 882 336 V 102" fill="#ffe6cc" stroke="#d79b00" stroke-width="1.5" filter="url(#dsA)"/><ellipse cx="775" cy="102" rx="107" ry="22" fill="#ffe6cc" stroke="#d79b00" stroke-width="1.5"/><text x="775" y="158" text-anchor="middle" font-size="15" font-weight="700" fill="#7b3f00" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">PostgreSQL 16</text><text x="775" y="178" text-anchor="middle" font-size="10.5" font-style="italic" fill="#8a5a00" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">Docker db service · :54329 → 5432</text><text x="775" y="206" text-anchor="middle" font-size="11.5" font-weight="400" fill="#7b3f00" font-family="ui-monospace, Menlo, Consolas, monospace">users</text><text x="775" y="227" text-anchor="middle" font-size="11.5" font-weight="400" fill="#7b3f00" font-family="ui-monospace, Menlo, Consolas, monospace">point_ledger</text><text x="775" y="248" text-anchor="middle" font-size="11.5" font-weight="400" fill="#7b3f00" font-family="ui-monospace, Menlo, Consolas, monospace">sessions</text><text x="775" y="269" text-anchor="middle" font-size="11.5" font-weight="400" fill="#7b3f00" font-family="ui-monospace, Menlo, Consolas, monospace">login_attempts</text><text x="775" y="290" text-anchor="middle" font-size="11.5" font-weight="400" fill="#7b3f00" font-family="ui-monospace, Menlo, Consolas, monospace">reward_items</text><text x="775" y="311" text-anchor="middle" font-size="11.5" font-weight="400" fill="#7b3f00" font-family="ui-monospace, Menlo, Consolas, monospace">redemptions</text><rect x="700" y="338" width="150" height="24" rx="12" fill="#d79b00"/><text x="775" y="354" text-anchor="middle" font-size="10.5" font-weight="600" fill="#ffffff" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">single source of truth</text><path d="M 270 235 H 322" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrA)"/><text x="296" y="218" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">HTTP / JSON</text><text x="296" y="254" text-anchor="middle" font-size="10" font-weight="600" fill="#64748b" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">rr_session cookie</text><path d="M 590 235 H 652" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrA)"/><text x="621" y="218" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">SQL</text><text x="621" y="254" text-anchor="middle" font-size="10" font-weight="600" fill="#64748b" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">pg pool</text><text x="30" y="448" text-anchor="start" font-size="12" font-style="italic" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">Stateless API tier — balances, voucher status and expiry windows are computed from point_ledger rows on read (ADR-0003 / 0007 / 0008).</text></svg><figcaption style="margin-top:8px;font-size:12.5px;color:#64748b;font-style:italic">Figure 1 — System architecture: three-tier, database-centric (draw.io-style diagram).</figcaption></figure>
+
+<p>Key architectural properties:</p>
+<ul>
+  <li><strong>Stateless API tier.</strong> All durable state (sessions included) lives in PostgreSQL; any server instance could serve any request. Balance, voucher status and expiring-soon windows are <em>computed</em> from ledger rows, never cached in app memory.</li>
+  <li><strong>Domain modules, not a framework.</strong> The server is a small, explicit layered design: <code>routes/</code> (HTTP) → domain modules (<code>ledger.ts</code>, <code>rewards.ts</code>, <code>auth/*</code>) → <code>db.ts</code> (pg pool). No ORM — hand-written, parameterized SQL.</li>
+  <li><strong>Database-enforced invariants.</strong> Once-only welcome bonus, one expiry adjustment per expired entry, unique idempotency keys, unique voucher codes: all guaranteed by unique/partial unique indexes, so concurrent requests cannot violate them even if two API processes race.</li>
+  <li><strong>Self-migrating schema.</strong> <code>schema.sql</code> is idempotent (<code>IF NOT EXISTS</code> / <code>DROP NOT NULL</code> / backfills) and is applied at every server startup (<code>ensureSchema</code>), so a stale database upgrades itself (ADR-0010).</li>
+</ul>
+
+<h2 id="s2">2. Technology Stack</h2>
+<table>
+  <tr><th>Layer</th><th>Technology</th><th>Notes</th></tr>
+  <tr><td>Language</td><td>TypeScript 5 (Node 22)</td><td>End-to-end typed; <code>tsc --noEmit</code> is a lint/merge gate</td></tr>
+  <tr><td>Database</td><td>PostgreSQL 16 (Docker, <code>postgres:16-alpine</code>)</td><td>Relational model chosen deliberately (ADR-0001); accessed with parameterized SQL</td></tr>
+  <tr><td>Data access</td><td><code>pg</code> (node-postgres) connection pool</td><td><code>DATABASE_URL</code> env var; pool created lazily, closed on shutdown/tests</td></tr>
+  <tr><td>API</td><td>Express 4 + cors</td><td>CORS reflects origin with <code>credentials: true</code> for the cross-origin dev pairs (5173→4000)</td></tr>
+  <tr><td>Client</td><td>React 18 + Vite 5</td><td>SPA with AppShell sidebar navigation; hand-rolled QR encoder (no runtime deps added)</td></tr>
+  <tr><td>Testing</td><td>Vitest 2 + Testing Library + jsdom</td><td>Server API integration tests run against a real PostgreSQL test database</td></tr>
+  <tr><td>Crypto</td><td><code>node:crypto</code></td><td>scrypt password hashing, SHA-256 token hashing, timing-safe compares — no external auth service</td></tr>
+</table>
+
+<h2 id="s3">3. Repository Layout</h2>
+<pre><code>Running-for-Earning/
+├── AGENTS.md                     # project agent conventions (stack, git/jira rules, handoff file)
+├── project-docs/                 # BRD, specification, documentation, ADRs, UI mockups
+│   ├── running_earning_specification.html
+│   ├── running_earning_documentation.html
+│   ├── running_rewards_app_brd_v1_0.html
+│   ├── running_rewards_web_application_mvp.html
+│   ├── ui-mockups/               # approved HTML mockups (KAN-4 login, KAN-5 onboarding)
+│   └── adr/                      # Architecture Decision Records (index + ADR-0001…0012)
+├── .agents/work/&lt;JIRA-KEY&gt;/handoff.md   # per-ticket role-transition handoff (BA→Dev→QA)
+├── .devcontainer/                # dev/test deployment (Node 22 container + PostgreSQL 16, auto-start)
+├── scripts/                      # dev-up.sh / dev-down.sh helpers
+└── src/
+    ├── package.json              # scripts: dev, dev:server, seed, build, lint, test
+    ├── server/
+    │   ├── index.ts              # bootstrap: ensureSchema → listen(:4000)
+    │   ├── app.ts                # Express app factory (routers, CORS, JSON error handler)
+    │   ├── db.ts                 # lazy pg Pool from DATABASE_URL
+    │   ├── schema.ts / schema.sql# idempotent schema bootstrap &amp; migrations
+    │   ├── validation.ts         # shared payload validation (onboarding rules)
+    │   ├── ledger.ts             # point expiry adjustments, balance, history, expiring-soon
+    │   ├── rewards.ts            # catalog, atomic redeem, voucher status computation
+    │   ├── seed.ts               # presentation-ready demo data (catalog + ledger history)
+    │   ├── auth/                 # password.ts (scrypt), sessions.ts, lockout.ts
+    │   ├── routes/               # auth, onboarding, profile, rewards, users
+    │   └── test/                 # API integration tests (Vitest)
+    └── client/
+        ├── App.tsx               # view routing (login → onboarding → dashboards/rewards)
+        ├── components/AppShell.tsx   # sidebar navigation + balance pill
+        ├── auth/                 # LoginForm (login/register tabs), auth api
+        ├── onboarding/           # OnboardingFlow: carousel → ProfileForm → PermissionsStep
+        ├── dashboard/            # HomeDashboard, ProfileDashboard (ledger/expiring), EditProfileForm
+        ├── rewards/              # CatalogView, WalletView, ItemImage, qrcode.ts (QR encoder)
+        └── styles/               # tokens.css design tokens + app.css</code></pre>
+
+<h2 id="s4">4. Database Design</h2>
+<h3>4.1 Entity-Relationship Overview</h3>
+<figure style="margin:22px 0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 618" role="img" aria-label="Entity-relationship diagram" style="width:100%;height:auto;display:block;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px"><defs><filter id="dsE" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.18"/></filter><marker id="arrE" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs><rect x="40" y="50" width="220" height="310" rx="10" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.5" filter="url(#dsE)"/><rect x="40" y="50" width="220" height="36" rx="10" fill="#6c8ebf"/><rect x="40" y="74" width="220" height="12" fill="#6c8ebf"/><text x="150.0" y="74" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff" font-family="ui-monospace, Menlo, Consolas, monospace">users</text><text x="52" y="103" font-size="11.5" fill="#0f172a" font-weight="600" font-family="ui-monospace, Menlo, Consolas, monospace">id</text><text x="248" y="103" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">PK · SERIAL</text><line x1="41" y1="110" x2="259" y2="110" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="127" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">email</text><text x="248" y="127" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">UQ lower()</text><line x1="41" y1="134" x2="259" y2="134" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="151" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">password_hash</text><text x="248" y="151" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">scrypt</text><line x1="41" y1="158" x2="259" y2="158" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="175" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">display_name</text><text x="248" y="175" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">VARCHAR</text><line x1="41" y1="182" x2="259" y2="182" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="199" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">gender</text><text x="248" y="199" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">VARCHAR</text><line x1="41" y1="206" x2="259" y2="206" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="223" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">date_of_birth</text><text x="248" y="223" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">DATE · nullable</text><line x1="41" y1="230" x2="259" y2="230" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="247" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">weight_kg</text><text x="248" y="247" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">NUMERIC</text><line x1="41" y1="254" x2="259" y2="254" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="271" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">height_cm</text><text x="248" y="271" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">NUMERIC</text><line x1="41" y1="278" x2="259" y2="278" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="295" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">weekly_goal_km</text><text x="248" y="295" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">NUMERIC</text><line x1="41" y1="302" x2="259" y2="302" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="319" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">is_onboarded</text><text x="248" y="319" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">BOOL</text><line x1="41" y1="326" x2="259" y2="326" stroke="#6c8ebf" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="343" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">created_at</text><text x="248" y="343" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">TIMESTAMPTZ</text><rect x="330" y="50" width="220" height="142" rx="10" fill="#e1d5e7" stroke="#9673a6" stroke-width="1.5" filter="url(#dsE)"/><rect x="330" y="50" width="220" height="36" rx="10" fill="#9673a6"/><rect x="330" y="74" width="220" height="12" fill="#9673a6"/><text x="440.0" y="74" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff" font-family="ui-monospace, Menlo, Consolas, monospace">sessions</text><text x="342" y="103" font-size="11.5" fill="#0f172a" font-weight="600" font-family="ui-monospace, Menlo, Consolas, monospace">id</text><text x="538" y="103" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">PK · SERIAL</text><line x1="331" y1="110" x2="549" y2="110" stroke="#9673a6" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="127" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">user_id</text><text x="538" y="127" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">FK → users</text><line x1="331" y1="134" x2="549" y2="134" stroke="#9673a6" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="151" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">token_hash</text><text x="538" y="151" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">UQ · SHA-256</text><line x1="331" y1="158" x2="549" y2="158" stroke="#9673a6" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="175" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">expires_at</text><text x="538" y="175" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">TIMESTAMPTZ</text><rect x="330" y="260" width="240" height="214" rx="10" fill="#d5e8d4" stroke="#82b366" stroke-width="1.5" filter="url(#dsE)"/><rect x="330" y="260" width="240" height="36" rx="10" fill="#82b366"/><rect x="330" y="284" width="240" height="12" fill="#82b366"/><text x="450.0" y="284" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff" font-family="ui-monospace, Menlo, Consolas, monospace">point_ledger</text><text x="342" y="313" font-size="11.5" fill="#0f172a" font-weight="600" font-family="ui-monospace, Menlo, Consolas, monospace">id</text><text x="558" y="313" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">PK · SERIAL</text><line x1="331" y1="320" x2="569" y2="320" stroke="#82b366" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="337" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">user_id</text><text x="558" y="337" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">FK → users</text><line x1="331" y1="344" x2="569" y2="344" stroke="#82b366" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="361" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">delta</text><text x="558" y="361" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">INT</text><line x1="331" y1="368" x2="569" y2="368" stroke="#82b366" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="385" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">reason</text><text x="558" y="385" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">VARCHAR</text><line x1="331" y1="392" x2="569" y2="392" stroke="#82b366" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="409" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">expires_at</text><text x="558" y="409" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">TZ · earning rows</text><line x1="331" y1="416" x2="569" y2="416" stroke="#82b366" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="433" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">source_ledger_id</text><text x="558" y="433" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">FK → self</text><line x1="331" y1="440" x2="569" y2="440" stroke="#82b366" stroke-opacity="0.35" stroke-width="1"/><text x="342" y="457" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">created_at</text><text x="558" y="457" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">TIMESTAMPTZ</text><rect x="40" y="430" width="220" height="118" rx="10" fill="#f5f5f5" stroke="#666666" stroke-width="1.5" filter="url(#dsE)"/><rect x="40" y="430" width="220" height="36" rx="10" fill="#666666"/><rect x="40" y="454" width="220" height="12" fill="#666666"/><text x="150.0" y="454" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff" font-family="ui-monospace, Menlo, Consolas, monospace">login_attempts</text><text x="52" y="483" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">email_norm</text><text x="248" y="483" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">PK · lower(email)</text><line x1="41" y1="490" x2="259" y2="490" stroke="#666666" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="507" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">failed_count</text><text x="248" y="507" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">INT</text><line x1="41" y1="514" x2="259" y2="514" stroke="#666666" stroke-opacity="0.35" stroke-width="1"/><text x="52" y="531" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">locked_until</text><text x="248" y="531" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">TIMESTAMPTZ</text><rect x="660" y="50" width="230" height="190" rx="10" fill="#ffe6cc" stroke="#d79b00" stroke-width="1.5" filter="url(#dsE)"/><rect x="660" y="50" width="230" height="36" rx="10" fill="#d79b00"/><rect x="660" y="74" width="230" height="12" fill="#d79b00"/><text x="775.0" y="74" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff" font-family="ui-monospace, Menlo, Consolas, monospace">reward_items</text><text x="672" y="103" font-size="11.5" fill="#0f172a" font-weight="600" font-family="ui-monospace, Menlo, Consolas, monospace">id</text><text x="878" y="103" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">PK · SERIAL</text><line x1="661" y1="110" x2="889" y2="110" stroke="#d79b00" stroke-opacity="0.35" stroke-width="1"/><text x="672" y="127" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">slug</text><text x="878" y="127" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">UQ</text><line x1="661" y1="134" x2="889" y2="134" stroke="#d79b00" stroke-opacity="0.35" stroke-width="1"/><text x="672" y="151" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">cost</text><text x="878" y="151" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">INT · CHECK > 0</text><line x1="661" y1="158" x2="889" y2="158" stroke="#d79b00" stroke-opacity="0.35" stroke-width="1"/><text x="672" y="175" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">stock</text><text x="878" y="175" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">INT · CHECK ≥ 0</text><line x1="661" y1="182" x2="889" y2="182" stroke="#d79b00" stroke-opacity="0.35" stroke-width="1"/><text x="672" y="199" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">fulfillment</text><text x="878" y="199" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">CHECK digital|physical</text><line x1="661" y1="206" x2="889" y2="206" stroke="#d79b00" stroke-opacity="0.35" stroke-width="1"/><text x="672" y="223" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">voucher_valid_days</text><text x="878" y="223" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">INT</text><rect x="640" y="310" width="250" height="262" rx="10" fill="#fff2cc" stroke="#d6b656" stroke-width="1.5" filter="url(#dsE)"/><rect x="640" y="310" width="250" height="36" rx="10" fill="#d6b656"/><rect x="640" y="334" width="250" height="12" fill="#d6b656"/><text x="765.0" y="334" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff" font-family="ui-monospace, Menlo, Consolas, monospace">redemptions</text><text x="652" y="363" font-size="11.5" fill="#0f172a" font-weight="600" font-family="ui-monospace, Menlo, Consolas, monospace">id</text><text x="878" y="363" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">PK · SERIAL</text><line x1="641" y1="370" x2="889" y2="370" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="387" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">redemption_code</text><text x="878" y="387" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">UQ RDM-#####</text><line x1="641" y1="394" x2="889" y2="394" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="411" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">voucher_code</text><text x="878" y="411" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">UQ RUN-XXX-####</text><line x1="641" y1="418" x2="889" y2="418" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="435" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">user_id</text><text x="878" y="435" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">FK → users</text><line x1="641" y1="442" x2="889" y2="442" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="459" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">item_id</text><text x="878" y="459" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">FK → reward_items</text><line x1="641" y1="466" x2="889" y2="466" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="483" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">ledger_id</text><text x="878" y="483" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">FK → point_ledger</text><line x1="641" y1="490" x2="889" y2="490" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="507" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">idempotency_key</text><text x="878" y="507" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">UQ (user, key)</text><line x1="641" y1="514" x2="889" y2="514" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="531" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">used_at</text><text x="878" y="531" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">TZ · set once</text><line x1="641" y1="538" x2="889" y2="538" stroke="#d6b656" stroke-opacity="0.35" stroke-width="1"/><text x="652" y="555" font-size="11.5" fill="#0f172a" font-family="ui-monospace, Menlo, Consolas, monospace">address_*</text><text x="878" y="555" text-anchor="end" font-size="10" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">physical only</text><path d="M 260 100 H 322" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrE)"/><text x="291" y="92" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">1 : N</text><path d="M 260 300 H 322" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrE)"/><text x="291" y="292" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">1 : N</text><path d="M 150 356 V 592 H 700 V 576" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrE)"/><text x="430" y="585" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">1 : N (redeems)</text><path d="M 570 300 C 612 284 612 348 578 334" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrE)"/><text x="582" y="268" text-anchor="start" font-size="10.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">expiry_adjustment</text><text x="582" y="282" text-anchor="start" font-size="10.5" font-weight="400" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">(source_ledger_id)</text><path d="M 760 310 V 244" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrE)"/><text x="770" y="280" text-anchor="start" font-size="11.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">N : 1</text><path d="M 640 420 H 578" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrE)"/><text x="609" y="410" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">1 : 1</text><path d="M 150 430 V 364" fill="none" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrE)" stroke-dasharray="6 4"/><text x="160" y="400" text-anchor="start" font-size="10" font-weight="400" fill="#64748b" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">keyed by lower(email) — no FK</text><text x="40" y="600" text-anchor="start" font-size="12" font-style="italic" fill="#475569" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">Append-only: point_ledger rows are only ever INSERTed — expiry and redemptions add immutable rows, never UPDATE/DELETE (ADR-0003).</text></svg><figcaption style="margin-top:8px;font-size:12.5px;color:#64748b;font-style:italic">Figure 2 — Entity-relationship overview of the six PostgreSQL tables; PK / FK / UQ marked per field (draw.io-style diagram).</figcaption></figure>
+
+<h3>4.2 Tables</h3>
+<table>
+  <tr><th>Table</th><th>Columns (essential)</th><th>Notes</th></tr>
+  <tr>
+    <td><code>users</code></td>
+    <td><code>id</code> PK, <code>email</code>, <code>password_hash</code>, <code>display_name</code>, <code>gender</code>, <code>date_of_birth</code>, <code>weight_kg</code>, <code>height_cm</code>, <code>weekly_goal_km</code>, <code>is_onboarded</code>, <code>created_at</code></td>
+    <td>Account + running profile in one row. <code>email</code> unique via index on <code>lower(email)</code>. <code>date_of_birth</code> is nullable: registration creates the row, onboarding fills the profile (KAN-4 scope expansion).</td>
+  </tr>
+  <tr>
+    <td><code>point_ledger</code></td>
+    <td><code>id</code> PK, <code>user_id</code> FK, <code>delta</code>, <code>reason</code>, <code>expires_at</code>, <code>source_ledger_id</code> FK→self, <code>created_at</code></td>
+    <td>Append-only audit trail (ADR-0003). Earning rows (<code>delta &gt; 0</code>) get <code>expires_at = created_at + 12 months</code> at insert. Expiry produces <code>expiry_adjustment</code> rows referencing the expired entry.</td>
+  </tr>
+  <tr>
+    <td><code>sessions</code></td>
+    <td><code>id</code> PK, <code>user_id</code> FK CASCADE, <code>token_hash</code> (SHA-256, unique), <code>expires_at</code>, <code>created_at</code></td>
+    <td>Cookie carries the opaque raw token; the DB stores only its hash (ADR-0004). Expiry slides +24h on every authenticated request.</td>
+  </tr>
+  <tr>
+    <td><code>login_attempts</code></td>
+    <td><code>email_norm</code> PK, <code>failed_count</code>, <code>locked_until</code>, <code>updated_at</code></td>
+    <td>Lockout state per normalized email (ADR-0006): 5 failures → 15-minute lock; covers unknown emails without revealing account existence.</td>
+  </tr>
+  <tr>
+    <td><code>reward_items</code></td>
+    <td><code>id</code> PK, <code>slug</code> UNIQUE, <code>title</code>, <code>description</code>, <code>terms</code>, <code>cost</code>, <code>stock</code>, <code>fulfillment</code>, <code>image</code>, <code>voucher_valid_days</code>, <code>created_at</code></td>
+    <td>Seeded catalog (ADR-0011 note: no admin UI in MVP). <code>CHECK (cost &gt; 0)</code>, <code>CHECK (stock ≥ 0)</code>, <code>fulfillment ∈ ('digital','physical')</code>.</td>
+  </tr>
+  <tr>
+    <td><code>redemptions</code></td>
+    <td><code>id</code> PK, <code>redemption_code</code> UNIQUE, <code>voucher_code</code> UNIQUE, <code>user_id</code> FK, <code>item_id</code> FK, <code>cost</code>, <code>ledger_id</code> FK, <code>fulfillment</code>, <code>idempotency_key</code>, <code>used_at</code>, address columns (<code>address_name/street/city/postal_code/country</code>), <code>created_at</code></td>
+    <td>Voucher audit trail. <em>No persisted status column</em> — status is computed on read (ADR-0008). Unique (user, idempotency key) makes retries safe (ADR-0009). Address columns are NULL for digital items.</td>
+  </tr>
+</table>
+
+<h3>4.3 Indexes &amp; Constraints (the interesting ones)</h3>
+<table>
+  <tr><th>Index / constraint</th><th>Guarantees</th></tr>
+  <tr><td><code>idx_point_ledger_welcome_bonus</code> — unique on <code>(user_id) WHERE reason = 'welcome_bonus'</code></td><td>The +250 welcome bonus exists at most once per user, even under concurrent onboarding submissions (FR-2.5 / EC-A).</td></tr>
+  <tr><td><code>users_email_uq</code> — unique on <code>lower(email)</code></td><td>Case-insensitive unique emails; NULLs (pre-email onboarding-only rows) unaffected.</td></tr>
+  <tr><td><code>idx_point_ledger_user_expires</code> — on <code>(user_id, expires_at)</code></td><td>Serves both the "expiring in 30 days" query and the expiry-adjustment scan.</td></tr>
+  <tr><td><code>idx_point_ledger_expiry_adjustment</code> — unique on <code>(source_ledger_id) WHERE source_ledger_id IS NOT NULL</code></td><td>Exactly one expiry adjustment per expired earning entry; combined with <code>ON CONFLICT … DO NOTHING</code> this makes the adjustment pass race-safe and idempotent.</td></tr>
+  <tr><td><code>idx_redemptions_user_idempotency</code> — unique on <code>(user_id, idempotency_key)</code></td><td>A retried redemption replays the original result instead of double-charging (FR-4.4 / EC-H).</td></tr>
+  <tr><td><code>idx_redemptions_user</code>, <code>sessions_token_hash_idx</code></td><td>Wallet listing (newest first) and fast session lookup by token hash.</td></tr>
+</table>
+
+<div class="callout">
+  <strong>Backward compatibility by design:</strong> <code>schema.sql</code> contains idempotent
+  <code>ALTER TABLE … ADD COLUMN IF NOT EXISTS</code> statements and a backfill
+  (<code>UPDATE point_ledger SET expires_at = created_at + INTERVAL '12 months' WHERE delta &gt; 0 AND expires_at IS NULL</code>)
+  so databases created before KAN-6 upgrade themselves at server startup.
+</div>
+
+<h2 id="s5">5. REST API Reference</h2>
+<p>Base URL: <code>http://localhost:4000/api</code> (port via <code>PORT</code>). All endpoints return JSON;
+errors are always JSON objects <code>{ "error": "…" }</code> (a global error handler converts framework errors,
+e.g. malformed JSON bodies, into JSON). Authentication is the <code>rr_session</code> httpOnly cookie.</p>
+
+<table>
+  <tr><th>Method &amp; Path</th><th>Auth</th><th>Purpose</th></tr>
+  <tr><td><code>GET /health</code></td><td>—</td><td>Liveness probe → <code>{ "status": "ok" }</code></td></tr>
+  <tr><td><code>POST /auth/register</code></td><td>—</td><td>Create account (email, password policy 8+ chars / ≥1 uppercase / ≥1 digit, display name); creates user with <code>is_onboarded=false</code>, starts a session, routes client into onboarding.</td></tr>
+  <tr><td><code>POST /auth/login</code></td><td>—</td><td>Email + password. Generic error on any failure; 423-style lockout message during a 15-minute lock (FR-1.5).</td></tr>
+  <tr><td><code>GET /auth/me</code></td><td>cookie</td><td>Current user (+ balance); used to restore sessions on page load. Renews the sliding expiry.</td></tr>
+  <tr><td><code>POST /auth/logout</code></td><td>cookie</td><td>Destroys the session row, clears the cookie.</td></tr>
+  <tr><td><code>POST /onboarding</code></td><td>cookie</td><td>Submit the running profile (display name, gender, DOB as <code>YYYY-MM-DD</code>, optional weight/height/weekly goal). Validates DOB as a past date, flips <code>is_onboarded</code>, grants the one-time +250 <code>welcome_bonus</code>, returns the user with computed balance.</td></tr>
+  <tr><td><code>GET /profile</code></td><td>cookie</td><td>Dashboard payload: profile, balance (after running expiry adjustments), full ledger history (newest first), and <code>expiring_soon</code> (<code>{total, earliest_expires_at}</code> or <code>null</code>).</td></tr>
+  <tr><td><code>PATCH /profile</code></td><td>cookie</td><td>Edit profile fields (same validation as onboarding).</td></tr>
+  <tr><td><code>GET /rewards/catalog</code></td><td>cookie</td><td>List catalog items (title, cost, stock, fulfillment, image, terms preview).</td></tr>
+  <tr><td><code>GET /rewards/items/:id</code></td><td>cookie</td><td>Item detail incl. full terms.</td></tr>
+  <tr><td><code>POST /rewards/redeem</code></td><td>cookie</td><td>Redeem <code>{ item_id, idempotency_key, address? }</code>. Atomic transaction (ADR-0009). Machine-readable failure codes: <code>UNKNOWN_ITEM</code>, <code>OUT_OF_STOCK</code>, <code>INSUFFICIENT_POINTS</code>, <code>INVALID_ADDRESS</code> (per-field errors), <code>ROLLED_BACK</code>. Success returns the voucher.</td></tr>
+  <tr><td><code>GET /rewards/wallet</code></td><td>cookie</td><td>User's vouchers newest first, each with computed status (<code>Active | Used | Expired</code>), codes, item image, expiry.</td></tr>
+  <tr><td><code>GET /rewards/vouchers/:id</code></td><td>cookie</td><td>Single voucher (session-scoped).</td></tr>
+  <tr><td><code>POST /rewards/vouchers/:id/use</code></td><td>cookie</td><td>Mark an Active voucher as Used — sets <code>used_at</code> exactly once, never cleared (FR-4.7).</td></tr>
+  <tr><td><code>GET /users/:id</code></td><td>—</td><td>Legacy read endpoint from the original schema (non-regression).</td></tr>
+</table>
+
+<h2 id="s6">6. Domain Flows</h2>
+
+<h3>6.1 Authentication &amp; sessions</h3>
+<ol>
+  <li><strong>Login:</strong> normalize email (trim + lowercase) → check lockout (<code>login_attempts</code>) → look up user → timing-safe scrypt verification → on success reset the failure counter, create a session row (random 32-byte token; DB stores SHA-256 hash) and set the <code>rr_session</code> httpOnly cookie (SameSite=Lax, 24 h Max-Age). On failure record the attempt; the 5th consecutive failure sets <code>locked_until = now() + 15 min</code>.</li>
+  <li><strong>Request auth:</strong> hash the cookie token, look up the session where <code>expires_at &gt; now()</code>, slide the expiry +24 h, and expose <code>userId</code> to the route. The identity is always taken from the session — client-supplied user IDs are never trusted.</li>
+  <li><strong>Logout:</strong> delete the session row, clear the cookie.</li>
+</ol>
+
+<h3>6.2 Onboarding &amp; welcome bonus</h3>
+<ol>
+  <li>After registration the client routes into <code>OnboardingFlow</code>: carousel → profile form → permissions step (non-blocking).</li>
+  <li>Submission POSTs the profile; the server validates (mandatory fields non-empty; DOB a valid past date), updates the row, and — only on the <code>is_onboarded</code> false → true transition — inserts the <code>welcome_bonus</code> earning row (+250) with <code>expires_at = now() + 12 months</code>.</li>
+  <li>The partial unique index guarantees at-most-once even under racing duplicate submissions; repeats for an already-onboarded user are rejected before reaching the insert.</li>
+</ol>
+
+<h3>6.3 Point expiry (12-month validity)</h3>
+<ol>
+  <li>Every earning row is stamped with <code>expires_at</code> at insert time (ADR-0007).</li>
+  <li>Before any balance/ledger/expiring-soon read, <code>applyExpiryAdjustments(userId)</code> runs in a transaction: for each expired earning row without an adjustment it inserts an immutable <code>expiry_adjustment</code> row (<code>delta = −amount</code>, <code>source_ledger_id = expired.id</code>), protected by <code>NOT EXISTS</code> + the partial unique index.</li>
+  <li>Balance remains <code>COALESCE(SUM(delta), 0)</code> over all rows — adjustment rows reduce it naturally; the original earning rows are never mutated, preserving the audit trail.</li>
+  <li>"Expiring soon" sums unexpired earning rows with <code>expires_at ≤ now() + 30 days</code> and returns the earliest date; <code>null</code> when nothing expires (the UI hides the banner).</li>
+</ol>
+
+<h3>6.4 Redemption (atomic + idempotent)</h3>
+<ol>
+  <li>The client generates an idempotency key (UUID) when the user confirms; it is reused automatically if the request is retried.</li>
+  <li>Server-side, in <strong>one transaction</strong>: <code>SELECT … FOR UPDATE</code> the reward item → re-check balance (after expiry adjustments) and stock → insert the deduction ledger row (<code>delta = −cost</code>) → decrement stock → insert the redemption row (unique <code>RDM-#####</code> / <code>RUN-XXX-####</code> codes, address for physical items) → commit. Any failure rolls the whole transaction back (AC-12).</li>
+  <li>Unique (user, idempotency key) means a retry with the same key replays the original voucher instead of charging twice.</li>
+  <li>Voucher status is computed on read (ADR-0008): <code>Used</code> if <code>used_at</code> is set; else <code>Expired</code> when <code>redeemed_at + voucher_valid_days ≤ now</code>; else <code>Active</code>. "Mark as Used" sets <code>used_at</code> once and never clears it.</li>
+</ol>
+
+<h2 id="s7">7. Client Application</h2>
+<table>
+  <tr><th>Module</th><th>Responsibility</th></tr>
+  <tr><td><code>App.tsx</code></td><td>Top-level view switching: login/register → onboarding (when <code>!is_onboarded</code>) → AppShell views (home, profile, catalog, wallet). Restores the session via <code>GET /auth/me</code> on load.</td></tr>
+  <tr><td><code>components/AppShell.tsx</code></td><td>Sidebar navigation + live balance pill (fetched from <code>/auth/me</code> / profile).</td></tr>
+  <tr><td><code>auth/LoginForm.tsx</code></td><td>Login and "Create Account" tabs with live password-policy validation; branded "Running &amp; Earning".</td></tr>
+  <tr><td><code>onboarding/*</code></td><td>Carousel intro, ProfileForm (validated), PermissionsStep (skippable), localStorage draft (<code>storage.ts</code>) so a refresh doesn't lose entries.</td></tr>
+  <tr><td><code>dashboard/*</code></td><td>HomeDashboard, ProfileDashboard (balance card, expiring-soon banner, ledger audit table), EditProfileForm.</td></tr>
+  <tr><td><code>rewards/*</code></td><td>CatalogView (cards + detail modal + confirm dialog with address form for physical items), WalletView (vouchers, status styling, mark-as-used), ItemImage (shared image w/ fallback), qrcode.ts (dependency-free QR encoder, MIT-credited to Project Nayuki).</td></tr>
+  <tr><td><code>styles/</code></td><td><code>tokens.css</code> design tokens + <code>app.css</code>; a stylesheet-contract test fails the build if a component references an undefined CSS class (guards a real rework-round defect class).</td></tr>
+</table>
+<p>All fetches use <code>credentials: 'include'</code>; the API reflects the exact origin with
+<code>Access-Control-Allow-Credentials</code> because dev pairs are cross-origin (5173 → 4000) but same-site
+(ports are not part of a cookie's "site"), so SameSite=Lax cookies are attached.</p>
+
+<h2 id="s8">8. Security</h2>
+<ul>
+  <li><strong>Passwords:</strong> scrypt (<code>N=16384, r=8, p=1</code>, 64-byte key) with a random 16-byte salt per user; stored self-describing as <code>scrypt$N$r$p$saltHex$hashHex</code> so parameters can evolve without invalidating old rows; verification uses <code>timingSafeEqual</code>.</li>
+  <li><strong>Sessions:</strong> 256-bit random tokens; only SHA-256 hashes stored (a DB dump cannot hijack live sessions); httpOnly + SameSite=Lax cookies; sliding 24-hour expiry; logout deletes server state.</li>
+  <li><strong>Lockout:</strong> per-email 5-failure / 15-minute lockout stored in the DB; identical error and timing for wrong-password vs. unknown-email.</li>
+  <li><strong>Input handling:</strong> every payload validated server-side; SQL is always parameterized (no string-built queries); API errors are always JSON with generic messages (no stack traces); identity from the session, never from the request body.</li>
+  <li><strong>CORS:</strong> explicit <code>credentials: true</code> with reflected origin — required for the cross-origin dev setup; production would lock this to the real origin(s).</li>
+</ul>
+
+<h2 id="s9">9. Testing &amp; Quality Gates</h2>
+<table>
+  <tr><th>Suite</th><th>What it covers</th></tr>
+  <tr><td><code>server/test/auth.api.test.ts</code></td><td>Registration policy, login happy/edge paths, lockout, session restore, logout, no-enumeration behavior.</td></tr>
+  <tr><td><code>server/test/onboarding.api.test.ts</code></td><td>Profile validation, DOB past-date rule, one-time welcome bonus (incl. duplicate submissions), <code>is_onboarded</code> transition.</td></tr>
+  <tr><td><code>server/test/profile.api.test.ts</code> + <code>dob-serialization.test.ts</code></td><td>Balance after expiry adjustments, expiring-soon window, ledger history, profile edit, DOB <code>YYYY-MM-DD</code> serialization.</td></tr>
+  <tr><td><code>server/test/rewards.api.test.ts</code></td><td>Catalog, atomic redemption (insufficient points / out-of-stock rollback), idempotent retries, address validation, voucher status boundaries, mark-as-used.</td></tr>
+  <tr><td><code>client/**/__tests__</code></td><td>Component tests (login, onboarding, dashboards, catalog, wallet, QR encoder) + the stylesheet contract test.</td></tr>
+</table>
+<p>Delivery state (US-04): <strong>19 test files, 202/202 passing</strong>; <code>npm run lint</code> (<code>tsc --noEmit</code>) clean; <code>npm run build</code> OK. The QA gate re-ran all gates before every merge; two rework rounds occurred during US-04 (confirm-modal CSS, then QR attribution/comments) and were re-verified to PASS.</p>
+
+<h2 id="s10">10. Running the Project</h2>
+<h3>10.1 Local (Docker Compose)</h3>
+<pre><code># 1. Database
+docker compose -f .devcontainer/docker-compose.yml up -d db
+# (PostgreSQL 16 on localhost:54329, db "running_rewards", user/pass postgres)
+
+# 2. API
+cd src
+cp server/.env.example server/.env      # set DATABASE_URL
+npm install
+npm run dev:server                       # applies schema, listens on :4000
+
+# 3. Client
+npm run dev                              # Vite on :5173, proxies nothing — calls :4000 directly
+
+# Demo data (catalog + a ledger with earning/expiry/redemption history)
+npm run seed</code></pre>
+
+<h3>10.2 GitHub Codespaces (test deployment)</h3>
+<p>The devcontainer builds a Node 22 container with the <code>db</code> service, waits for the health check,
+and <code>.devcontainer/start-app.sh</code> auto-starts the API (:4000) and client (:5173) on container start —
+this is the project's test deployment (documented in commit <code>447648d</code> "document codespace usage as test deployment").
+Forward ports 5173 and 4000; the CORS/cookie setup works unchanged because the Codespace URLs are same-site.</p>
+
+<h3>10.3 Commands</h3>
+<table>
+  <tr><th>Command</th><th>Effect</th></tr>
+  <tr><td><code>cd src &amp;&amp; npm test</code></td><td>Vitest run (server integration tests need the Docker <code>db</code> service up)</td></tr>
+  <tr><td><code>cd src &amp;&amp; npm run lint</code></td><td><code>tsc --noEmit</code> type check (merge gate)</td></tr>
+  <tr><td><code>cd src &amp;&amp; npm run build</code></td><td>Type check + production Vite build</td></tr>
+  <tr><td><code>cd src &amp;&amp; npm run seed</code></td><td>Seed/refresh presentation demo data</td></tr>
+</table>
+
+<h2 id="s11">11. Seed Data &amp; Demo Flow</h2>
+<p><code>src/server/seed.ts</code> creates demo users with a realistic ledger history (earning entries with
+staggered <code>expires_at</code>, an expiry adjustment, a redemption) and the full reward catalog — 12 items
+ranging from an Energy Gel Pack (6×) and an Insulated Water Bottle to a City 10K Race Entry Pass,
+a VIP Trail Race Entry Pass and a Reflective Windbreaker Jacket, mixing digital and physical
+fulfillment. Seed rows deliberately never use the reserved <code>welcome_bonus</code> reason so the
+one-time-bonus invariant stays intact for real onboardings. This makes the KAN-6 presentation
+demo (expiry, expiring-soon, audit trail) reproducible with one command.</p>
+
+<h2 id="s12">12. Development Process &amp; Tooling</h2>
+<ul>
+  <li><strong>Jira-driven stories (KAN-4 … KAN-7)</strong>: each user story ran as a ticket with BA-specified acceptance criteria → dev implementation → QA verification, tracked in per-ticket handoff files (<code>.agents/work/&lt;KEY&gt;/handoff.md</code>).</li>
+  <li><strong>Git workflow</strong>: <code>feat/&lt;KEY&gt;-&lt;slug&gt;</code> / <code>fix/&lt;KEY&gt;-&lt;slug&gt;</code> branches, PR titles prefixed <code>[&lt;KEY&gt;]</code>, PR body links the Jira issue, never committing to <code>main</code> directly; PRs #7, #9–#15, #17 map to the stories and their rework rounds.</li>
+  <li><strong>AI-assisted development</strong>: role-specialized agents (coordinator/ba/dev/qa) with human gates for scope decisions — decisions (e.g. lockout rule, expiry design D1, computed voucher status) are recorded verbatim in the handoff files and formalized in the <a href="adr/index.html">ADRs</a>.</li>
+  <li><strong>Quality gates before merge</strong>: full test suite, type check, and (for UI changes) build; QA re-runs gates independently.</li>
+</ul>
+
+<h2 id="s13">13. Known Limitations &amp; Future Work</h2>
+<ul>
+  <li>No run-activity integration — points are granted by seed/admin entries; a future story could add GPS-sync based earning (FR of the full BRD, out of MVP scope).</li>
+  <li>No admin UI — catalog stock changes via seed/SQL (PO decision D3); voucher validation at a partner is out of scope.</li>
+  <li>Session cleanup: expired session rows are invalidated on read but a periodic <code>DELETE</code> job would keep the table small.</li>
+  <li>Ledger history has no pagination (deliberate MVP decision, D6) — needed before real-world data volumes.</li>
+  <li>Production hardening: strict CORS origin list, secure cookies (<code>Secure</code>) behind TLS, rate limiting beyond login lockout, secrets management.</li>
+  <li>Minor: three reward images are PNG data under <code>.jpg</code> names; pre-KAN-7 login/onboarding styling backlog item.</li>
+</ul>
+
+<footer>
+Running &amp; Earning — Project Documentation v1.0 · Fundamentals of Database Technologies (SCHILLER)
+</footer>
+</div>
+</body>
+</html>

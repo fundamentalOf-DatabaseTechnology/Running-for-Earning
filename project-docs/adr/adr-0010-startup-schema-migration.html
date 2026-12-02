@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0010: Idempotent startup schema bootstrap instead of a migration framework — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0010: Idempotent startup schema bootstrap instead of a migration framework</h1>
+  <div class="meta">Date: 2026-11 → 2026-12 (evolved across KAN-4…KAN-7) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>The schema evolved with each story (auth columns in KAN-4, expiry columns in KAN-6, catalog in KAN-7), and the team needed test databases, fresh Codespaces, and pre-existing dev databases to all converge without manual steps or a new tool dependency.</p>
+<h2>Decision</h2>
+<p>Maintain one <strong>idempotent <code>schema.sql</code></strong> (<code>CREATE TABLE IF NOT EXISTS</code>, <code>ALTER TABLE … ADD COLUMN IF NOT EXISTS</code>, partial unique indexes, and guarded backfills such as stamping <code>expires_at</code> on pre-KAN-6 earning rows) and <strong>apply it at every server startup</strong> via <code>ensureSchema</code>. A failure to apply the schema is fatal — the API refuses to serve rather than run with a broken schema.</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>Versioned migrations (node-pg-migrate, Prisma migrate)</strong> — the standard for production, but adds a dependency and a migration discipline the MVP doesn't need; the union-schema approach with guarded statements achieves the same convergence here.</li>
+<li><strong>Manual psql script</strong> — error-prone; people forget to run it; rejected (kept only as an optional manual path documented in the schema header).</li></ul>
+<h2>Consequences</h2>
+<ul><li>Positive: any database (fresh or stale) self-migrates at startup; zero-setup onboarding; tests can create a DB and just start the server.</li>
+<li>Negative: the file mixes initial and migration statements (ordered, commented by ticket); destructive changes are harder to express idempotently — acceptable for the delivered scope; a migration tool is the documented next step for production.</li></ul>
+<footer>Running &amp; Earning ADR-0010 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0004: Server-side sessions with SHA-256-hashed opaque tokens in httpOnly cookies — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0004: Server-side sessions with SHA-256-hashed opaque tokens in httpOnly cookies</h1>
+  <div class="meta">Date: 2026-12 (KAN-4, coordinator decision #3/#4) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>US-01 requires authenticated access across all post-login features. The client and API run on different ports/origins in every dev setup, so the session mechanism had to survive cross-origin fetches. Options: JWT in localStorage, JWT in cookie, or server-side sessions in a cookie.</p>
+<h2>Decision</h2>
+<p>Use <strong>server-side sessions</strong>: on login the API generates a random 256-bit token, returns it in an <code>rr_session</code> <strong>httpOnly, SameSite=Lax cookie</strong> (24 h Max-Age), and stores only the token's <strong>SHA-256 hash</strong> in the <code>sessions</code> table. Expiry <strong>slides +24 h on every authenticated request</strong>. Logout deletes the session row and clears the cookie. CORS reflects the exact origin with <code>credentials: true</code> so the cookie attaches to cross-origin dev requests (same-site, different port).</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>JWT in localStorage</strong> — stateless, but vulnerable to XSS token theft, cannot be revoked server-side, and the DB-backed course context favors server state anyway.</li>
+<li><strong>JWT in httpOnly cookie</strong> — revocable only via a denylist; sliding expiry requires re-issuing tokens; adds signature/secret management for no gain here.</li>
+<li><strong>Storing raw tokens in the DB</strong> — rejected: a DB dump would enable session hijacking; storing hashes removes that risk at negligible cost.</li></ul>
+<h2>Consequences</h2>
+<ul><li>Positive: instant server-side revocation (logout/lockout), no token-parsing code, sliding expiry is a single UPDATE, DB dump cannot hijack live sessions.</li>
+<li>Negative: every request hits the sessions table (indexed); expired rows accumulate — periodic cleanup documented as future work.</li></ul>
+<footer>Running &amp; Earning ADR-0004 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>
