@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WalletView from '../WalletView';
@@ -87,6 +87,31 @@ describe('WalletView (AC-16..AC-18)', () => {
     expect(await screen.findByTestId('wallet-empty')).toBeInTheDocument();
   });
 
+  it('D5: renders the item photo for an Active voucher', async () => {
+    mockFetchWallet.mockResolvedValue({
+      vouchers: [voucher({ voucher_code: 'RUN-AJR-9042' })],
+      active_count: 1,
+    });
+    render(<WalletView />);
+    await waitFor(() => expect(screen.getAllByTestId('wallet-card')).toHaveLength(1));
+
+    const img = screen.getByRole('img', { name: 'Running Socks' });
+    expect(img).toHaveAttribute('src', '/img/rewards/running-socks.jpg');
+  });
+
+  it('D5: an image load failure falls back to the neutral placeholder', async () => {
+    mockFetchWallet.mockResolvedValue({
+      vouchers: [voucher({ voucher_code: 'RUN-AJR-9042' })],
+      active_count: 1,
+    });
+    render(<WalletView />);
+    await waitFor(() => expect(screen.getAllByTestId('wallet-card')).toHaveLength(1));
+
+    fireEvent.error(screen.getByRole('img', { name: 'Running Socks' }));
+    // The fallback div takes over the img role with the same label.
+    expect(await screen.findByRole('img', { name: 'Running Socks' })).toBeInTheDocument();
+  });
+
   it('D4: renders an inline QR SVG labelled with the voucher code for an Active voucher', async () => {
     mockFetchWallet.mockResolvedValue({
       vouchers: [voucher({ voucher_code: 'RUN-AJR-9042' })],
@@ -114,6 +139,8 @@ describe('WalletView (AC-16..AC-18)', () => {
     expect(screen.getByRole('img', { name: 'QR code for voucher RUN-OLD-0001' })).toBeInTheDocument();
     expect(qr.getAttribute('data-muted')).toBe('true');
     expect(qr).toHaveClass('qr-code-muted');
+    // D5: the item photo is muted alongside the QR.
+    expect(screen.getByRole('img', { name: 'Running Socks' })).toHaveClass('wallet-card-thumb-muted');
   });
 
   it('EC-F: a fetch failure shows the error state', async () => {

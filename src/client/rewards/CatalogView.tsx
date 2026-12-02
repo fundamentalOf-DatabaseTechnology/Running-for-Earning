@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ItemImage } from './ItemImage';
 import {
   fetchCatalog,
   generateIdempotencyKey,
@@ -160,32 +161,6 @@ export default function CatalogView({ balance, onRedeemed }: CatalogViewProps) {
 }
 
 /** D3: photographic thumbnail with a neutral fallback when it fails to load. */
-function ItemImage({ item, className }: { item: { title: string; image: string }; className: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <div className={`${className} item-image-fallback`} role="img" aria-label={item.title}>
-        <svg fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
-          />
-        </svg>
-      </div>
-    );
-  }
-  return (
-    <img
-      className={className}
-      src={item.image}
-      alt={item.title}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
 function stockBadge(item: RewardItem): { label: string; className: string } {
   if (item.stock <= 0) return { label: 'Out of Stock', className: 'stock-badge out' };
   if (item.stock === 1) return { label: 'In Stock (1 available)', className: 'stock-badge low' };

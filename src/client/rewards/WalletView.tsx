@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchWallet, markVoucherUsed, type Voucher } from './api';
+import { ItemImage } from './ItemImage';
 import { encodeText, toSvgPath } from './qrcode';
 
 /**
@@ -122,7 +123,10 @@ function WalletCard({ voucher, onMarked }: { voucher: Voucher; onMarked: () => v
   return (
     <div className="wallet-card" data-testid="wallet-card">
       <div className="wallet-card-body">
-        <VoucherQrCode voucher={voucher} />
+        <ItemImage
+          item={{ title: voucher.item_title, image: voucher.item_image }}
+          className={voucher.status === 'Active' ? 'wallet-card-thumb' : 'wallet-card-thumb wallet-card-thumb-muted'}
+        />
         <div className="wallet-card-main">
           <div className="wallet-card-title-row">
           <h3 data-testid="wallet-card-title">{voucher.item_title}</h3>
@@ -161,6 +165,7 @@ function WalletCard({ voucher, onMarked }: { voucher: Voucher; onMarked: () => v
           </button>
         )}
         </div>
+        <VoucherQrCode voucher={voucher} />
       </div>
     </div>
   );

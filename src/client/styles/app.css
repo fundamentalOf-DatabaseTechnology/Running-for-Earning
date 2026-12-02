@@ -1386,3 +1386,21 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
 @media (max-width: 420px) {
   .qr-code { width: 88px; }
 }
+
+/* ---------- Wallet card item photo (KAN-7 D5) ---------- */
+.wallet-card-thumb {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--slate-200);
+}
+.wallet-card-thumb.item-image-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-500);
+}
+/* Used/Expired vouchers mute the photo exactly like the QR (D4/D5). */
+.wallet-card-thumb.wallet-card-thumb-muted { opacity: 0.35; }
