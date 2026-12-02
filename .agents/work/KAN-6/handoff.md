@@ -80,10 +80,40 @@
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/10 (draft, `feat/KAN-6-implement-us-03` → `main`; Jira: https://trungnguyenduc150195.atlassian.net/browse/KAN-6)
 
 ## QA Verification
-- **Verdict:** PENDING
+- **Verdict:** PASS (QA round 1, branch `feat/KAN-6-implement-us-03` @ `d3c949f`, clean working tree)
+- **Verification method:** all suites and lint re-run by QA; every AC/EC/PO decision checked against the actual code (`ledger.ts`, `routes/profile.ts`, `schema.sql`, `routes/onboarding.ts`, `seed.ts`, `routes/users.ts`, `App.tsx`, `dashboard/*`) and the new server/client tests, not test names alone.
 - **AC Verification Notes:**
+  - **AC-1 PASS** — `HomeDashboard` renders initial-letter avatar (D4), display name, Email row (`data-testid="dashboard-email"`), weekly goal, and Edit Profile button (`data-testid="edit-profile-button"`).
+  - **AC-2 PASS** — `routes/profile.ts` SQL selects `u.email` from the stored `users` row; test asserts normalized lowercase email; client renders API value only (em dash when unknown); no hardcoding found.
+  - **AC-3 PASS** — `EditProfileForm` is pre-filled from the fetched profile; empty optional fields stay empty (client tests AC-3/AC-3b).
+  - **AC-4 PASS** — save reuses `POST /api/onboarding` upsert; server test proves re-save of an onboarded user updates fields with **zero** new ledger rows and `is_onboarded` untouched; welcome-bonus unique-index guard unchanged (only `expires_at` added to the insert).
+  - **AC-5 PASS** — balance = `COALESCE(SUM(delta),0)::int` over ALL rows incl. adjustment rows (`fetchLedgerBalance`); client formats `toLocaleString('en-US')` + "PTS" (`data-testid="dashboard-point-balance"`).
+  - **AC-6 PASS** — `ProfileDashboard` fetches `GET /api/profile` on every mount and after each save; no caching layer; client test asserts refetch-on-mount.
+  - **AC-7 PASS** — ledger ordered `created_at DESC, id DESC`, verified by an ordering invariant test; each row shows signed delta (`+250 PTS`/`-500 PTS`), reason, date (YYYY-MM-DD).
+  - **AC-8 PASS** — ledger query filtered by `user_id` from the resolved session; cross-user test proves other users' rows are absent; all rows returned (D6, no pagination).
+  - **AC-9 PASS** — `getExpiringSoon` sums unexpired earning rows with `now() < expires_at <= now() + 30 days`; widget shows total + earliest expiry date (`data-testid="expiring-soon-total/-date"`).
+  - **AC-10 PASS** — `expiring_soon: null` ⇒ widget not rendered (conditional render in `HomeDashboard`); server test asserts null.
+- **Edge Cases:**
+  - **EC-1 PASS** — empty ledger ⇒ balance 0, `ledger: []`, `expiring_soon: null`; client shows "No transactions yet" (`data-testid="ledger-empty"`).
+  - **EC-2 PASS** — fetch failure keeps balance `null` → em dash and renders `data-testid="ledger-error"` ("Could not load your point history"); no fabricated numbers anywhere.
+  - **EC-3 PASS** — mixed-sign seed (+1000/+500/−250) ⇒ balance 1,250; both signs rendered; server test equivalent passes.
+  - **EC-4 PASS** — welcome bonus insert sets `expires_at = now() + 12 months`; seed earning entries likewise; test forces the bonus to expire in 5 days and it appears in expiring-soon.
+  - **EC-5 PASS** — SQL boundary `expires_at <= now() + make_interval(days => 30)` is inclusive; already-expired excluded via `expires_at > now()` and settled by adjustment rows before the read. (Test uses 30d−60s for clock-skew safety; the code boundary itself is correct.)
+  - **EC-6 PASS** — `GET /api/profile` 401s without/with an invalid session; user id comes only from `resolveSession(token)`, never a request param.
+- **PO Decisions:** D1 PASS (persisted `expires_at`; immutable −delta `expiry_adjustment` rows; balance = SUM after adjustments); D2 PASS (`users/:id` diff vs `main` — untouched, still session-free by decision); D3 PASS (0% placeholder kept); D4 PASS (initial-letter avatar); D5 PASS (uniform 12-month expiry on welcome bonus + seed earnings); D6 PASS (full history, no pagination); D7 PASS (total + earliest date; hidden when empty).
+- **Scrutiny checks (all verified in code):**
+  - **Idempotency:** adjustment insert guarded by `NOT EXISTS` subquery + partial unique index `idx_point_ledger_expiry_adjustment (source_ledger_id) WHERE source_ledger_id IS NOT NULL` + `ON CONFLICT … DO NOTHING`, inside a transaction; repeated-read test asserts exactly one adjustment row and stable balance.
+  - **Append-only ledger:** grep over app code finds NO `UPDATE`/`DELETE` on `point_ledger` — only the idempotent `schema.sql` backfill (`SET expires_at … WHERE delta > 0 AND expires_at IS NULL`) and test cleanup. Original earning rows verified untouched after adjustment (test reads back delta/reason/expires_at).
+  - **Backfill:** `ensureSchema()` applies it at startup; test backfills a legacy NULL-expires row and asserts created_at+12mo.
 - **Regression Suite Status:**
-- **Failure Details (if FAIL):**
+  - `cd src && npm test` → **149 passed / 11 files, 0 failed** (run by QA; includes all KAN-4 auth suites 23, KAN-5 onboarding suites 21+8+4+5+6, new profile server 18, new profile client 16).
+  - `cd src && npm run lint` (tsc --noEmit) → **clean, exit 0**.
+  - NFR (BRD §6, profile API < 500 ms): QA spot-timed `GET /api/profile` against the real dev Postgres with an 8-row ledger — min/median/max **2.4 / 3.0 / 7.8 ms** over 10 sequential calls; `idx_point_ledger_user_expires` supports the expiry scan. Far under budget.
+  - Diff scope vs `main` matches the declared file list; only tangential change is `package.json` de-duplicating the `seed` script (main had it twice; one entry kept — `npm run seed` still works, `scripts/dev-up.sh` unaffected).
+  - GitHub PR #10: exists, OPEN, **draft: true**, head `feat/KAN-6-implement-us-03` → base `main`, title `[KAN-6] Implement US-03 User Profile & Point Balance`, body links https://trungnguyenduc150195.atlassian.net/browse/KAN-6. ✔
+- **Failure Details (if FAIL):** N/A — no failures. Minor non-blocking notes for the dev/PO, no action required for this ticket:
+  1. The EC-5 server test uses `now() + 30d − 60s` instead of exactly `now() + 30d` (clock-skew workaround); the code boundary is correct and inclusive, but the test would miss a regression that shifted the boundary to `<` by up to 60 s.
+  2. `GET /api/users/:id` remains session-free (D2 accepted as-is; already logged as a known follow-up in OQ-4).
 
 ## PO Decisions (product owner, KAN-6 session)
 - **D1 (OQ-1/OQ-2):** Persist expiry — add an `expires_at` column to `point_ledger` (set at insert = earned_at + 12 months for earning entries; NULL for non-earning entries). Expired points MUST reduce the displayed balance via immutable adjustment ledger rows (BRD §6 auditability: every point change creates an audit record). Balance displayed = ledger SUM after adjustment rows.

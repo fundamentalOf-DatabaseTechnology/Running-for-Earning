@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BRD v1.0 — Running & Rewards Application (MVP)</title>
+    <title>BRD v1.1 — Running & Rewards Application (MVP)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Inter & JetBrains Mono Fonts -->
@@ -98,7 +98,7 @@
                                 Draft for Review
                             </span>
                         </div>
-                        <p class="text-xs text-slate-500 hidden sm:block">Business Requirements Document (BRD) &bull; v1.0</p>
+                        <p class="text-xs text-slate-500 hidden sm:block">Business Requirements Document (BRD) &bull; v1.1</p>
                     </div>
                 </div>
 
@@ -221,7 +221,7 @@
                         </div>
                         <div class="p-4 sm:px-6">
                             <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Document Version</p>
-                            <p class="mt-1 text-sm font-mono font-semibold text-slate-900">1.0</p>
+                            <p class="mt-1 text-sm font-mono font-semibold text-slate-900">1.1</p>
                         </div>
                         <div class="p-4 sm:px-6">
                             <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Author</p>
@@ -491,7 +491,7 @@
                         <div class="grid gap-3">
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.1</span>
-                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Profile Information:</strong> Display User Avatar, Display Name, Email, Weekly Goal progress, and Edit Profile button.</p>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Profile Information:</strong> Display User Avatar, Display Name, Email, Weekly Goal progress, and Edit Profile button. <em class="text-slate-500">(MVP, per KAN-6: avatar renders as an initial-letter placeholder; Weekly Goal progress shows a 0% placeholder until run tracking ships; profile &amp; ledger data are served by a session-guarded endpoint.)</em></p>
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.2</span>
@@ -499,13 +499,18 @@
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.3</span>
-                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Ledger / History:</strong> Provide a transaction log showing chronological point earnings (e.g., <span class="font-mono text-xs text-emerald-700">+100 PTS - 5km Run</span>) and redemptions (e.g., <span class="font-mono text-xs text-rose-700">-500 PTS - Water Bottle</span>).</p>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Ledger / History:</strong> Provide a transaction log showing chronological point earnings (e.g., <span class="font-mono text-xs text-emerald-700">+100 PTS - 5km Run</span>) and redemptions (e.g., <span class="font-mono text-xs text-rose-700">-500 PTS - Water Bottle</span>). <em class="text-slate-500">(MVP, per KAN-6: complete history, newest-first, no pagination; ledger is append-only and every change is an immutable audit record.)</em></p>
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.4</span>
-                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Expiration Rule (Business Rule):</strong> Points remain valid for 12 months from the date earned; UI must display points expiring within 30 days.</p>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Expiration Rule (Business Rule):</strong> Points remain valid for 12 months from the date earned (persisted per ledger entry as <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">expires_at</code>). Expired points reduce the available balance via immutable, idempotent adjustment entries in the point ledger — the displayed balance always reflects these adjustments. The UI displays the total amount and earliest expiry date of points expiring within 30 days; the widget is hidden when nothing is expiring.</p>
                             </div>
                         </div>
+                    </div>
+
+                    <div class="mt-4 p-4 rounded-xl bg-brand-50/60 border border-brand-100 text-sm text-slate-700">
+                        <strong class="text-brand-700">Implementation note (v1.1 — KAN-6 delivered):</strong>
+                        Profile and point-ledger data are served by the session-guarded <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">GET /api/profile</code> endpoint (ledger scoped to the session user; displayed balance = ledger SUM including expiry adjustment entries; expiry adjustments are idempotent and race-safe via a partial unique index). Known follow-up: <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">GET /api/users/:id</code> does not yet enforce a session check — a hardening ticket is recommended before US-04 redemption work builds on it.
                     </div>
 
                     <!-- 4.4 Convert Running Points into Reward Items -->
@@ -778,7 +783,7 @@
 
                 <!-- Document Footer -->
                 <footer class="text-center text-xs text-slate-400 py-4">
-                    End of Document &bull; Running & Rewards Application (MVP) BRD v1.0
+                    End of Document &bull; Running & Rewards Application (MVP) BRD v1.1
                 </footer>
             </main>
         </div>
