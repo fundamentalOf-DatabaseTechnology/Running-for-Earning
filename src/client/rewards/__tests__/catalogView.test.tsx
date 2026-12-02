@@ -225,4 +225,18 @@ describe('Confirm Atomic Redemption modal (AC-8..AC-10, AC-12, D2)', () => {
     expect(screen.queryByTestId('confirm-redeem-modal')).toBeNull();
     expect(mockRedeem).not.toHaveBeenCalled();
   });
+
+  it('Rework 1: the confirm modal keeps its styled class contract', async () => {
+    const user = userEvent.setup();
+    render(<CatalogView balance={1000} onRedeemed={vi.fn()} />);
+    await waitFor(() => expect(screen.getAllByTestId('catalog-card')).toHaveLength(3));
+    await user.click(screen.getAllByTestId('catalog-card')[0]);
+    await user.click(screen.getByTestId('detail-redeem-action'));
+
+    // Structural classes the stylesheet (.confirm-*) depends on — guards
+    // against class-name typos that would leave the modal unstyled.
+    expect(screen.getByTestId('confirm-redeem-modal').querySelector('.confirm-card')).not.toBeNull();
+    expect(screen.getByTestId('confirm-summary')).toHaveClass('confirm-summary');
+    expect(screen.getByTestId('confirm-idempotency-key')).toHaveClass('confirm-idem');
+  });
 });

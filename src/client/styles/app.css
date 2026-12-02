@@ -1259,3 +1259,112 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
 .wallet-card-error { font-size: var(--fs-xs); color: var(--error-600); margin-bottom: 8px; }
 .wallet-empty { padding: 32px 24px; text-align: center; color: var(--slate-500); }
 .wallet-empty-hint { margin-top: 6px; font-size: var(--fs-xs); color: var(--slate-400); }
+
+/* ---------- Confirm Atomic Redemption modal (KAN-7) ---------- */
+.confirm-card { max-width: 460px; }
+.confirm-head { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.confirm-icon {
+  display: flex; align-items: center; justify-content: center;
+  width: 48px; height: 48px;
+  background: var(--brand-50); color: var(--brand-600);
+  border-radius: var(--radius-xl);
+}
+.confirm-icon svg { width: 24px; height: 24px; }
+.confirm-head h3 { font-size: var(--fs-lg); font-weight: 800; color: var(--slate-900); }
+.confirm-sub { font-size: var(--fs-xs); color: var(--slate-500); }
+.confirm-summary {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 16px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-2xl);
+}
+.confirm-summary-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  font-size: var(--fs-xs); color: var(--slate-600);
+}
+.confirm-summary-row strong { font-weight: 700; color: var(--slate-900); }
+.confirm-idem {
+  font-family: var(--font-mono); font-size: var(--fs-xs);
+  background: var(--slate-100);
+  border-radius: var(--radius-full);
+  padding: 2px 8px;
+  color: var(--slate-600);
+  word-break: break-all;
+}
+.confirm-deduction { color: var(--error-600); }
+.confirm-total {
+  margin-top: 4px; padding-top: 12px;
+  border-top: 1px solid var(--slate-200);
+  font-weight: 700; color: var(--slate-900);
+}
+.confirm-total span:last-child { font-family: var(--font-mono); color: var(--action-600); }
+.confirm-error {
+  padding: 10px 12px;
+  background: var(--error-50);
+  border: 1px solid var(--error-200);
+  border-radius: var(--radius-xl);
+  color: var(--error-600);
+  font-size: var(--fs-xs);
+}
+.confirm-actions { display: flex; gap: 12px; margin-top: 4px; }
+.confirm-actions > * { flex: 1; }
+
+/* ---------- Shipping-address form (D2, inside the confirm modal) ---------- */
+.address-form {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 16px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-2xl);
+}
+.address-form-title { font-size: var(--fs-xs); font-weight: 700; color: var(--slate-900); }
+.address-field { display: flex; flex-direction: column; gap: 4px; }
+.address-field span { font-size: var(--fs-xs); font-weight: 600; color: var(--slate-600); }
+.address-field input {
+  font: inherit; font-size: var(--fs-sm);
+  color: var(--slate-900);
+  padding: 9px 12px;
+  border: 1px solid var(--slate-300);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  min-width: 0;
+}
+.address-field input:focus { outline: 2px solid var(--brand-500); outline-offset: 1px; }
+.address-field-error { font-size: var(--fs-xs); color: var(--error-600); }
+
+/* Two-column address grid on wider screens, single column on mobile. */
+@media (min-width: 480px) {
+  .address-form { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+  .address-form-title { grid-column: 1 / -1; }
+  .address-form .address-field:nth-last-child(1) { grid-column: 1 / -1; }
+}
+
+/* ---------- Catalog error / empty states + wallet card polish (KAN-7) ---------- */
+.catalog-empty { padding: 16px 4px; color: var(--slate-500); font-size: var(--fs-sm); }
+.wallet-card-main { display: flex; flex-direction: column; }
+.wallet-count-badge {
+  margin-left: auto;
+  min-width: 22px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--brand-100);
+  color: var(--brand-700);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-align: center;
+}
+.item-detail-balance { color: var(--slate-500); }
+.item-detail-balance strong { font-weight: 700; color: var(--slate-800); }
+
+.wallet-use-button { margin-top: 8px; align-self: flex-start; }
+.catalog-error {
+  padding: 20px 24px;
+  background: var(--error-50);
+  border: 1px solid var(--error-200);
+  color: var(--error-600);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.catalog-error .btn-outline { margin-top: 12px; }
