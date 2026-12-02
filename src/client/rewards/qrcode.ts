@@ -3,6 +3,7 @@
  *
  * Vendor: Project Nayuki's "QR Code generator library" (TypeScript),
  * https://www.nayuki.io/page/qr-code-generator-library — MIT License.
+ * Copyright © 2020 Project Nayuki (MIT License; see the notice below).
  * The namespace below is copied verbatim from the upstream
  * typescript-javascript/qrcodegen.ts (MIT) except for this header and the
  * small project adapter appended at the bottom (module helpers for the
@@ -1001,8 +1002,10 @@ namespace qrcodegen.QrSegment {
  */
 
 /**
- * Encode a text payload into a QR matrix (byte mode, auto version,
- * error-correction level MEDIUM — ample headroom for short voucher codes).
+ * Encode a text payload into a QR matrix (byte mode, auto version). The
+ * encoder requests EC level M, and boostEcl may upgrade the symbol to a
+ * higher EC level (Q/H) while the payload still fits — all current
+ * RUN-XXX-#### voucher codes land on version 1 at EC level Q.
  * Returns `matrix[y][x]` (true = dark module), row-major.
  */
 export function encodeText(text: string): boolean[][] {
