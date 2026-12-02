@@ -1,7 +1,7 @@
 # Ticket: KAN-6 — Implement US-03
 - **Type:** Requirement (Task) — https://trungnguyenduc150195.atlassian.net/browse/KAN-6
 - **Branch:** `feat/KAN-6-implement-us-03` (from `main`, includes merged KAN-4 + KAN-5)
-- **Current Stage:** CLOSED (merged + Done)
+- **Current Stage:** DEV
 - **QA Retry Count:** 1 / 2
 
 ## BA Specification
