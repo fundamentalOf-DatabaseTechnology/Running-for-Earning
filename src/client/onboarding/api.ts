@@ -2,6 +2,11 @@
  * API client for the onboarding backend (server/, Express + PostgreSQL).
  * The DB row is the source of truth for onboarding state; localStorage
  * only caches the session gate.
+ *
+ * KAN-6 BUG FIX (rework 1): `credentials: 'include'` on every fetch — the
+ * client/API are cross-origin in every dev setup (see auth/api.ts for the
+ * full SameSite=Lax reasoning), so the default 'same-origin' never sent
+ * the session cookie.
  */
 
 const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
@@ -41,7 +46,7 @@ async function parseJson(response: Response): Promise<unknown> {
 
 /** EC-1: read the authoritative onboarding state from the DB. */
 export async function fetchUser(id: number): Promise<ApiUser> {
-  const response = await fetch(`${API_BASE_URL}/api/users/${id}`);
+  const response = await fetch(`${API_BASE_URL}/api/users/${id}`, { credentials: 'include' });
   if (!response.ok) {
     throw new Error(`Failed to load user ${id} (HTTP ${response.status}).`);
   }
@@ -72,6 +77,7 @@ export async function submitOnboarding(payload: OnboardingPayload): Promise<ApiU
 
   const response = await fetch(`${API_BASE_URL}/api/onboarding`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });

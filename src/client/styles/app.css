@@ -804,7 +804,11 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
 }
 
 /* ============================================================
-   KAN-6 (US-03): profile editing, ledger history, expiring-soon
+   KAN-6 (US-03): profile editing, ledger history, expiring-soon.
+   BUG FIX (rework 1): aligned with the approved design language
+   (kan4-login / kan5-onboarding mockups + tokens.css) — token-based
+   colors only, card/radius/shadow conventions shared with the
+   onboarding cards, and the same typography scale.
    ============================================================ */
 .profile-card-head {
   display: flex;
@@ -818,41 +822,58 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
   font-weight: 700;
   color: var(--slate-900);
 }
+/* Compact ghost pill — same convention as the mockups' ghost-btn and
+   the onboarding badges (radius-full, 1px border, caption type). */
 .edit-profile-button {
   font-size: var(--fs-xs);
-  padding: 6px 14px;
+  font-weight: 600;
+  color: var(--slate-600);
+  background: var(--surface);
+  border: 1px solid var(--slate-300);
+  border-radius: var(--radius-full);
+  padding: 7px 16px;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.edit-profile-button:hover {
+  border-color: var(--brand-500);
+  color: var(--brand-600);
+  background: var(--brand-50);
 }
 
+/* Expiring-soon warning card — amber warning family, tinted like the
+   error banner pattern (semantic tint bg + border + dark heading). */
 .expiring-card {
   display: flex;
   align-items: flex-start;
   gap: 14px;
-  padding: 18px 20px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
+  padding: 20px;
+  background: var(--warn-50);
+  border-color: var(--warn-200);
 }
 .expiring-icon {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex: none;
   border-radius: var(--radius-2xl);
-  background: #fef3c7;
+  background: var(--warn-100);
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.expiring-icon svg { width: 22px; height: 22px; }
+.expiring-icon svg { width: 22px; height: 22px; stroke: var(--warn-700); }
 .expiring-title {
   font-size: var(--fs-xs);
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #92400e;
+  letter-spacing: 0.05em;
+  color: var(--warn-800);
 }
-.expiring-body { margin-top: 4px; font-size: var(--fs-sm); color: #78350f; }
+.expiring-body { margin-top: 4px; font-size: var(--fs-sm); color: var(--warn-900); }
 .expiring-body strong { font-family: var(--font-mono); }
 
-.ledger-card { padding: 20px; }
+/* Point history ledger — same card conventions as the profile card:
+   divider rows, slate text scale, mono numerals (like .pts-value). */
+.ledger-card { padding: 20px 24px; }
 .ledger-title {
   font-size: var(--fs-sm);
   font-weight: 700;
@@ -865,7 +886,7 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 0;
+  padding: 14px 0;
   border-bottom: 1px solid var(--slate-200);
 }
 .ledger-row:last-child { border-bottom: none; }
@@ -876,7 +897,11 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
   color: var(--slate-900);
   overflow-wrap: anywhere;
 }
-.ledger-date { font-size: var(--fs-xs); color: var(--slate-400); }
+.ledger-date {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--slate-400);
+}
 .ledger-delta {
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
@@ -885,6 +910,10 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
 }
 .ledger-delta.credit { color: var(--action-600); }
 .ledger-delta.debit { color: var(--error-600); }
-.ledger-empty { color: var(--slate-400); font-size: var(--fs-sm); padding: 12px 0 4px; }
+.ledger-empty { color: var(--slate-400); font-size: var(--fs-sm); padding: 12px 0 4px; line-height: 1.625; }
 
+/* Edit Profile form — reuses the onboarding field grid/labels/inputs
+   (.field-grid/.ob-field/.error-banner) for pixel-consistent form styling;
+   only the card shell and heading scale are scoped here. */
 .edit-profile-card { padding: 24px; }
+.edit-profile-card .ob-stage-head h2 { font-size: var(--fs-xl); }

@@ -50,9 +50,17 @@ export interface ProfileResponse {
  * (newest first, D6) and expiring-soon info from the API.
  * Throws when the API is unreachable or the session is invalid — callers
  * must render truthful empty states (EC-2), never fabricated numbers.
+ *
+ * KAN-6 BUG FIX (rework 1): `credentials: 'include'` — the client/API are
+ * cross-origin in every dev setup (Vite :5173 vs API :4000, Codespaces
+ * <name>-5173 vs <name>-4000 ...app.github.dev), so the default
+ * `credentials: 'same-origin'` never attached the httpOnly rr_session
+ * cookie and this (first session-guarded) endpoint answered 401. SameSite
+ * =Lax still permits it: both pairs share a registrable domain
+ * (localhost / app.github.dev), i.e. same-site, cross-origin.
  */
 export async function fetchProfile(): Promise<ProfileResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/profile`);
+  const response = await fetch(`${API_BASE_URL}/api/profile`, { credentials: 'include' });
   if (!response.ok) {
     throw new Error(`Failed to load profile (HTTP ${response.status}).`);
   }
