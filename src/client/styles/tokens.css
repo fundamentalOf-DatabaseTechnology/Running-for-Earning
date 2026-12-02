@@ -83,7 +83,6 @@
   /* Layout */
   --card-max-w: 672px;  /* Tailwind max-w-2xl */
   --content-max: 1120px;
-}
 
   /* KAN-4 auth palette (doc = Tailwind slate/indigo/volt/rose/amber/emerald).
      Namespaced so the KAN-5 green onboarding screens are unaffected. */
