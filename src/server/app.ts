@@ -8,7 +8,18 @@ import { profileRouter } from './routes/profile';
 /** Express app factory (exported separately from index.ts for tests). */
 export function createApp(): express.Express {
   const app = express();
-  app.use(cors());
+  // KAN-6 BUG FIX (rework 1): the client (Vite :5173 / Codespaces
+  // <name>-5173.app.github.dev) and this API (:4000 / <name>-4000…) are
+  // CROSS-ORIGIN in every dev setup. The browser only attaches the
+  // httpOnly rr_session cookie to a cross-origin fetch when the request
+  // uses credentials: 'include' AND the response opts in with
+  // `Access-Control-Allow-Credentials: true` plus the exact request
+  // origin (never "*"). `origin: true` reflects the request origin;
+  // SameSite=Lax on the cookie still permits these requests because both
+  // dev pairs are SAME-SITE (shared registrable domain — ports are not
+  // part of a cookie's "site"): localhost:5173 -> localhost:4000 and
+  // <x>-5173.app.github.dev -> <x>-4000.app.github.dev.
+  app.use(cors({ origin: true, credentials: true }));
   app.use(express.json());
   app.use('/api/onboarding', onboardingRouter);
   app.use('/api/users', usersRouter);

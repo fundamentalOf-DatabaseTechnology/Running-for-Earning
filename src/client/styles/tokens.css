@@ -46,6 +46,17 @@
   --error-100: #ffe4e6;
   --error-200: #fecdd3;
 
+  /* Semantic — warning (amber family, KAN-6 expiring-soon; mirrors the
+     error family pattern and the mockups' amber accent tiles) */
+  --warn-50: #fffbeb;
+  --warn-100: #fef3c7;
+  --warn-200: #fde68a;
+  --warn-500: #f59e0b;
+  --warn-600: #d97706;
+  --warn-700: #b45309;
+  --warn-800: #92400e;
+  --warn-900: #78350f;
+
   /* Surfaces */
   --surface: #ffffff;
   --bg: #f8fafc;

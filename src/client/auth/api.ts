@@ -1,6 +1,22 @@
 /**
  * API client for US-01 authentication (KAN-4).
  * Sessions are server-side; the httpOnly cookie is managed by the browser.
+ *
+ * KAN-6 BUG FIX (rework 1): every fetch below sends `credentials: 'include'`.
+ * Client and API run CROSS-ORIGIN in every dev setup (Vite :5173 vs API
+ * :4000; Codespaces <name>-5173 vs <name>-4000 ...app.github.dev), and the
+ * default `credentials: 'same-origin'` never attached the httpOnly session
+ * cookie (rr_session) to cross-origin requests. That was latent while the
+ * KAN-4/KAN-5 endpoints took the user id from the body/URL, but KAN-6's
+ * GET /api/profile is session-guarded and returned 401 (em-dash balance
+ * fallback, "Could not load your point history", missing email).
+ *
+ * SameSite=Lax stays correct: a cookie's "site" is the registrable domain,
+ * ignoring ports, so localhost:5173 -> localhost:4000 and
+ * <x>-5173.app.github.dev -> <x>-4000.app.github.dev are both SAME-SITE
+ * (cross-origin) pairs — Lax permits those requests; `credentials:
+ * 'include'` + the server's `cors({ origin: true, credentials: true })`
+ * make the browser actually attach and accept them.
  */
 
 const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
@@ -37,6 +53,7 @@ async function parseAuthResponse(response: Response): Promise<AuthResult> {
 export async function loginRequest(email: string, password: string): Promise<AuthResult> {
   const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
@@ -47,6 +64,7 @@ export async function loginRequest(email: string, password: string): Promise<Aut
 export async function registerRequest(email: string, password: string): Promise<AuthResult> {
   const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
@@ -54,12 +72,12 @@ export async function registerRequest(email: string, password: string): Promise<
 }
 
 export async function logoutRequest(): Promise<void> {
-  await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
+  await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' });
 }
 
 /** Returns the authenticated user, or null when the session is invalid/expired. */
 export async function fetchCurrentUser(): Promise<AuthUser | null> {
-  const response = await fetch(`${API_BASE_URL}/api/auth/me`);
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, { credentials: 'include' });
   if (!response.ok) return null;
   const data = (await response.json()) as { user: AuthUser };
   return data.user;

@@ -10,6 +10,7 @@ import {
   serializeSessionCookie,
 } from '../auth/sessions';
 import { applyAttempt, isLocked, LOCKOUT_MINUTES } from '../auth/lockout';
+import { formatDateOnly } from '../validation';
 
 export const GENERIC_LOGIN_ERROR = 'Invalid email or password';
 /** FR-1.2 password policy (enforced server-side for registration). */
@@ -56,8 +57,15 @@ function toClientUser(row: DbUserRow) {
     display_name: row.display_name,
     gender: row.gender,
     date_of_birth:
+      // KAN-6 BUG FIX (rework 1): format the pg DATE in the driver's parse
+      // timezone (LOCAL midnight), not with toISOString() (UTC). pg returns
+      // a DATE column as local midnight (e.g. 2023-01-10T23:00Z for
+      // 2023-01-11 on a UTC+1 server), so UTC slicing shifted the DOB one
+      // day back on GET /api/auth/me (and login/register). formatDateOnly
+      // is the same helper the KAN-6 profile endpoint uses, so every
+      // serialized DOB now matches the stored DATE exactly.
       row.date_of_birth instanceof Date
-        ? row.date_of_birth.toISOString().slice(0, 10)
+        ? formatDateOnly(row.date_of_birth)
         : row.date_of_birth,
     weight_kg: row.weight_kg,
     height_cm: row.height_cm,

@@ -125,7 +125,7 @@ export default function HomeDashboard({
           {expiringSoon !== null && (
             <div className="card expiring-card" data-testid="expiring-soon" role="status">
               <div className="expiring-icon" aria-hidden="true">
-                <svg fill="none" stroke="#b45309" strokeWidth="2" viewBox="0 0 24 24">
+                <svg fill="none" strokeWidth="2" viewBox="0 0 24 24">
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
