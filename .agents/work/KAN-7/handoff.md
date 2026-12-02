@@ -1,7 +1,7 @@
 # Ticket: KAN-7 — Implement US-04
 - **Type:** Requirement (Task)
 - **Branch:** `feat/KAN-7-implement-us-04`
-- **Current Stage:** BA
+- **Current Stage:** QA
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
@@ -74,9 +74,20 @@
 
 ## Dev Implementation
 - **Root Cause / Design Approach:**
+  - **Backend:** new `reward_items` + `redemptions` tables (idempotent DDL in `schema.sql`, auto-applied by `ensureSchema` at startup). New domain module `server/rewards.ts`: `redeemReward` runs ONE DB transaction — `SELECT … FOR UPDATE` on the item row, server-side re-validation of balance (after `applyExpiryAdjustments`) and stock, exactly one immutable `point_ledger` deduction row (`delta = −cost`, `expires_at NULL`, reason `redemption — <title>`), stock decrement with an `AND stock > 0` guard, then the redemption insert — committed together or rolled back entirely. Redemption ID (`RDM-#####`) and Voucher Code (`RUN-XXX-####`) are generated collision-safely (23505 → regenerate/replay). Idempotency: a committed (user_id, idempotency_key) pair replays the original result without re-charging (AC-21/EC-H, incl. a parallel same-key double-submit, which is detected via the unique index and answered with the committed voucher). D1: no persisted status column — `computeVoucherStatus` derives Active/Used/Expired on read from `used_at` and `created_at + voucher_valid_days` with the EC-J boundary (Expired from the boundary instant onward). D2: five mandatory address fields validated server-side (per-field errors) and stored on the redemption row; digital rows keep all address columns NULL (no empty-string noise, EC-I). `point_ledger` stays append-only (INSERT-only).
+  - **Routes:** session-guarded `routes/rewards.ts` using the exact `GET /api/profile` guard pattern (cookie → `resolveSession` → userId; 401 without/with invalid session): `GET /catalog` (items + balance), `GET /items/:id`, `POST /redeem` (201 created / 200 replayed; 400/404/409/500 with machine-readable `code` + optional `fieldErrors`), `GET /wallet` (+ `active_count`), `POST /vouchers/:id/use` (idempotent for Used; 409 for Expired), `GET /vouchers/:id`.
+  - **Seed:** `seedRewardCatalog` in `seed.ts` — 12 items (D3) spanning apparel/hydration/race passes/accessories incl. the stock-1 VIP Trail Race pass and a stock-0 windbreaker; upserted by slug, stock preserved on re-run, dev DB only.
+  - **Frontend:** `client/rewards/` (api.ts, CatalogView.tsx, WalletView.tsx). CatalogView: DB-backed grid with photographic thumbnails (neutral in-repo fallback on image error, no emoji), All/Eligible Now/In Stock Only filters, item-detail modal (description, T&Cs, instructions, cost, stock), eligibility-gated Redeem Now ("Need N more points" computed shortfall / "Out of Stock"), and the "Confirm Atomic Redemption" modal (per-attempt `idem_` key, balance summary, −cost, new-balance preview, conditional mandatory address form for physical items with per-field blocking). WalletView: All/Active/Used/Expired filters, mark-Used, truthful empty/error states. AppShell: the Catalog/My Rewards nav stubs are now enabled with active-state + "My Rewards (n)" badge. ProfileDashboard owns the view switch and refetches the profile after redemption (AC-15 balance pill + ledger). Token-based CSS only, no new dependencies.
+  - **Thumbnails (D3):** 12 royalty-free photos bundled at `src/client/public/img/rewards/*.jpg` with license/source notes in `ATTRIBUTIONS.md` in the same folder.
 - **Files Changed:**
+  - Server: `schema.sql` (+reward_items/redemptions/indexes), `rewards.ts` (new), `routes/rewards.ts` (new), `app.ts` (mount `/api/rewards`), `seed.ts` (+catalog seed).
+  - Client: `components/AppShell.tsx` (nav wiring), `dashboard/ProfileDashboard.tsx` (view state + AC-15 refetch), `rewards/api.ts` (new), `rewards/CatalogView.tsx` (new), `rewards/WalletView.tsx` (new), `styles/app.css` (catalog/wallet/modal styles), `public/img/rewards/*` (12 photos + attributions).
+  - Tests: `server/test/rewards.api.test.ts` (new), `client/rewards/__tests__/catalogView.test.tsx` (new), `client/rewards/__tests__/walletView.test.tsx` (new), `components/__tests__/appShell.test.tsx` (updated to the enabled-nav contract).
 - **Tests Added & Executed:**
-- **GitHub PR:**
+  - `cd src && npm test` → **17 files, 192/192 passed** (161 pre-existing KAN-4/5/6 + 31 new KAN-7: 13 server integration + 18 client UI incl. the updated appShell suite). All KAN-4/5/6 suites green.
+  - Coverage highlights: atomic happy path (AC-11), insufficient-points server guard (AC-13), out-of-stock (AC-7/EC-C), idempotent retry (AC-21), concurrent stock-1 race → exactly one winner (AC-20), D2 address persistence/validation (AC-9), computed expiry incl. EC-J boundary (AC-19), unique codes (AC-14), empty wallet (EC-G), unauthenticated 401s (EC-E), truthful error states (EC-F), latency spot check < 500 ms (AC-22).
+  - `cd src && npm run lint` (tsc --noEmit) → clean. `npm run build` → OK. `npm run seed` → idempotent, seeds the 12-item catalog.
+- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/17 (draft, "[KAN-7] Implement US-04 Point Redemption (FR-4.1–FR-4.5)", links the Jira ticket).
 
 ## QA Verification
 - **Verdict:** PENDING
