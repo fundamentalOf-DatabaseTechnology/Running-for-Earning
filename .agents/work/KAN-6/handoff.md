@@ -50,9 +50,34 @@
 
 ## Dev Implementation
 - **Root Cause / Design Approach:**
+  - **Expiry (D1):** added `point_ledger.expires_at TIMESTAMPTZ` (earning entries = earned_at + 12 months, set at INSERT; non-earning = NULL) plus `source_ledger_id INT REFERENCES point_ledger(id)` for adjustment provenance. Indexes: `idx_point_ledger_user_expires (user_id, expires_at)` and partial unique `idx_point_ledger_expiry_adjustment (source_ledger_id) WHERE source_ledger_id IS NOT NULL` (exactly one adjustment per expired entry, race-safe).
+  - **Adjustment rows:** new `src/server/ledger.ts` — `applyExpiryAdjustments(userId)` runs (in a transaction) on every read of the new profile endpoint BEFORE balance/ledger/expiring-soon are computed; it inserts one immutable `expiry_adjustment` row (delta = −expired amount, `expires_at` NULL, `source_ledger_id` = expired entry) per expired earning entry via `ON CONFLICT … DO NOTHING` (idempotent, re-read-safe). The original earning row is never mutated/deleted — append-only preserved; displayed balance = `SUM(delta)` over ALL rows (adjustments reduce it naturally).
+  - **Backfill:** `schema.sql` gains an idempotent `UPDATE point_ledger SET expires_at = created_at + INTERVAL '12 months' WHERE delta > 0 AND expires_at IS NULL`, applied by `ensureSchema()` at startup for existing DBs.
+  - **New endpoint (D2):** `GET /api/profile` (session-guarded via the `rr_session` httpOnly cookie; user id from the resolved session, EC-6) returns `{ user (incl. stored email, AC-2), balance, ledger (newest-first, complete — D6), expiring_soon (null | {total, earliest_expires_at}) }`. `GET /api/users/:id` and all KAN-4/KAN-5 endpoints untouched.
+  - **Expiring-soon (D7):** unexpired earning entries with `now() < expires_at <= now() + 30 days` (inclusive day-30 boundary, EC-5) → total + earliest expiry date; hidden when the set is empty (AC-10).
+  - **Welcome bonus / seed (D5):** `awardWelcomeBonusOnce` and seed.ts earning inserts now set `expires_at = earned_at + 12 months`; the once-only unique-index guard is untouched (no regression to KAN-5 bonus semantics).
+  - **Frontend:** new `ProfileDashboard` container refetches `GET /api/profile` on every mount (AC-6 refetch-on-load) and after each Edit Profile save. Edit Profile (`EditProfileForm`) pre-fills all fields (AC-3) and saves via the existing `POST /api/onboarding` upsert (already-onboarded user ⇒ no ledger entry, `is_onboarded` untouched — AC-4). `HomeDashboard` adds an Email row (API-sourced, AC-2), the Edit Profile button (AC-1), a newest-first ledger card with signed deltas/reasons/dates (AC-7/AC-8), the expiring-soon widget (AC-9/AC-10/D7), and truthful empty/failure states (EC-1: "No transactions yet"; EC-2: em dash balance + "Could not load" ledger state — no fabricated numbers). Weekly-goal progress stays the 0% placeholder (D3); avatar stays the initial-letter placeholder (D4).
 - **Files Changed:**
+  - `src/server/schema.sql` — `expires_at`, `source_ledger_id`, 2 indexes, idempotent backfill.
+  - `src/server/ledger.ts` (new) — adjustment generation, expiring-soon, balance, ledger history.
+  - `src/server/routes/profile.ts` (new) — session-guarded `GET /api/profile`.
+  - `src/server/app.ts` — mounts `/api/profile`.
+  - `src/server/routes/onboarding.ts` — welcome bonus insert sets `expires_at` (D5).
+  - `src/server/seed.ts` — seed earning entries set `expires_at` (D5).
+  - `src/server/routes/auth.ts` — exported `parseCookies` (reused by the profile route).
+  - `src/client/dashboard/api.ts` (new) — profile client + signed-delta/date formatters.
+  - `src/client/dashboard/ProfileDashboard.tsx` (new) — refetch-on-load container + edit/save flow.
+  - `src/client/dashboard/EditProfileForm.tsx` (new) — pre-filled edit form (onboarding validation rules).
+  - `src/client/dashboard/HomeDashboard.tsx` — email row, Edit Profile button, ledger card, expiring-soon widget, empty states.
+  - `src/client/App.tsx` — dashboard phase renders `ProfileDashboard` (gate/onboarding flow unchanged).
+  - `src/client/styles/app.css` — StrideRewards-consistent styles for the new cards.
+  - `src/package.json` — removed a pre-existing duplicate `seed` script entry.
+  - Tests: `src/server/test/profile.api.test.ts` (new), `src/client/dashboard/__tests__/profileDashboard.test.tsx` (new).
 - **Tests Added & Executed:**
-- **GitHub PR:**
+  - Server (`profile.api.test.ts`, 18 tests, real PostgreSQL test DB): 401 without/with invalid session (D2/EC-6); `users/:id` unchanged; profile fields + normalized stored email (AC-1/AC-2); owner-scoped ledger across users (AC-8/EC-6); empty ledger ⇒ balance 0 + empty history + no expiring-soon (EC-1); mixed-sign ledger ⇒ signed SUM 1,250 and correct row signs (EC-3/AC-5); newest-first ordering with ISO timestamps (AC-7); welcome bonus gets 12-month `expires_at` (D5/EC-4); expired entry ⇒ one immutable −delta adjustment row reduces balance, original row untouched; idempotency across repeated reads; adjusted rows excluded from expiring-soon; `ensureSchema` backfills legacy earning rows; expiring-soon total + earliest date (AC-9/D7), hidden when none (AC-10), inclusive day-30 boundary (EC-5); Edit Profile save creates no ledger row and updates the profile (AC-4).
+  - Client (`profileDashboard.test.tsx`, 16 tests): avatar/name/email/goal/Edit button (AC-1/AC-2/D4); formatted "1,250 PTS" balance (AC-5); newest-first signed ledger (AC-7/AC-8); expiring-soon shown/hidden (AC-9/AC-10/D7); empty-ledger and API-failure states (EC-1/EC-2); 0% weekly-goal placeholder (D3); refetch-on-load (AC-6); pre-filled edit form incl. empty optionals (AC-3); save via onboarding upsert with id + refetch, validation-blocked submit, failed-save error state (AC-4); formatter units.
+  - Executed: `cd src && npm test` → **149 passed / 11 files (all green, incl. all KAN-4/KAN-5 suites)**; `cd src && npm run lint` (tsc --noEmit) → **clean**.
+- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/10 (draft, `feat/KAN-6-implement-us-03` → `main`; Jira: https://trungnguyenduc150195.atlassian.net/browse/KAN-6)
 
 ## QA Verification
 - **Verdict:** PENDING
