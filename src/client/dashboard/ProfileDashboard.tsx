@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import HomeDashboard from './HomeDashboard';
 import EditProfileForm from './EditProfileForm';
-import AppShell from '../components/AppShell';
+import AppShell, { type AppNavView } from '../components/AppShell';
+import CatalogView from '../rewards/CatalogView';
+import WalletView from '../rewards/WalletView';
 import { fetchProfile, type ProfileResponse } from './api';
 import { submitOnboarding } from '../onboarding/api';
 import {
@@ -40,6 +42,10 @@ export default function ProfileDashboard({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // KAN-7 (US-04): which AppShell view is shown (AC-1/AC-15/AC-16).
+  const [activeView, setActiveView] = useState<AppNavView>('dashboard');
+  // KAN-7 AC-16: Active-voucher count for the "My Rewards (n)" nav badge.
+  const [walletActiveCount, setWalletActiveCount] = useState<number | undefined>(undefined);
 
   const applyProfile = useCallback((data: ProfileResponse) => {
     setProfile({
@@ -57,6 +63,9 @@ export default function ProfileDashboard({
   }, []);
 
   useEffect(() => {
+    // KAN-7 AC-15: refetch on every return to the dashboard so a fresh
+    // redemption's −cost ledger row and the updated balance pill appear.
+    if (activeView !== 'dashboard') return undefined;
     let cancelled = false;
     (async () => {
       try {
@@ -69,6 +78,20 @@ export default function ProfileDashboard({
     return () => {
       cancelled = true;
     };
+  }, [applyProfile, activeView]);
+
+  // KAN-7 AC-15: after a successful redemption, refresh the balance pill
+  // and navigate to My Rewards where the new voucher is visible.
+  const handleRedeemed = useCallback(() => {
+    (async () => {
+      try {
+        const data = await fetchProfile();
+        applyProfile(data);
+      } catch {
+        // Balance pill keeps its previous value until the next refetch.
+      }
+      setActiveView('wallet');
+    })();
   }, [applyProfile]);
 
   const handleSave = async (edited: UserProfile) => {
@@ -105,10 +128,22 @@ export default function ProfileDashboard({
     // Mockup VIEW 3 app shell: dark sidebar (lg+) / sticky mobile header,
     // with the dashboard content in the right column. The live balance
     // pill reuses this component's `balance` state (refetched on load and
-    // after every Edit Profile save — AC-6).
-    <AppShell balance={balance} displayName={profile.displayName} onLogout={onLogout}>
+    // after every Edit Profile save — AC-6). KAN-7: the Catalog/My Rewards
+    // nav items are live views (AC-1/AC-16).
+    <AppShell
+      balance={balance}
+      displayName={profile.displayName}
+      onLogout={onLogout}
+      activeView={activeView}
+      onNavigate={setActiveView}
+      walletActiveCount={walletActiveCount}
+    >
       <main className="app-main">
-        {editing ? (
+        {activeView === 'catalog' ? (
+          <CatalogView balance={balance ?? 0} onRedeemed={handleRedeemed} />
+        ) : activeView === 'wallet' ? (
+          <WalletView onActiveCountChange={setWalletActiveCount} />
+        ) : editing ? (
           <EditProfileForm
             initialProfile={profile}
             email={email ?? ''}

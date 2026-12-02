@@ -94,3 +94,66 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   locked_until TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ============================================================
+-- KAN-7 (US-04): reward catalog + redemptions (BRD §4.4).
+-- ============================================================
+
+-- Reward catalog (D3: seeded by server/seed.ts; no admin UI in MVP —
+-- stock changes only via seed/SQL).
+CREATE TABLE IF NOT EXISTS reward_items (
+  id SERIAL PRIMARY KEY,
+  slug VARCHAR NOT NULL UNIQUE,
+  title VARCHAR NOT NULL,
+  description TEXT NOT NULL,
+  -- FR-4.2: redemption instructions & terms & conditions text.
+  terms TEXT NOT NULL,
+  cost INT NOT NULL CHECK (cost > 0),
+  stock INT NOT NULL CHECK (stock >= 0),
+  -- 'digital' (instant voucher / partner-store code) or 'physical' (shipping,
+  -- D2: mandatory shipping address collected at confirmation).
+  fulfillment VARCHAR NOT NULL CHECK (fulfillment IN ('digital', 'physical')),
+  -- Static asset path served by the client (e.g. /img/rewards/x.jpg).
+  image VARCHAR NOT NULL,
+  -- D1: per-item voucher validity window in days; status is computed on read
+  -- as Expired when redeemed_at + voucher_valid_days < now() (strict).
+  voucher_valid_days INT NOT NULL CHECK (voucher_valid_days > 0),
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Redemptions/vouchers. Status is NOT persisted (D1: computed on read);
+-- `used_at` is the only persisted status input (mark-as-Used, AC-18).
+CREATE TABLE IF NOT EXISTS redemptions (
+  id SERIAL PRIMARY KEY,
+  -- Unique business identifiers (AC-14): RDM-##### / RUN-XXX-####.
+  redemption_code VARCHAR NOT NULL UNIQUE,
+  voucher_code VARCHAR NOT NULL UNIQUE,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id INT NOT NULL REFERENCES reward_items(id),
+  cost INT NOT NULL,
+  -- The immutable point_ledger deduction row backing this redemption (AC-23).
+  ledger_id INT REFERENCES point_ledger(id),
+  fulfillment VARCHAR NOT NULL CHECK (fulfillment IN ('digital', 'physical')),
+  -- AC-10/AC-21/EC-H: client-generated idempotency key of the confirmed
+  -- attempt; unique per user (a retry of the same key replays the original
+  -- result instead of double-charging).
+  idempotency_key VARCHAR NOT NULL,
+  -- AC-18: set exactly once when the voucher is marked Used (never cleared).
+  used_at TIMESTAMPTZ,
+  -- D2: shipping address for physical items only (NULL for digital —
+  -- EC-I: no empty-string noise in the DB).
+  address_name VARCHAR,
+  address_street VARCHAR,
+  address_city VARCHAR,
+  address_postal_code VARCHAR,
+  address_country VARCHAR,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- FR-4.4 idempotency (AC-10/AC-21/EC-H): one redemption per (user, key).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_redemptions_user_idempotency
+  ON redemptions (user_id, idempotency_key);
+
+-- KAN-7: wallet-list lookup (redemptions scoped to the session user).
+CREATE INDEX IF NOT EXISTS idx_redemptions_user
+  ON redemptions (user_id, created_at DESC);

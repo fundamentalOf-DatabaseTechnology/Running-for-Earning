@@ -172,7 +172,222 @@ async function main(): Promise<void> {
 
   await seedPresentationAccount(pool);
 
+  await seedRewardCatalog(pool);
+
   await closePool();
+}
+
+/**
+ * KAN-7 (US-04/D3): the reward catalog — 12 items spanning apparel,
+ * hydration gear, race passes, and accessories, every one with a bundled
+ * royalty-free photographic thumbnail (Unsplash License — see
+ * src/client/public/img/rewards/ATTRIBUTIONS.md).
+ *
+ * Includes the BRD-mandated edge-case fixtures:
+ * - "VIP Trail Race Entry Pass": stock = 1 (AC-20 concurrency race test).
+ * - "Reflective Windbreaker Jacket": stock = 0 (AC-7 out-of-stock path).
+ *
+ * Per-item voucher_valid_days (D1) makes voucher expiry heterogeneous.
+ * Idempotent: upserted by slug; re-running never duplicates items or
+ * resets stock that was consumed during manual QA (stock only moves via
+ * SQL/seed per D3). Targets the DEV database only.
+ */
+const REWARD_ITEMS: Array<{
+  slug: string;
+  title: string;
+  description: string;
+  terms: string;
+  cost: number;
+  stock: number;
+  fulfillment: 'digital' | 'physical';
+  image: string;
+  voucherValidDays: number;
+}> = [
+  {
+    slug: 'energy-gel-pack',
+    title: 'Energy Gel Pack (6x)',
+    description:
+      'Six isotonic endurance energy gels with electrolytes and 22g fast-absorbing carbohydrates.',
+    terms:
+      'Redeem in-app to generate a unique Voucher Code valid online or at any participating partner nutrition counter. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 350,
+    stock: 20,
+    fulfillment: 'digital',
+    image: '/img/rewards/energy-gel-pack.jpg',
+    voucherValidDays: 120,
+  },
+  {
+    slug: 'water-bottle',
+    title: 'Insulated Water Bottle',
+    description:
+      'Double-walled 750ml stainless steel hydration flask with high-flow athletic spout.',
+    terms:
+      'Physical item: confirm your shipping address at checkout for complimentary delivery within 5-7 business days. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 500,
+    stock: 15,
+    fulfillment: 'physical',
+    image: '/img/rewards/water-bottle.jpg',
+    voucherValidDays: 180,
+  },
+  {
+    slug: 'city-10k-race-pass',
+    title: 'City 10K Race Entry Pass',
+    description:
+      'Complimentary entry bib for the annual City 10K — chip-timed course with a scenic waterfront finish.',
+    terms:
+      'Apply your generated race registration code on the official event registration portal. Codes are non-transferable. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 650,
+    stock: 25,
+    fulfillment: 'digital',
+    image: '/img/rewards/city-10k-race-pass.jpg',
+    voucherValidDays: 90,
+  },
+  {
+    slug: 'running-shoes',
+    title: 'Trail Running Shoes',
+    description:
+      'Cushioned all-terrain running shoes with a grippy outsole and breathable engineered mesh upper.',
+    terms:
+      'Redeem in-app to generate a unique Voucher Code valid online or at any participating partner running store. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 600,
+    stock: 8,
+    fulfillment: 'digital',
+    image: '/img/rewards/running-shoes.jpg',
+    voucherValidDays: 365,
+  },
+  {
+    slug: 'running-shorts',
+    title: 'Lightweight Running Shorts',
+    description:
+      'Featherlight 5-inch running shorts with a zip pocket, reflective trim, and anti-chafe liner.',
+    terms:
+      'Physical item: confirm your shipping address at checkout for complimentary delivery within 5-7 business days. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 700,
+    stock: 12,
+    fulfillment: 'physical',
+    image: '/img/rewards/running-shorts.jpg',
+    voucherValidDays: 180,
+  },
+  {
+    slug: 'running-cap',
+    title: 'Featherweight Running Cap',
+    description:
+      'Laser-perforated breathable running cap with reflective night-visibility trim.',
+    terms:
+      'Physical item: confirm your shipping address at checkout for complimentary delivery within 5-7 business days. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 750,
+    stock: 6,
+    fulfillment: 'physical',
+    image: '/img/rewards/running-cap.jpg',
+    voucherValidDays: 180,
+  },
+  {
+    slug: 'performance-tee',
+    title: 'Performance Running Tee',
+    description:
+      'Silky quick-dry running tee with flatlock seams and a tapered athletic fit.',
+    terms:
+      'Physical item: confirm your shipping address at checkout for complimentary delivery within 5-7 business days. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 800,
+    stock: 10,
+    fulfillment: 'physical',
+    image: '/img/rewards/performance-tee.jpg',
+    voucherValidDays: 180,
+  },
+  {
+    slug: 'vip-trail-race-pass',
+    title: 'VIP Trail Race Entry Pass',
+    description:
+      'Complimentary entry bib for the upcoming City 10K & Trail Challenge (limited — 1 remaining slot!).',
+    terms:
+      'Apply your generated race pass code on the official event registration portal. Passes are non-transferable and strictly limited. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 900,
+    stock: 1,
+    fulfillment: 'digital',
+    image: '/img/rewards/vip-trail-race-pass.jpg',
+    voucherValidDays: 90,
+  },
+  {
+    slug: 'sport-sunglasses',
+    title: 'Sport Shield Sunglasses',
+    description:
+      'Impact-resistant wraparound sport sunglasses with UV400 lenses and a no-slip nose bridge.',
+    terms:
+      'Physical item: confirm your shipping address at checkout for complimentary delivery within 5-7 business days. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 1100,
+    stock: 5,
+    fulfillment: 'physical',
+    image: '/img/rewards/sport-sunglasses.jpg',
+    voucherValidDays: 180,
+  },
+  {
+    slug: 'hydration-vest',
+    title: 'Hydration Race Vest',
+    description:
+      '5L trail race vest with two soft-flask pockets and a bounce-free ergonomic harness.',
+    terms:
+      'Physical item: confirm your shipping address at checkout for complimentary delivery within 5-7 business days. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 1200,
+    stock: 4,
+    fulfillment: 'physical',
+    image: '/img/rewards/hydration-vest.jpg',
+    voucherValidDays: 180,
+  },
+  {
+    slug: 'wireless-earbuds',
+    title: 'Wireless Sport Earbuds',
+    description:
+      'Sweat-resistant wireless earbuds with an ear-hook design and 8 hours of playback.',
+    terms:
+      'Physical item: confirm your shipping address at checkout for complimentary delivery within 5-7 business days. Points are deducted atomically upon confirmation and cannot be refunded once issued.',
+    cost: 1400,
+    stock: 7,
+    fulfillment: 'physical',
+    image: '/img/rewards/wireless-earbuds.jpg',
+    voucherValidDays: 365,
+  },
+  {
+    slug: 'windbreaker-jacket',
+    title: 'Reflective Windbreaker Jacket',
+    description:
+      'Ultralight packable wind-resistant shell designed for early-morning and night road runs.',
+    terms:
+      'Currently out of stock — check back after the next restock. Points are only deducted on a successful redemption.',
+    cost: 1500,
+    stock: 0,
+    fulfillment: 'physical',
+    image: '/img/rewards/windbreaker-jacket.jpg',
+    voucherValidDays: 365,
+  },
+];
+
+async function seedRewardCatalog(pool: import('pg').Pool): Promise<void> {
+  for (const item of REWARD_ITEMS) {
+    await pool.query(
+      `INSERT INTO reward_items (slug, title, description, terms, cost, stock, fulfillment, image, voucher_valid_days)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (slug) DO UPDATE SET
+         title = EXCLUDED.title,
+         description = EXCLUDED.description,
+         terms = EXCLUDED.terms,
+         cost = EXCLUDED.cost,
+         fulfillment = EXCLUDED.fulfillment,
+         image = EXCLUDED.image,
+         voucher_valid_days = EXCLUDED.voucher_valid_days`,
+      [
+        item.slug,
+        item.title,
+        item.description,
+        item.terms,
+        item.cost,
+        item.stock,
+        item.fulfillment,
+        item.image,
+        item.voucherValidDays,
+      ],
+    );
+  }
+  console.log(`seeded reward catalog: ${REWARD_ITEMS.length} items (stock preserved on re-run)`);
 }
 
 /**

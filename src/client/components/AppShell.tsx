@@ -9,9 +9,10 @@
  *   /api/profile fetch owned by ProfileDashboard and updates after Edit
  *   Profile saves and any ledger change (AC-6). EC-2 truthfulness: when
  *   the balance is unknown (API failure) the pill shows an em dash.
- * - PO decision: "Reward Catalog" and "My Rewards" are DISABLED
- *   placeholders (US-04 not built) — non-clickable, reduced opacity,
- *   cursor-not-allowed, with a small "Soon" badge.
+ * - KAN-7 (US-04): "Reward Catalog" and "My Rewards Wallet" are LIVE nav
+ *   items now — the disabled "Soon" placeholders were replaced by real
+ *   views (CatalogView / WalletView) rendered in the content column; the
+ *   wallet nav carries the "My Rewards (n)" Active-count badge (AC-16).
  * - The Log out icon-button keeps the existing onLogout contract (KAN-4
  *   AC-6: destroys the server-side session).
  */
@@ -26,6 +27,9 @@ function BoltIcon({ className }: { className?: string }) {
   );
 }
 
+/** US-04 nav view keys (KAN-7): catalog + wallet are live views now. */
+export type AppNavView = 'dashboard' | 'catalog' | 'wallet';
+
 function LogoutIcon({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -38,21 +42,31 @@ function LogoutIcon({ className }: { className?: string }) {
   );
 }
 
-function SoonBadge({ variant }: { variant: 'sidebar' | 'mobile' }) {
-  return <span className={variant === 'sidebar' ? 'soon-badge' : 'mobile-nav-soon'}>Soon</span>;
-}
-
 interface AppShellProps {
   /** AC-5/AC-6: live ledger balance (null = unknown → em dash, EC-2). */
   balance: number | null;
   /** Sidebar/mobile user card display name (initial-letter avatar). */
   displayName: string;
   onLogout: () => void;
-  /** Dashboard / edit-profile content, rendered in the right column. */
+  /** Dashboard / catalog / wallet content, rendered in the right column. */
   children: React.ReactNode;
+  /** KAN-7: which nav item is active (defaults to dashboard). */
+  activeView?: AppNavView;
+  /** KAN-7: activates the catalog/wallet nav (AC-1: "Soon" state removed). */
+  onNavigate?: (view: AppNavView) => void;
+  /** KAN-7 AC-16: number of Active vouchers for the "My Rewards (n)" badge. */
+  walletActiveCount?: number;
 }
 
-export default function AppShell({ balance, displayName, onLogout, children }: AppShellProps) {
+export default function AppShell({
+  balance,
+  displayName,
+  onLogout,
+  children,
+  activeView = 'dashboard',
+  onNavigate,
+  walletActiveCount,
+}: AppShellProps) {
   const name = displayName.trim();
   const initial = (name ? name.charAt(0) : 'R').toUpperCase();
   const balanceLabel = balance === null ? '—' : balance.toLocaleString('en-US');
@@ -91,7 +105,12 @@ export default function AppShell({ balance, displayName, onLogout, children }: A
 
           <nav aria-label="Primary navigation">
             <div className="sidebar-nav">
-              <button type="button" className="sidebar-nav-item is-active" data-testid="nav-dashboard">
+              <button
+                type="button"
+                className={activeView === 'dashboard' ? 'sidebar-nav-item is-active' : 'sidebar-nav-item'}
+                data-testid="nav-dashboard"
+                onClick={() => onNavigate?.('dashboard')}
+              >
                 <svg fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     strokeLinecap="round"
@@ -102,16 +121,26 @@ export default function AppShell({ balance, displayName, onLogout, children }: A
                 <span>Dashboard &amp; Ledger</span>
               </button>
 
-              {/* US-04 placeholders: disabled per PO decision */}
-              <button type="button" className="sidebar-nav-item" data-testid="nav-catalog" disabled aria-disabled="true" title="Reward Catalog — coming soon (US-04)">
+              {/* KAN-7 (US-04): live Reward Catalog view (AC-1). */}
+              <button
+                type="button"
+                className={activeView === 'catalog' ? 'sidebar-nav-item is-active' : 'sidebar-nav-item'}
+                data-testid="nav-catalog"
+                onClick={() => onNavigate?.('catalog')}
+              >
                 <svg fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
                 </svg>
                 <span>Reward Catalog</span>
-                <SoonBadge variant="sidebar" />
               </button>
 
-              <button type="button" className="sidebar-nav-item" data-testid="nav-wallet" disabled aria-disabled="true" title="My Rewards Wallet — coming soon (US-04)">
+              {/* KAN-7 (US-04): live My Rewards wallet (AC-16, "My Rewards (n)"). */}
+              <button
+                type="button"
+                className={activeView === 'wallet' ? 'sidebar-nav-item is-active' : 'sidebar-nav-item'}
+                data-testid="nav-wallet"
+                onClick={() => onNavigate?.('wallet')}
+              >
                 <svg fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     strokeLinecap="round"
@@ -120,7 +149,11 @@ export default function AppShell({ balance, displayName, onLogout, children }: A
                   />
                 </svg>
                 <span>My Rewards Wallet</span>
-                <SoonBadge variant="sidebar" />
+                {walletActiveCount !== undefined && (
+                  <span className="wallet-count-badge" data-testid="nav-wallet-count">
+                    {walletActiveCount}
+                  </span>
+                )}
               </button>
             </div>
           </nav>
@@ -187,16 +220,29 @@ export default function AppShell({ balance, displayName, onLogout, children }: A
           </div>
 
           <nav className="mobile-nav" aria-label="Mobile navigation">
-            <button type="button" className="mobile-nav-item is-active" data-testid="mobile-nav-dashboard">
+            <button
+              type="button"
+              className={activeView === 'dashboard' ? 'mobile-nav-item is-active' : 'mobile-nav-item'}
+              data-testid="mobile-nav-dashboard"
+              onClick={() => onNavigate?.('dashboard')}
+            >
               Dashboard
             </button>
-            <button type="button" className="mobile-nav-item" data-testid="mobile-nav-catalog" disabled aria-disabled="true" title="Reward Catalog — coming soon (US-04)">
+            <button
+              type="button"
+              className={activeView === 'catalog' ? 'mobile-nav-item is-active' : 'mobile-nav-item'}
+              data-testid="mobile-nav-catalog"
+              onClick={() => onNavigate?.('catalog')}
+            >
               Catalog
-              <SoonBadge variant="mobile" />
             </button>
-            <button type="button" className="mobile-nav-item" data-testid="mobile-nav-wallet" disabled aria-disabled="true" title="My Rewards Wallet — coming soon (US-04)">
-              My Rewards
-              <SoonBadge variant="mobile" />
+            <button
+              type="button"
+              className={activeView === 'wallet' ? 'mobile-nav-item is-active' : 'mobile-nav-item'}
+              data-testid="mobile-nav-wallet"
+              onClick={() => onNavigate?.('wallet')}
+            >
+              My Rewards ({walletActiveCount ?? 0})
             </button>
           </nav>
         </header>
