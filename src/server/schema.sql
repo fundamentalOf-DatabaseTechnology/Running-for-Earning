@@ -57,6 +57,36 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS sessions_token_hash_idx ON sessions (token_hash);
 
+-- ============================================================
+-- KAN-6 (US-03): point expiry (PO decision D1) — 12-month validity.
+-- `expires_at` is set at INSERT time for EARNING entries (delta > 0):
+-- earned_at + 12 months. Non-earning entries (redemptions, adjustments)
+-- keep expires_at NULL. Expired points reduce the displayed balance via
+-- immutable 'expiry_adjustment' ledger rows (BRD §6 auditability) that
+-- reference the expired earning entry through `source_ledger_id`;
+-- point_ledger stays append-only (no UPDATE/DELETE of point rows).
+-- ============================================================
+ALTER TABLE point_ledger ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+ALTER TABLE point_ledger ADD COLUMN IF NOT EXISTS source_ledger_id INT REFERENCES point_ledger(id);
+
+-- Backfill-safe bootstrap for databases created before KAN-6: earning rows
+-- inserted earlier get expires_at = created_at + 12 months. Idempotent:
+-- only rows that have no expiry yet are touched (adjustment rows have
+-- delta < 0, so they are never backfilled).
+UPDATE point_ledger
+   SET expires_at = created_at + INTERVAL '12 months'
+ WHERE delta > 0
+   AND expires_at IS NULL;
+
+-- Serves the expiring-soon query and expiry-adjustment scan.
+CREATE INDEX IF NOT EXISTS idx_point_ledger_user_expires
+  ON point_ledger (user_id, expires_at);
+
+-- Exactly one 'expiry_adjustment' row per expired earning entry, race-safe.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_point_ledger_expiry_adjustment
+  ON point_ledger (source_ledger_id)
+  WHERE source_ledger_id IS NOT NULL;
+
 -- KAN-4: per-email failed-login counter for lockout (5 failures -> 15 min).
 CREATE TABLE IF NOT EXISTS login_attempts (
   email_norm TEXT PRIMARY KEY,

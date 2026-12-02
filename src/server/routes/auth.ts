@@ -26,7 +26,8 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-function parseCookies(header: string | undefined): Record<string, string> {
+/** Parse an HTTP Cookie header (exported for the KAN-6 profile route). */
+export function parseCookies(header: string | undefined): Record<string, string> {
   const cookies: Record<string, string> = {};
   for (const part of header?.split(';') ?? []) {
     const index = part.indexOf('=');

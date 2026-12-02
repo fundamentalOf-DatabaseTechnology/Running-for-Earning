@@ -112,11 +112,13 @@ async function main(): Promise<void> {
     const userId = inserted.rows[0].id;
 
     for (const entry of account.ledger) {
-      await pool.query('INSERT INTO point_ledger (user_id, delta, reason) VALUES ($1, $2, $3)', [
-        userId,
-        entry.delta,
-        entry.reason,
-      ]);
+      // KAN-6 (D5): earning entries (delta > 0) carry the uniform 12-month
+      // expiry; non-earning entries (redemptions) keep expires_at NULL.
+      await pool.query(
+        `INSERT INTO point_ledger (user_id, delta, reason, expires_at)
+         VALUES ($1, $2, $3, CASE WHEN $2 > 0 THEN now() + INTERVAL '12 months' ELSE NULL END)`,
+        [userId, entry.delta, entry.reason],
+      );
     }
 
     const balance = await pool.query<{ balance: string }>(
