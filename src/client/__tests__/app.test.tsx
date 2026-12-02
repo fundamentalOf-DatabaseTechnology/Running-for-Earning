@@ -264,7 +264,7 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     // StrideRewards onboarding (main integration): the site navbar is
     // REPLACED by the in-card dark top bar, which carries the KAN-4 brand
     // and the nav placeholders appear only on authenticated dashboard screens.
-    expect(screen.queryByTestId('navbar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('app-shell')).not.toBeInTheDocument();
     expect(screen.getByTestId('ob-stage-label')).toHaveTextContent('Step 1 of 3');
     expect(screen.getByText('First-Time Runner Setup')).toBeInTheDocument();
     expect(screen.getByText('is_onboarded = false')).toBeInTheDocument();
@@ -272,14 +272,17 @@ describe('App onboarding gate (AC-1, AC-2, AC-10, EC-1, EC-2)', () => {
     expect(screen.getByTestId('ob-progress-fill').style.width).toMatch(/^33(\.\d+)?%$/);
   });
 
-  it('tints the Dashboard nav link active only while the dashboard is shown (AC-2)', async () => {
+  it('marks the Dashboard sidebar nav item active while the dashboard is shown (AC-2)', async () => {
     window.localStorage.setItem('is_onboarded', 'true');
     window.localStorage.setItem('user_id', '7');
     mockFetchUser.mockResolvedValue(onboardedUser);
 
     render(<App />);
     await screen.findByTestId('dashboard-display-name');
+    // Mockup VIEW 3 shell: the desktop sidebar "Dashboard & Ledger" item
+    // carries the active state (indigo-600 bg via .is-active).
     expect(screen.getByTestId('nav-dashboard')).toHaveClass('is-active');
+    expect(screen.getByTestId('sidebar-balance-value')).toHaveTextContent('300');
   });
 });
 
@@ -347,7 +350,8 @@ describe('App auth gate (KAN-4 / US-01, AC-6)', () => {
 
     render(<App />);
     await screen.findByTestId('dashboard-display-name');
-    expect(screen.getByText('Running & Earning')).toBeInTheDocument();
+    // Brand appears in both the desktop sidebar and the mobile header.
+    expect(screen.getAllByText('Running & Earning').length).toBeGreaterThan(0);
   });
 });
 

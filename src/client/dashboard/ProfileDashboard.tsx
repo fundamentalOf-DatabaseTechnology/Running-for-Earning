@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import HomeDashboard from './HomeDashboard';
 import EditProfileForm from './EditProfileForm';
-import Navbar from '../components/Navbar';
+import AppShell from '../components/AppShell';
 import { fetchProfile, type ProfileResponse } from './api';
 import { submitOnboarding } from '../onboarding/api';
 import {
@@ -102,8 +102,11 @@ export default function ProfileDashboard({
   };
 
   return (
-    <>
-      <Navbar dashboardActive onLogout={onLogout} />
+    // Mockup VIEW 3 app shell: dark sidebar (lg+) / sticky mobile header,
+    // with the dashboard content in the right column. The live balance
+    // pill reuses this component's `balance` state (refetched on load and
+    // after every Edit Profile save — AC-6).
+    <AppShell balance={balance} displayName={profile.displayName} onLogout={onLogout}>
       <main className="app-main">
         {editing ? (
           <EditProfileForm
@@ -125,6 +128,6 @@ export default function ProfileDashboard({
           />
         )}
       </main>
-    </>
+    </AppShell>
   );
 }

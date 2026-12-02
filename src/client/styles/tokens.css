@@ -61,6 +61,15 @@
   --surface: #ffffff;
   --bg: #f8fafc;
 
+  /* App shell — dark sidebar (mockup VIEW 3; rgba overlays modeled on
+     the mockup's white/5, white/10, indigo-500/20, indigo-500/30) */
+  --overlay-white-5: rgba(255, 255, 255, 0.05);
+  --overlay-white-10: rgba(255, 255, 255, 0.1);
+  --overlay-indigo-20: rgba(99, 102, 241, 0.2);
+  --overlay-indigo-35: rgba(99, 102, 241, 0.35);
+  --sidebar-brand-gradient: linear-gradient(to top right, var(--brand-500), var(--auth-violet-500));
+  --sidebar-glow: 0 8px 16px rgba(99, 102, 241, 0.3);
+
   /* Radius (rounded-3xl / rounded-2xl / rounded-xl / rounded-full) */
   --radius-3xl: 24px;
   --radius-2xl: 16px;

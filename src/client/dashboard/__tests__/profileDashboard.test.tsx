@@ -75,8 +75,8 @@ describe('ProfileDashboard (KAN-6 AC-1..AC-10)', () => {
     expect(screen.getByTestId('dashboard-email')).toHaveTextContent('demo@runningrewards.test');
     expect(screen.getByTestId('dashboard-weekly-goal')).toHaveTextContent('25');
     expect(screen.getByTestId('edit-profile-button')).toBeInTheDocument();
-    // D4: initial-letter avatar placeholder.
-    expect(screen.getByText('D')).toBeInTheDocument();
+    // D4: initial-letter avatar placeholder (sidebar + dashboard card).
+    expect(screen.getAllByText('D').length).toBeGreaterThan(0);
   });
 
   it('AC-5: displays the API balance formatted with a thousands separator and unit', async () => {
@@ -84,7 +84,7 @@ describe('ProfileDashboard (KAN-6 AC-1..AC-10)', () => {
     renderDashboard();
 
     await waitFor(() => expect(screen.getByTestId('dashboard-point-balance')).toHaveTextContent('1,250'));
-    expect(screen.getByText('PTS')).toBeInTheDocument();
+    expect(screen.getAllByText('PTS').length).toBeGreaterThan(0); // hero card + shell pill
   });
 
   it('AC-7/AC-8: renders the newest-first ledger with signed deltas, reasons and dates', async () => {
