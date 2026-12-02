@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0002: Full-stack TypeScript monorepo (Express + React, no ORM) — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0002: Full-stack TypeScript monorepo (Express + React, no ORM)</h1>
+  <div class="meta">Date: 2026-11 (pre-KAN-4) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>The project started with an existing <code>src/</code> monorepo: an Express + <code>pg</code> backend and a React 18 + Vite frontend, both in TypeScript. The team had to decide whether to keep, split, or re-platform this stack for the four MVP user stories.</p>
+<h2>Decision</h2>
+<p>Keep the <strong>single <code>src/</code> package with <code>server/</code> and <code>client/</code> modules, all TypeScript</strong>. The server uses Express 4 with explicit layered modules (routes → domain → <code>db.ts</code> pool); the client is a Vite SPA. Data access is hand-written parameterized SQL through <code>pg</code> — <strong>no ORM</strong>. Shared conventions live in <code>AGENTS.md</code>.</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>Separate packages per tier</strong> — more boilerplate for a two-person student project with no shared code between tiers; single package keeps one <code>npm test</code>/<code>npm run lint</code> gate.</li>
+<li><strong>ORM (Prisma/TypeORM)</strong> — convenient, but the project's value is demonstrating SQL and database design (partial indexes, ledger semantics, <code>FOR UPDATE</code>); an ORM would hide exactly what the course evaluates. Parameterized <code>pg</code> queries already prevent injection.</li>
+<li><strong>JavaScript</strong> — rejected: strict TypeScript catches whole classes of bugs at compile time and serves as a lint gate.</li></ul>
+<h2>Consequences</h2>
+<ul><li>Positive: one toolchain and one test command; explicit SQL kept the database design visible and reviewable; types flow from DB rows through domain code to API handlers.</li>
+<li>Negative: hand-written SQL must be reviewed carefully; schema typing is manual (row interfaces per module).</li></ul>
+<footer>Running &amp; Earning ADR-0002 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0008: Voucher status computed on read, not persisted — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0008: Voucher status computed on read, not persisted</h1>
+  <div class="meta">Date: 2026-12 (KAN-7, product-owner decision D1) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>Wallet vouchers need a status (Active / Used / Expired). Persisting status would require a job to flip Expired, or reads that trust a stale column; the expiry boundary (EC-J) must be exact and the product owner wanted no stored status at all.</p>
+<h2>Decision</h2>
+<p>Do <strong>not</strong> store a status column. <code>redemptions</code> persists only <code>used_at</code> (set exactly once by Mark
+<h2>Alternatives Considered</h2>
+as
+<h2>Consequences</h2>
+Used, never cleared). <strong>Status is computed on read</strong>: <code>Used</code> if <code>used_at</code> is set; else <code>Expired</code> when <code>redeemed_at + item.voucher_valid_days ≤ now()</code> (strict boundary — at the exact instant it is Expired); else <code>Active</code>. The pure function <code>computeVoucherStatus</code> is unit-tested, including boundary instants.</p>
+<footer>Running &amp; Earning ADR-0008 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

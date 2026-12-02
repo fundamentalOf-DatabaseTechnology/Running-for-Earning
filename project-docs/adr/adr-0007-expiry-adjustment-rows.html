@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0007: Point expiry as immutable adjustment ledger rows (12-month validity) — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0007: Point expiry as immutable adjustment ledger rows (12-month validity)</h1>
+  <div class="meta">Date: 2026-12 (KAN-6, product-owner decision D1) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>US-03 requires earned points to expire 12 months after earning, with the balance and audit trail reflecting expiry. Mutating or deleting expired earning rows would violate the append-only audit invariant (ADR-0003); a scheduled batch job would add infrastructure the MVP does not have and could still race with reads.</p>
+<h2>Decision</h2>
+<p>Stamp each earning row with <code>expires_at = created_at + 12 months</code> at INSERT. <strong>Lazily</strong>, before any balance/ledger/expiring-soon read for a user, <code>applyExpiryAdjustments</code> runs in a transaction and inserts — for each expired earning row that has none — an immutable <code>expiry_adjustment</code> row (<code>delta = −amount</code>, <code>source_ledger_id</code> → expired row). A <strong>partial unique index</strong> on <code>(source_ledger_id) WHERE source_ledger_id IS NOT NULL</code> plus <code>ON CONFLICT … DO NOTHING</code> makes the pass idempotent and race-safe. The balance stays <code>SUM(delta)</code>; original rows are never touched. The 30-day expiring
+<h2>Alternatives Considered</h2>
+soon window (D7) reads unexpired rows via the <code>(user_id, expires_at)</code> index.</p>
+<h2>Consequences</h2>
+<ul>
+<li><strong>Set balance to 0 / mutate expired rows</strong> — destroys audit history; violates BRD §6 and ADR-0003.</li>
+<li><strong>cron/worker batch job</strong> — extra moving part for a single-process MVP; lazy evaluation gives identical user-visible results with no scheduler.</li>
+<li><strong>Expire in the balance query only (no rows)</strong> — balance would be right but the ledger view and redemptions would need the same filter everywhere; adjustments make expiry a first-class, auditable fact.</li></ul>
+<footer>Running &amp; Earning ADR-0007 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>

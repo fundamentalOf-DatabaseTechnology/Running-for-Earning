@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0011: Devcontainer (Docker Compose: Node 22 + PostgreSQL 16) as the standard dev and test deployment — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0011: Devcontainer (Docker Compose: Node 22 + PostgreSQL 16) as the standard dev and test deployment</h1>
+  <div class="meta">Date: 2026-11 → 2026-12 (KAN-5 closeout) · Status: <span class="status">Accepted</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../running_earning_documentation.html">Documentation</a></div>
+</header>
+<h2>Context</h2>
+<p>The course deliverable needs a reproducible environment for development, automated tests (which run against real PostgreSQL), and a test deployment that an evaluator can open — ideally in one click from GitHub.</p>
+<h2>Decision</h2>
+<p>Provide a <strong><code>.devcontainer</code></strong> with Docker Compose: a Node 22 <code>app</code> container (workspace bind-mounted) and a <code>postgres:16-alpine</code> <code>db</code> service with a health check, an init script creating the test database, and a named volume. <code>.devcontainer/start-app.sh</code> <strong>auto-starts the API (:4000) and client (:5173) on container start</strong>, and the Codespace usage is documented as the project's test deployment. <code>scripts/dev-up.sh</code>/<code>dev-down.sh</code> wrap the same stack for local Docker users.</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>Deploy to a cloud host (Render/Fly)</strong> — nicer for a live
+<h2>Consequences</h2>
+demo link but adds accounts, cost, and secrets management; out of MVP scope (documented as future work).</li>
+<li><strong>Local installs only</strong> — version drift between evaluators; the health-checked compose stack removes it.</li></ul>
+<footer>Running &amp; Earning ADR-0011 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>
