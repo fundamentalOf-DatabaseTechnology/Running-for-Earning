@@ -1368,3 +1368,21 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
   text-align: center;
 }
 .catalog-error .btn-outline { margin-top: 12px; }
+
+/* ---------- Wallet voucher QR codes (KAN-7 D4) ---------- */
+.wallet-card-body { display: flex; align-items: flex-start; gap: 16px; }
+.qr-code {
+  flex: none;
+  width: 104px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+}
+.qr-code svg { display: block; width: 100%; height: auto; }
+/* Used/Expired vouchers keep their QR but visually muted (D4). */
+.qr-code.qr-code-muted { opacity: 0.35; }
+@media (max-width: 420px) {
+  .qr-code { width: 88px; }
+}

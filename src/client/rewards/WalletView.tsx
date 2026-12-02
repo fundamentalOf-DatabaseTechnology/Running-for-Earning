@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fetchWallet, markVoucherUsed, type Voucher } from './api';
+import { encodeText, toSvgPath } from './qrcode';
 
 /**
  * KAN-7 (US-04) — My Rewards wallet (FR-4.5). Shows the session owner's
@@ -120,8 +121,10 @@ function WalletCard({ voucher, onMarked }: { voucher: Voucher; onMarked: () => v
 
   return (
     <div className="wallet-card" data-testid="wallet-card">
-      <div className="wallet-card-main">
-        <div className="wallet-card-title-row">
+      <div className="wallet-card-body">
+        <VoucherQrCode voucher={voucher} />
+        <div className="wallet-card-main">
+          <div className="wallet-card-title-row">
           <h3 data-testid="wallet-card-title">{voucher.item_title}</h3>
           <span className={`voucher-status status-${voucher.status.toLowerCase()}`} data-testid="wallet-card-status">
             {voucher.status}
@@ -157,7 +160,41 @@ function WalletCard({ voucher, onMarked }: { voucher: Voucher; onMarked: () => v
             {marking ? 'Marking…' : 'Mark Used'}
           </button>
         )}
+        </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * D4: the voucher's QR code, rendered locally as an inline SVG from the
+ * vendored encoder — payload is exactly the voucher_code (the token a
+ * fulfillment partner scans). Shown for every status; Used/Expired QRs are
+ * visually muted while the status badge still communicates the state.
+ */
+function VoucherQrCode({ voucher }: { voucher: Voucher }) {
+  const { size, path } = useMemo(() => {
+    const matrix = encodeText(voucher.voucher_code);
+    return { size: matrix.length, path: toSvgPath(matrix) };
+  }, [voucher.voucher_code]);
+
+  const label = `QR code for voucher ${voucher.voucher_code}`;
+  return (
+    <div
+      className={voucher.status === 'Active' ? 'qr-code' : 'qr-code qr-code-muted'}
+      data-testid="voucher-qr"
+      data-muted={voucher.status === 'Active' ? 'false' : 'true'}
+    >
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        role="img"
+        aria-label={label}
+        shapeRendering="crispEdges"
+      >
+        <title>{label}</title>
+        <rect width={size} height={size} fill="var(--surface)" />
+        <path d={path} fill="var(--slate-900)" />
+      </svg>
     </div>
   );
 }

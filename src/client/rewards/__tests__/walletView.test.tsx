@@ -87,6 +87,35 @@ describe('WalletView (AC-16..AC-18)', () => {
     expect(await screen.findByTestId('wallet-empty')).toBeInTheDocument();
   });
 
+  it('D4: renders an inline QR SVG labelled with the voucher code for an Active voucher', async () => {
+    mockFetchWallet.mockResolvedValue({
+      vouchers: [voucher({ voucher_code: 'RUN-AJR-9042' })],
+      active_count: 1,
+    });
+    render(<WalletView />);
+    await waitFor(() => expect(screen.getAllByTestId('wallet-card')).toHaveLength(1));
+
+    const qr = screen.getByTestId('voucher-qr');
+    expect(qr).toBeInTheDocument();
+    expect(qr.querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('img', { name: 'QR code for voucher RUN-AJR-9042' })).toBeInTheDocument();
+    expect(qr.getAttribute('data-muted')).toBe('false');
+  });
+
+  it('D4: a Used voucher keeps its QR but renders it visually muted', async () => {
+    mockFetchWallet.mockResolvedValue({
+      vouchers: [voucher({ voucher_code: 'RUN-OLD-0001', status: 'Used', used_at: '2026-12-01T12:00:00.000Z' })],
+      active_count: 0,
+    });
+    render(<WalletView />);
+    await waitFor(() => expect(screen.getAllByTestId('wallet-card')).toHaveLength(1));
+
+    const qr = screen.getByTestId('voucher-qr');
+    expect(screen.getByRole('img', { name: 'QR code for voucher RUN-OLD-0001' })).toBeInTheDocument();
+    expect(qr.getAttribute('data-muted')).toBe('true');
+    expect(qr).toHaveClass('qr-code-muted');
+  });
+
   it('EC-F: a fetch failure shows the error state', async () => {
     mockFetchWallet.mockRejectedValue(new Error('down'));
     render(<WalletView />);
