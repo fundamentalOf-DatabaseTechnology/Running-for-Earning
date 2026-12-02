@@ -39,19 +39,34 @@ describe('AppShell (mockup VIEW 3)', () => {
     expect(screen.getByText('dashboard content')).toBeInTheDocument();
   });
 
-  it('US-04 nav placeholders are disabled with a "Soon" badge (PO decision)', () => {
-    renderShell();
+  it('KAN-7 (US-04): the catalog/wallet nav items are enabled and clickable', async () => {
+    const onNavigate = vi.fn();
+    const user = userEvent.setup();
+    renderShell({ onNavigate, walletActiveCount: 2 });
 
     for (const testId of ['nav-catalog', 'nav-wallet', 'mobile-nav-catalog', 'mobile-nav-wallet']) {
       const button = screen.getByTestId(testId) as HTMLButtonElement;
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toBeEnabled();
+      expect(button).not.toHaveAttribute('aria-disabled', 'true');
     }
-    // "Soon" badges on the desktop items and the mobile pills.
-    expect(screen.getAllByText('Soon').length).toBeGreaterThanOrEqual(4);
-    // Dashboard is the active item on both shell variants.
-    expect(screen.getByTestId('nav-dashboard')).toHaveClass('is-active');
-    expect(screen.getByTestId('mobile-nav-dashboard')).toHaveClass('is-active');
+    // The "Soon" placeholder badges are gone.
+    expect(screen.queryByText('Soon')).toBeNull();
+    // AC-16: the "My Rewards (n)" Active-count badge on both nav variants.
+    expect(screen.getByTestId('nav-wallet-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('mobile-nav-wallet')).toHaveTextContent('My Rewards (2)');
+
+    // Clicking a nav item navigates (desktop + mobile).
+    await user.click(screen.getByTestId('nav-catalog'));
+    expect(onNavigate).toHaveBeenCalledWith('catalog');
+    await user.click(screen.getByTestId('mobile-nav-wallet'));
+    expect(onNavigate).toHaveBeenCalledWith('wallet');
+  });
+
+  it('KAN-7: the active nav item follows activeView on both nav variants', () => {
+    renderShell({ activeView: 'catalog' });
+    expect(screen.getByTestId('nav-catalog')).toHaveClass('is-active');
+    expect(screen.getByTestId('nav-dashboard')).not.toHaveClass('is-active');
+    expect(screen.getByTestId('mobile-nav-catalog')).toHaveClass('is-active');
   });
 
   it('EC-2: unknown balance renders an em dash in the pill (never a fake number)', () => {
