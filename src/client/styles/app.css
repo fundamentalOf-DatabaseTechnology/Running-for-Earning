@@ -802,3 +802,89 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
   border-color: var(--brand-600);
   color: var(--brand-600);
 }
+
+/* ============================================================
+   KAN-6 (US-03): profile editing, ledger history, expiring-soon
+   ============================================================ */
+.profile-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0 4px;
+}
+.profile-card-head h3 {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--slate-900);
+}
+.edit-profile-button {
+  font-size: var(--fs-xs);
+  padding: 6px 14px;
+}
+
+.expiring-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+}
+.expiring-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: var(--radius-2xl);
+  background: #fef3c7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.expiring-icon svg { width: 22px; height: 22px; }
+.expiring-title {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #92400e;
+}
+.expiring-body { margin-top: 4px; font-size: var(--fs-sm); color: #78350f; }
+.expiring-body strong { font-family: var(--font-mono); }
+
+.ledger-card { padding: 20px; }
+.ledger-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--slate-900);
+  margin-bottom: 6px;
+}
+.ledger-list { list-style: none; }
+.ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--slate-200);
+}
+.ledger-row:last-child { border-bottom: none; }
+.ledger-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ledger-reason {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--slate-900);
+  overflow-wrap: anywhere;
+}
+.ledger-date { font-size: var(--fs-xs); color: var(--slate-400); }
+.ledger-delta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ledger-delta.credit { color: var(--action-600); }
+.ledger-delta.debit { color: var(--error-600); }
+.ledger-empty { color: var(--slate-400); font-size: var(--fs-sm); padding: 12px 0 4px; }
+
+.edit-profile-card { padding: 24px; }

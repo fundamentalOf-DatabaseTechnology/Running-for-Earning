@@ -1,3 +1,4 @@
+import { formatDatePart, formatSignedDelta, type ExpiringSoon, type LedgerEntry } from './api';
 import type { UserProfile } from '../onboarding/storage';
 
 /**
@@ -5,13 +6,39 @@ import type { UserProfile } from '../onboarding/storage';
  * grid layout; restyled to the StrideRewards palette (white rounded-3xl
  * cards, indigo accents, mono numerals).
  *
- * DATA TRUTHFULNESS (AC-12): `balance` comes from the API (SUM of the
+ * DATA TRUTHFULNESS (AC-12/EC-2): `balance` comes from the API (SUM of the
  * user's point_ledger deltas). A user who just completed onboarding sees
  * 250 (welcome bonus); the "1,250" from the design file is an example and
  * must never appear in app code. When the API is unreachable the true
  * balance is unknown, so an em dash is shown instead of a fake number.
+ *
+ * KAN-6 (US-03): adds the email row (AC-2, from the API), the Edit Profile
+ * button (AC-1/AC-3), the newest-first ledger history (AC-7/AC-8) and the
+ * expiring-soon widget (AC-9/AC-10/D7). The weekly-goal progress stays a
+ * 0% placeholder (D3); the avatar stays an initial-letter placeholder (D4).
  */
-export default function HomeDashboard({ profile, balance }: { profile: UserProfile; balance: number | null }) {
+export default function HomeDashboard({
+  profile,
+  balance,
+  email,
+  ledger,
+  expiringSoon,
+  onEditProfile,
+}: {
+  profile: UserProfile;
+  balance: number | null;
+  /** AC-2: email from the API (null when unknown — shown as an em dash). */
+  email: string | null;
+  /**
+   * AC-7/AC-8: newest-first ledger history. `null` = could not be loaded
+   * (API failure) — renders a truthful error state, never fake rows (EC-2).
+   */
+  ledger: LedgerEntry[] | null;
+  /** AC-9/AC-10/D7: null when nothing expires within 30 days (widget hidden). */
+  expiringSoon: ExpiringSoon | null;
+  /** AC-1/AC-3: opens the pre-filled Edit Profile form. */
+  onEditProfile: () => void;
+}) {
   const name = profile.displayName.trim();
   const goal = Number.parseFloat(profile.weeklyRunningGoal);
   const goalHint =
@@ -21,6 +48,7 @@ export default function HomeDashboard({ profile, balance }: { profile: UserProfi
 
   const profileRows: Array<[string, string, string]> = [
     ['Display Name', name, 'dashboard-display-name'],
+    ['Email', email ?? '', 'dashboard-email'],
     ['Gender', profile.gender, 'dashboard-gender'],
     ['Date of Birth', profile.dateOfBirth, 'dashboard-date-of-birth'],
     ['Weight', profile.weight, 'dashboard-weight'],
@@ -44,7 +72,7 @@ export default function HomeDashboard({ profile, balance }: { profile: UserProfi
 
       <div className="dash-grid">
         <div className="dash-col">
-          {/* AC-12: real ledger balance from the API (250 after the welcome bonus) */}
+          {/* AC-5/AC-6: real ledger balance from the API, refetched on load */}
           <div className="points-card">
             <div>
               <p className="pts-label">Point Balance</p>
@@ -67,6 +95,18 @@ export default function HomeDashboard({ profile, balance }: { profile: UserProfi
           </div>
 
           <div className="card profile-card">
+            <div className="profile-card-head">
+              <h3>Profile</h3>
+              {/* AC-1/AC-3: Edit Profile affordance */}
+              <button
+                type="button"
+                className="btn-outline edit-profile-button"
+                data-testid="edit-profile-button"
+                onClick={onEditProfile}
+              >
+                Edit Profile
+              </button>
+            </div>
             <dl className="profile-list">
               {profileRows.map(([label, value, testId]) => (
                 <div className="profile-row" key={testId}>
@@ -81,7 +121,67 @@ export default function HomeDashboard({ profile, balance }: { profile: UserProfi
         </div>
 
         <div className="dash-col">
-          {/* Visual-only placeholder for a future feature (not new functionality). */}
+          {/* AC-9/AC-10/D7: shown only when points expire within 30 days */}
+          {expiringSoon !== null && (
+            <div className="card expiring-card" data-testid="expiring-soon" role="status">
+              <div className="expiring-icon" aria-hidden="true">
+                <svg fill="none" stroke="#b45309" strokeWidth="2" viewBox="0 0 24 24">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+              </div>
+              <div>
+                <p className="expiring-title">Points expiring soon</p>
+                <p className="expiring-body">
+                  <strong data-testid="expiring-soon-total">
+                    {expiringSoon.total.toLocaleString('en-US')} PTS
+                  </strong>{' '}
+                  expire on{' '}
+                  <strong data-testid="expiring-soon-date">
+                    {formatDatePart(expiringSoon.earliest_expires_at)}
+                  </strong>
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* AC-7/AC-8/EC-1: newest-first ledger history (D6: all rows) */}
+          <div className="card ledger-card">
+            <h3 className="ledger-title">Point History</h3>
+            {ledger === null ? (
+              // EC-2: API failure — truthful state, never fake rows.
+              <p className="ledger-empty" data-testid="ledger-error">
+                Could not load your point history. Check your connection and reload.
+              </p>
+            ) : ledger.length === 0 ? (
+              <p className="ledger-empty" data-testid="ledger-empty">
+                No transactions yet — earn your first points by completing onboarding or tracking a
+                run.
+              </p>
+            ) : (
+              <ul className="ledger-list" data-testid="ledger-history">
+                {ledger.map((entry) => (
+                  <li className="ledger-row" key={entry.id} data-testid="ledger-row">
+                    <div className="ledger-main">
+                      <span className="ledger-reason">{entry.reason}</span>
+                      <span className="ledger-date">{formatDatePart(entry.created_at)}</span>
+                    </div>
+                    <span
+                      className={entry.delta >= 0 ? 'ledger-delta credit' : 'ledger-delta debit'}
+                      data-testid="ledger-row-delta"
+                    >
+                      {formatSignedDelta(entry.delta)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* D3: weekly-goal progress is a 0% placeholder until run tracking ships */}
           <div className="card empty-card">
             <div className="empty-icon" aria-hidden="true">
               <svg fill="none" stroke="#4f46e5" strokeWidth="2" viewBox="0 0 24 24">
@@ -96,18 +196,6 @@ export default function HomeDashboard({ profile, balance }: { profile: UserProfi
               </div>
               <p className="goal-hint">{goalHint}</p>
             </div>
-          </div>
-
-          {/* Visual-only placeholder for a future feature (not new functionality). */}
-          <div className="card empty-card">
-            <div className="empty-icon" aria-hidden="true">
-              <svg fill="none" stroke="#4f46e5" strokeWidth="2" viewBox="0 0 24 24">
-                <path d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
-              </svg>
-            </div>
-            <h3>Reward Catalog coming soon</h3>
-            <p>Browse rewards you can claim with your points — the catalog is on its way.</p>
-            <span className="empty-badge">Coming soon</span>
           </div>
         </div>
       </div>
