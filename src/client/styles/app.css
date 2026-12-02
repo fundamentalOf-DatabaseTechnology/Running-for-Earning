@@ -78,38 +78,178 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
 }
 
 /* ============================================================
-   SITE NAVBAR (dashboard only — hidden during onboarding, which
-   uses the design's own dark top bar inside the card)
+   AUTHENTICATED APP SHELL (mockup VIEW 3): dark left sidebar on
+   lg+ (brand, live balance pill, primary nav, user card), sticky
+   mobile header + nav pills below lg. Token-based only.
    ============================================================ */
-.navbar {
-  position: sticky; top: 0; z-index: 20;
-  height: 64px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--slate-200);
+.app-shell { display: flex; flex-direction: column; flex: 1; min-height: 100vh; }
+.app-content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+/* --- Desktop sidebar (lg+) --- */
+.sidebar { display: none; }
+@media (min-width: 1024px) {
+  .app-shell { flex-direction: row; }
+  .mobile-header { display: none; }
+  .sidebar {
+    display: flex; flex-direction: column; justify-content: space-between;
+    position: sticky; top: 0; height: 100vh;
+    width: 256px; flex-shrink: 0;
+    background: var(--slate-950);
+    color: #fff;
+    padding: 20px;
+  }
 }
-.navbar-inner {
-  max-width: var(--content-max); margin: 0 auto; height: 100%;
-  padding: 0 24px;
-  display: flex; align-items: center; justify-content: space-between; gap: 24px;
-}
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: var(--slate-900); }
-.brand-mark {
-  width: 32px; height: 32px; border-radius: var(--radius-xl); flex: none;
-  background: var(--brand-600);
+
+.sidebar-inner { display: flex; flex-direction: column; gap: 32px; }
+.sidebar-brand { display: flex; align-items: center; gap: 12px; padding: 0 8px; }
+.sidebar-brand-mark {
+  width: 40px; height: 40px; border-radius: var(--radius-xl); flex: none;
+  background: var(--sidebar-brand-gradient);
   display: flex; align-items: center; justify-content: center;
+  box-shadow: var(--sidebar-glow);
 }
-.brand-mark svg { width: 16px; height: 16px; }
-.nav-right { display: flex; align-items: center; gap: 20px; }
-.nav-links { display: flex; align-items: center; gap: 8px; }
-.nav-link {
-  font-size: var(--fs-sm); font-weight: 600; color: var(--slate-600);
-  padding: 8px 14px; border-radius: var(--radius-xl);
+.sidebar-brand-mark svg { width: 20px; height: 20px; }
+.sidebar-brand-name {
+  display: block;
+  font-weight: 800; font-size: var(--fs-md);
+  letter-spacing: -0.01em; color: #fff;
+}
+.sidebar-brand-sub { font-family: var(--font-mono); font-size: 11px; color: var(--slate-400); }
+
+/* Live balance pill */
+.sidebar-balance {
+  padding: 16px; border-radius: var(--radius-2xl);
+  background: var(--overlay-white-5);
+  border: 1px solid var(--overlay-white-10);
+}
+.sidebar-balance-top { display: flex; align-items: center; justify-content: space-between; }
+.sidebar-balance-label {
+  font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--slate-400);
+}
+.pulse-dot {
+  width: 8px; height: 8px; border-radius: var(--radius-full);
+  background: var(--volt-400);
+  animation: pulseDot 2s ease-in-out infinite;
+}
+@keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot { animation: none; }
+}
+.sidebar-balance-row { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; }
+.sidebar-balance-value {
+  font-family: var(--font-mono);
+  font-size: 24px; font-weight: 800;
+  color: #fff; line-height: 1.1;
+}
+.sidebar-balance-value.unknown { color: var(--slate-400); }
+.sidebar-balance-unit { font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: 700; color: var(--volt-400); }
+
+/* Primary nav */
+.sidebar-nav { display: flex; flex-direction: column; gap: 6px; }
+.sidebar-nav-item {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 14px; border-radius: var(--radius-xl);
+  font: inherit; font-size: var(--fs-sm); font-weight: 600; text-align: left;
+  color: var(--slate-300); background: transparent; border: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sidebar-nav-item svg { width: 20px; height: 20px; flex: none; }
+.sidebar-nav-item.is-active {
+  background: var(--brand-600); color: #fff;
+  box-shadow: var(--shadow-md);
+}
+/* PO decision: US-04 nav targets are DISABLED placeholders — non-clickable,
+   reduced opacity, cursor-not-allowed. */
+.sidebar-nav-item:disabled { opacity: 0.45; cursor: not-allowed; }
+.soon-badge {
+  margin-left: auto;
+  font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--brand-200);
+  background: var(--overlay-indigo-20);
+  border: 1px solid var(--overlay-indigo-35);
+  border-radius: var(--radius-full);
+  padding: 1px 8px;
+}
+
+/* Sidebar bottom user card */
+.sidebar-footer { border-top: 1px solid var(--slate-800); padding-top: 16px; margin-top: 16px; }
+.sidebar-user { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; }
+.sidebar-user-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sidebar-avatar {
+  width: 36px; height: 36px; flex: none;
+  border-radius: var(--radius-xl);
+  background: var(--brand-600); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: var(--fs-xs);
+}
+.sidebar-user-name {
+  font-size: var(--fs-xs); font-weight: 700; color: #fff;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sidebar-user-sub { font-size: 11px; color: var(--slate-400); }
+.sidebar-logout {
+  padding: 8px; flex: none;
+  border: none; border-radius: var(--radius-xl);
+  background: transparent; color: var(--slate-400); cursor: pointer;
   transition: color 0.15s ease, background-color 0.15s ease;
 }
-.nav-link:hover { color: var(--slate-900); background: var(--slate-100); }
-.nav-link.is-active { color: var(--brand-600); background: var(--brand-50); }
-@media (max-width: 640px) {
-  .nav-links { display: none; }
+.sidebar-logout:hover { color: var(--error-500); background: var(--overlay-white-5); }
+.sidebar-logout svg { width: 16px; height: 16px; }
+
+/* --- Mobile / tablet sticky header (below lg) --- */
+.mobile-header {
+  position: sticky; top: 0; z-index: 30;
+  background: var(--surface);
+  border-bottom: 1px solid var(--slate-200);
+  padding: 12px 16px;
+}
+.mobile-header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mobile-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: var(--fs-md); color: var(--slate-900); }
+.mobile-brand-mark {
+  width: 32px; height: 32px; flex: none;
+  border-radius: var(--radius-xl);
+  background: var(--brand-600); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+}
+.mobile-brand-mark svg { width: 16px; height: 16px; }
+.mobile-actions { display: flex; align-items: center; gap: 8px; }
+.mobile-balance {
+  font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: 800;
+  color: var(--brand-700); background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  border-radius: var(--radius-xl);
+  padding: 5px 10px; white-space: nowrap;
+}
+.mobile-logout {
+  padding: 8px; border: none; border-radius: var(--radius-xl);
+  background: transparent; color: var(--slate-500); cursor: pointer;
+  transition: color 0.15s ease;
+}
+.mobile-logout:hover { color: var(--error-600); }
+.mobile-logout svg { width: 16px; height: 16px; }
+.mobile-nav {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  margin-top: 12px; padding: 4px;
+  background: var(--slate-100); border-radius: var(--radius-xl);
+}
+.mobile-nav-item {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 8px 0;
+  border: none; border-radius: var(--radius-xl);
+  font: inherit; font-size: var(--fs-xs); font-weight: 600;
+  color: var(--slate-600); background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.mobile-nav-item.is-active { background: var(--surface); color: var(--brand-600); box-shadow: var(--shadow-md); }
+.mobile-nav-item:disabled { opacity: 0.45; cursor: not-allowed; }
+.mobile-nav-soon {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--brand-700); background: var(--brand-100);
+  border-radius: var(--radius-full); padding: 0 6px;
 }
 
 /* ============================================================
