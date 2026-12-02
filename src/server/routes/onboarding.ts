@@ -57,11 +57,14 @@ async function fetchBalance(userId: number): Promise<number> {
  * idempotent even under races; the transition check (only when the user
  * was not yet onboarded) is the primary guard. Repeat submissions for an
  * already-onboarded user never reach this.
+ *
+ * KAN-6 (D5/EC-4): the bonus is an EARNING entry, so it carries
+ * expires_at = earned_at + 12 months like every other earned amount.
  */
 async function awardWelcomeBonusOnce(userId: number): Promise<void> {
   await getPool().query(
-    `INSERT INTO point_ledger (user_id, delta, reason)
-     VALUES ($1, $2, $3)
+    `INSERT INTO point_ledger (user_id, delta, reason, expires_at)
+     VALUES ($1, $2, $3, now() + INTERVAL '12 months')
      ON CONFLICT (user_id) WHERE reason = $3 DO NOTHING`,
     [userId, WELCOME_BONUS_POINTS, WELCOME_BONUS_REASON],
   );

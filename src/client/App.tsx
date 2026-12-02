@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import HomeDashboard from './dashboard/HomeDashboard';
-import Navbar from './components/Navbar';
+import ProfileDashboard from './dashboard/ProfileDashboard';
 import OnboardingFlow from './onboarding/OnboardingFlow';
 import LoginForm from './auth/LoginForm';
 import { fetchCurrentUser, logoutRequest, type AuthUser } from './auth/api';
@@ -190,13 +189,15 @@ function AuthenticatedApp({
     );
   }
 
+  // KAN-6 (US-03): the dashboard owns its data via the session-guarded
+  // GET /api/profile (profile + balance + ledger + expiring-soon), keeping
+  // AC-6 refetch-on-load and the EC-2 em-dash fallback for API failures.
   return (
-    <>
-      <Navbar dashboardActive onLogout={onLogout} />
-      <main className="app-main">
-        <HomeDashboard profile={profile ?? emptyProfile()} balance={balance} />
-      </main>
-    </>
+    <ProfileDashboard
+      initialProfile={profile ?? emptyProfile()}
+      initialBalance={balance}
+      onLogout={onLogout}
+    />
   );
 }
 

@@ -11,8 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "test": "vitest run",
-    "seed": "tsx server/seed.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "cors": "^2.8.5",
