@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BRD v1.1 — Running & Rewards Application (MVP)</title>
+    <title>BRD v1.2 — Running & Rewards Application (MVP)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Inter & JetBrains Mono Fonts -->
@@ -94,11 +94,11 @@
                     <div>
                         <div class="flex items-center gap-2">
                             <span class="font-bold text-slate-900 text-sm sm:text-base tracking-tight">Running & Rewards App</span>
-                            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
-                                Draft for Review
+                            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                Delivered (as-built)
                             </span>
                         </div>
-                        <p class="text-xs text-slate-500 hidden sm:block">Business Requirements Document (BRD) &bull; v1.1</p>
+                        <p class="text-xs text-slate-500 hidden sm:block">Business Requirements Document (BRD) &bull; v1.2</p>
                     </div>
                 </div>
 
@@ -221,7 +221,7 @@
                         </div>
                         <div class="p-4 sm:px-6">
                             <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Document Version</p>
-                            <p class="mt-1 text-sm font-mono font-semibold text-slate-900">1.1</p>
+                            <p class="mt-1 text-sm font-mono font-semibold text-slate-900">1.2</p>
                         </div>
                         <div class="p-4 sm:px-6">
                             <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Author</p>
@@ -230,9 +230,9 @@
                         <div class="p-4 sm:px-6">
                             <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Status</p>
                             <div class="mt-1">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                    Draft for Review
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                    Delivered (as-built)
                                 </span>
                             </div>
                         </div>
@@ -447,9 +447,14 @@
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-brand-100 text-brand-700 shrink-0 w-fit">FR-1.4</span>
-                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Session Management:</strong> JWT access tokens shall persist sessions securely until explicit logout or token expiration.</p>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Session Management:</strong> Sessions shall persist securely until explicit logout or expiration. <em class="text-slate-500">(As-built, per ADR-0004: server-side sessions — the httpOnly cookie holds only an opaque token, validated against the <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">sessions</code> table on every request; sliding 24-hour expiry; logout destroys the session. No JWT in the MVP stack. Related: scrypt password hashing, ADR-0005; DB-backed login lockout, ADR-0006.)</em></p>
                             </div>
                         </div>
+                    </div>
+
+                    <div class="mt-4 p-4 rounded-xl bg-brand-50/60 border border-brand-100 text-sm text-slate-700">
+                        <strong class="text-brand-700">Implementation note (v1.2 — KAN-4 delivered):</strong>
+                        Registration (Create Account) and login are delivered per FR-1.1/FR-1.2, with the password policy enforced live client-side and re-validated server-side. Sessions are <em>server-side</em>: the httpOnly cookie carries only an opaque token validated against the <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">sessions</code> table on every request (sliding 24-hour expiry; logout destroys the session) — no JWT in the MVP stack (ADR-0004). Passwords are scrypt-hashed (ADR-0005); lockout is DB-backed (5 consecutive failures → 15-minute lock, counter resets on success; ADR-0006); login errors are account-enumeration-safe. Email verification and SSO are out of scope in MVP.
                     </div>
 
                     <!-- 4.2 Onboarding Flow -->
@@ -465,7 +470,7 @@
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 shrink-0 w-fit">FR-2.2</span>
-                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Value Proposition Carousel:</strong> 3 swipeable screens highlighting app benefits (Track Runs, Earn Points, Claim Rewards) with a "Skip" option.</p>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Value Proposition Carousel:</strong> 3 swipeable screens highlighting app benefits (Track Runs, Earn Points, Claim Rewards) with a "Skip" option. <em class="text-slate-500">(As-built, per KAN-5: single-panel slide carousel with dots and Back/Next navigation — the web mapping of "swipeable"; Skip advances to the profile form, not out of onboarding.)</em></p>
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 shrink-0 w-fit">FR-2.3</span>
@@ -482,6 +487,11 @@
                         </div>
                     </div>
 
+                    <div class="mt-4 p-4 rounded-xl bg-emerald-50/60 border border-emerald-100 text-sm text-slate-700">
+                        <strong class="text-emerald-700">Implementation note (v1.2 — KAN-5 delivered):</strong>
+                        Onboarding (FR-2.1–FR-2.5) is delivered with two approved spec changes: (1) permissions are non-blocking toggle switches (Fitness Tracking, Push Notifications — default ON) with "Skipped — you can enable later in Settings" feedback, replacing Enable/Not-now buttons; finishing onboarding never requires a permission to be enabled (at most one re-prompt later at a natural point, optional in MVP); (2) completing onboarding grants a one-time +250 Welcome Bonus recorded in the point ledger (exactly once per user, race-safe via a partial unique index — ADR-0007), so a newly onboarded user's balance is 250 PTS (FR-3.2). "Skip" skips the carousel only and advances to the profile form; abandoning mid-form leaves <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">is_onboarded = false</code> and onboarding resumes at the next login (§5 Incomplete Onboarding).
+                    </div>
+
                     <!-- 4.3 User Profile & Running Point Balance -->
                     <div id="sec-4-3" class="scroll-mt-24 space-y-3">
                         <h3 class="text-base font-bold text-slate-900 flex items-center gap-2 pb-2 border-b border-slate-100">
@@ -495,7 +505,7 @@
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.2</span>
-                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Balance Display:</strong> Prominently display Available Running Points (e.g., <span class="font-mono font-semibold text-slate-900">1,250 PTS</span>) in real time.</p>
+                                <p class="text-sm text-slate-700"><strong class="text-slate-900">Point Balance Display:</strong> Prominently display Available Running Points (e.g., <span class="font-mono font-semibold text-slate-900">1,250 PTS</span>) in real time. <em class="text-slate-500">(As-built, per KAN-5/KAN-6: the displayed balance is always the computed SUM of the user's point_ledger deltas — including the once-only +250 Welcome Bonus and expiry-adjustment entries; the "1,250 PTS" figure is a design example only and is never rendered as fake data — the UI shows an em dash when the balance is unavailable.)</em></p>
                             </div>
                             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
                                 <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 shrink-0 w-fit">FR-3.3</span>
@@ -548,6 +558,10 @@
                                 <p class="text-sm text-slate-700"><strong class="text-slate-900">My Rewards Wallet:</strong> Redeemed items appear under a "My Rewards" tab with status (Active, Used, Expired).</p>
                             </div>
                         </div>
+                    </div>
+                    <div class="mt-4 p-4 rounded-xl bg-purple-50/60 border border-purple-100 text-sm text-slate-700">
+                        <strong class="text-purple-700">Implementation note (v1.2 — KAN-7 delivered):</strong>
+                        Redemption (FR-4.1–FR-4.5) is delivered as specified, with the approved product-owner decisions D1–D5: per-item voucher validity in days (<code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">voucher_valid_days</code>, D1); mandatory shipping address collected for physical items only (D2); a 12-item photographic reward catalog (D3); QR codes on wallet vouchers (D4); item photos on wallet vouchers (D5). The redeem endpoint is session-guarded and executes one atomic database transaction: row-locked re-validation of balance and stock server-side, exactly one immutable <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">point_ledger</code> deduction row, a guarded stock decrement, and unique Redemption ID (<code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">RDM-#####</code>) / Voucher Code (<code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">RUN-XXX-####</code>) with collision retry — any failure rolls the transaction back with no point loss (ADR-0009). Voucher status (Active / Used / Expired) is computed on read, never persisted (ADR-0008); a committed (user, idempotency-key) replay returns the original voucher, so retries and network drops never double-charge points.
                     </div>
                 </section>
 
@@ -726,7 +740,7 @@
                             <div>
                                 <h3 class="font-bold text-slate-900 text-sm">Performance</h3>
                                 <p class="text-sm text-slate-600 mt-1">
-                                    Profile and Reward Catalog APIs must respond in <span class="font-mono font-semibold text-slate-900">less than 500 ms</span> under standard load.
+                                    Profile and Reward Catalog APIs must respond in <span class="font-mono font-semibold text-slate-900">less than 500 ms</span> under standard load. <em class="text-slate-500">(As-built, v1.2: verified by QA spot timing — catalog, item-detail, wallet, and redeem-confirm endpoints all responded far under 500 ms; spot timing only, not a hard CI gate in MVP.)</em>
                                 </p>
                             </div>
                         </div>
@@ -738,7 +752,7 @@
                             <div>
                                 <h3 class="font-bold text-slate-900 text-sm">Auditability</h3>
                                 <p class="text-sm text-slate-600 mt-1">
-                                    Every point addition or deduction must create an immutable audit record in the <code class="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-xs text-slate-800">point_transactions</code> table.
+                                    Every point addition or deduction must create an immutable audit record in the <code class="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-xs text-slate-800">point_ledger</code> table. <em class="text-slate-500">(As-built, v1.2: the ledger is append-only — no UPDATE/DELETE of point rows, ADR-0003; expiry is settled via idempotent, race-safe <code class="px-1.5 py-0.5 rounded bg-slate-200 font-mono text-xs text-slate-800">expiry_adjustment</code> rows, ADR-0007; redemption is an atomic, idempotent transaction with rollback, ADR-0009.)</em>
                                 </p>
                             </div>
                         </div>
@@ -779,11 +793,15 @@
   <span class="text-sky-400 font-semibold">Then</span> the <span class="text-emerald-300">"Redeem"</span> button is disabled and displays <span class="text-emerald-300">"Need 300 more points"</span>.</code></pre>
                         </div>
                     </div>
+                    <div class="mt-6 p-4 rounded-xl bg-brand-50/60 border border-brand-100 text-sm text-slate-700">
+                        <strong class="text-brand-700">As-built status (v1.2):</strong>
+                        All four user stories are delivered and QA-verified — US-01 Login &amp; Registration (KAN-4), US-02 Onboarding (KAN-5), US-03 Profile &amp; Point Balance (KAN-6), US-04 Point Redemption (KAN-7) — with <span class="font-mono font-semibold text-slate-900">202/202 tests passing</span> and lint clean. Architecture decisions are recorded in ADR-0001–ADR-0012 (<code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">project-docs/adr/index.html</code>); the specification and technical-documentation deliverables (KAN-8) are <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">running_earning_specification.html</code> / <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">running_earning_documentation.html</code>. Known follow-up: <code class="px-1.5 py-0.5 rounded bg-slate-200/80 font-mono text-xs text-slate-800">GET /api/users/:id</code> does not yet enforce a session check (hardening ticket recommended).
+                    </div>
                 </section>
 
                 <!-- Document Footer -->
                 <footer class="text-center text-xs text-slate-400 py-4">
-                    End of Document &bull; Running & Rewards Application (MVP) BRD v1.1
+                    End of Document &bull; Running & Rewards Application (MVP) BRD v1.2
                 </footer>
             </main>
         </div>
