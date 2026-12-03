@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { BrandSplash } from '@/components/BrandSplash';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider, useAuth } from '@/lib/auth';
@@ -14,9 +14,10 @@ function RootNavigator() {
   // "/" resolves to the right screen on a cold start (no login flash).
   if (isLoading) {
     return (
-      <View style={[styles.loading, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.accent} />
-      </View>
+      <>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <BrandSplash />
+      </>
     );
   }
 
@@ -51,11 +52,3 @@ export default function RootLayout() {
     </ThemeProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});

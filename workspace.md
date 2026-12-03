@@ -56,6 +56,8 @@ frontend/
   src/services/api.ts           single API surface (base URL + typed fetchers)
   components/AuthShell.tsx      gradient header, Field (with show/hide + inline error),
                                PrimaryButton, FormBanner, FooterLink — shared by auth screens
+  components/BrandSplash.tsx    branded splash while the stored session is restored
+  assets/                       bolt icon, light/dark splash marks, favicon, adaptive icon (app.json)
   src/lib/                      auth context, storage, theme palette, formatters, validation, geo, location
   src/context/ThemeContext.tsx  dark/light mode
   src/i18n/                     provider + en.json / de.json

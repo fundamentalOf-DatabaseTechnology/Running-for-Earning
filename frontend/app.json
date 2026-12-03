@@ -1,26 +1,30 @@
 {
   "expo": {
-    "name": "frontend",
-    "slug": "frontend",
+    "name": "Running for Earning",
+    "slug": "running-for-earning",
     "version": "1.0.0",
     "scheme": "runningforearning",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#f4f7fb",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#4f7df9",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Running for Earning",
+      "shortName": "RunEarn",
+      "themeColor": "#4f7df9",
+      "backgroundColor": "#f4f7fb"
     },
     "plugins": [
       "expo-router",
@@ -30,6 +34,19 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Allow Running-for-Earning to use your location to track your runs."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#f4f7fb",
+          "dark": {
+            "image": "./assets/splash-icon-dark.png",
+            "backgroundColor": "#0f1522"
+          }
         }
       ]
     ]
