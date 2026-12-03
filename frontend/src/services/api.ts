@@ -5,7 +5,8 @@ export const API_BASE_URL = 'http://localhost:5000';
 export type Role = 'admin' | 'runner' | 'third_party';
 
 export type AuthUser = {
-  id: string;
+  id?: string;
+  _id?: string;
   username: string;
   email: string;
   role: Role;
@@ -77,6 +78,38 @@ export type LogActivityResult = {
   points: number | null;
 };
 
+export type MembershipStatus = 'pending' | 'approved' | 'rejected';
+
+export type OrganizationSummary = {
+  id: string;
+  name: string;
+  description: string;
+  logoUrl: string | null;
+  creatorId: string;
+  creatorUsername: string;
+  memberCount: number;
+};
+
+export type OrganizationMemberInfo = {
+  id: string;
+  status: MembershipStatus;
+  joinedAt: string;
+  username: string;
+  avatarUrl: string | null;
+};
+
+export type OrganizationDetail = {
+  organization: OrganizationSummary;
+  members: OrganizationMemberInfo[];
+  myStatus: MembershipStatus | null;
+};
+
+export type NewOrganization = {
+  name: string;
+  description?: string;
+  logoUrl?: string;
+};
+
 export type RecentActivity = {
   _id: string;
   distanceKm: number;
@@ -98,7 +131,7 @@ export class ApiError extends Error {
 }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   token?: string | null;
 };
@@ -164,6 +197,18 @@ export function postJson<TResponse>(
 
 export function getJson<TResponse>(path: string, token?: string | null): Promise<TResponse> {
   return request<TResponse>(path, { method: 'GET', token });
+}
+
+export function putJson<TResponse>(
+  path: string,
+  body: unknown,
+  token?: string | null
+): Promise<TResponse> {
+  return request<TResponse>(path, { method: 'PUT', body, token });
+}
+
+export function delJson<TResponse>(path: string, token?: string | null): Promise<TResponse> {
+  return request<TResponse>(path, { method: 'DELETE', token });
 }
 
 const EMPTY_STATS: RunnerStats = {
@@ -285,4 +330,127 @@ export async function logActivity(
     earnedPoints,
     points: typeof data.points === 'number' ? data.points : null,
   };
+}
+
+type OrganizationPayload = {
+  _id: string;
+  name: string;
+  description?: string;
+  logoUrl?: string;
+  createdBy?: string | { _id?: string; username?: string };
+  memberCount?: number;
+};
+
+type MemberPayload = {
+  _id: string;
+  status: MembershipStatus;
+  joinedAt: string;
+  userId?: string | { _id?: string; username?: string; avatarUrl?: string | null };
+};
+
+function toOrganizationSummary(organization: OrganizationPayload): OrganizationSummary {
+  const creator =
+    organization.createdBy && typeof organization.createdBy === 'object'
+      ? organization.createdBy
+      : null;
+
+  return {
+    id: organization._id,
+    name: organization.name,
+    description: organization.description ?? '',
+    logoUrl: organization.logoUrl ?? null,
+    creatorId:
+      creator?._id ?? (typeof organization.createdBy === 'string' ? organization.createdBy : ''),
+    creatorUsername: creator?.username ?? '',
+    memberCount: organization.memberCount ?? 0,
+  };
+}
+
+function toMemberInfo(member: MemberPayload): OrganizationMemberInfo {
+  const user = member.userId && typeof member.userId === 'object' ? member.userId : null;
+
+  return {
+    id: member._id,
+    status: member.status,
+    joinedAt: member.joinedAt,
+    username: user?.username ?? '',
+    avatarUrl: user?.avatarUrl ?? null,
+  };
+}
+
+export async function fetchOrganizations(
+  token?: string | null
+): Promise<OrganizationSummary[]> {
+  const data = await getJson<OrganizationPayload[] | { organizations?: OrganizationPayload[] }>(
+    '/api/organizations',
+    token
+  );
+  const list = Array.isArray(data) ? data : data.organizations ?? [];
+
+  return list.map(toOrganizationSummary);
+}
+
+export async function fetchOrganization(
+  token: string | null | undefined,
+  id: string
+): Promise<OrganizationDetail> {
+  const data = await getJson<{
+    organization: OrganizationPayload;
+    members?: MemberPayload[];
+    myStatus?: MembershipStatus | null;
+  }>(`/api/organizations/${id}`, token);
+
+  return {
+    organization: toOrganizationSummary(data.organization),
+    members: (data.members ?? []).map(toMemberInfo),
+    myStatus: data.myStatus ?? null,
+  };
+}
+
+export async function createOrganization(
+  token: string | null | undefined,
+  input: NewOrganization
+): Promise<OrganizationSummary> {
+  const data = await postJson<{ organization: OrganizationPayload }>(
+    '/api/organizations',
+    input,
+    token
+  );
+
+  return toOrganizationSummary(data.organization);
+}
+
+export function joinOrganization(
+  token: string | null | undefined,
+  id: string
+): Promise<unknown> {
+  return postJson(`/api/organizations/${id}/join`, {}, token);
+}
+
+export async function fetchJoinRequests(
+  token: string | null | undefined,
+  id: string
+): Promise<OrganizationMemberInfo[]> {
+  const data = await getJson<{ requests?: MemberPayload[] }>(
+    `/api/organizations/${id}/requests`,
+    token
+  );
+
+  return (data.requests ?? []).map(toMemberInfo);
+}
+
+export function decideJoinRequest(
+  token: string | null | undefined,
+  id: string,
+  memberId: string,
+  status: 'approved' | 'rejected'
+): Promise<unknown> {
+  return putJson(`/api/organizations/${id}/requests/${memberId}`, { status }, token);
+}
+
+export function leaveOrganization(
+  token: string | null | undefined,
+  id: string
+): Promise<unknown> {
+  return delJson(`/api/organizations/${id}/leave`, token);
 }

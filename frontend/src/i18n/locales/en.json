@@ -48,8 +48,7 @@
     "sessionExpired": "Your session expired. Please log in again.",
     "genericError": "Could not complete the redemption. Please try again."
   },
-  "logRun": {
-    "title": "Log run",
+  "logRun": {    "title": "Log run",
     "distance": "Distance",
     "duration": "Duration",
     "pace": "Average pace (optional)",

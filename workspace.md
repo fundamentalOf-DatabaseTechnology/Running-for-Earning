@@ -24,8 +24,8 @@ Runners log runs, earn points, and redeem them for products created by third-par
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption
-  routes/                       auth, users, activities, products, redemptions
+  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember
+  routes/                       auth, users, activities, products, redemptions, organizations
   scripts/seed-products.js      demo partner + runner + product catalogue
 frontend/
   src/app/                      Expo Router screens (every file is a route)
@@ -113,6 +113,15 @@ Index `{ isActive, stock, pointsCost }`.
 `status` (`pending` | `completed` | `cancelled`, default `completed`).
 Index `{ userId: 1, createdAt: -1 }`.
 
+**Organization** — `name`, `description`, `logoUrl`, `createdBy` → User (admin or
+third_party). Created together with an approved membership for its creator.
+
+**OrganizationMember** — `organizationId`, `userId`, `status`
+(`pending` | `approved` | `rejected`, default `pending`), `joinedAt`.
+Unique compound index `{ organizationId: 1, userId: 1 }` — one record per
+user per organization, so a rejected member re-applies by flipping the existing
+record back to `pending` rather than inserting a new one.
+
 All schemas use `timestamps: true` and `module.exports`.
 
 ---
@@ -133,6 +142,13 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /products/mine`     | third_party   | `{ products }` — caller's own, newest first, includes inactive |
 | `POST /redemptions`      | runner        | 201 `{ success, remainingPoints, redemption }` |
 | `GET /redemptions/my`    | runner        | `{ redemptions }`, newest first, product populated |
+| `POST /organizations`    | admin, third_party | 201 `{ organization }`; creator auto-added as approved member |
+| `GET /organizations`     | any           | `{ organizations }` with `createdBy.username` and `memberCount` (approved only) |
+| `GET /organizations/:id` | any           | `{ organization, members, myStatus }`; members are approved only |
+| `POST /organizations/:id/join` | runner   | 201 `{ member }` pending; 409 if already member or pending; a rejected member re-applies by flipping to pending |
+| `GET /organizations/:id/requests` | admin or creator | `{ requests }` — pending only, user populated with username/email |
+| `PUT /organizations/:id/requests/:memberId` | admin or creator | body `{ status: "approved" \| "rejected" }` → `{ member }` |
+| `DELETE /organizations/:id/leave` | any member | `{ success, message }`; 404 when not a member |
 
 Validation outcomes: `400` bad input / insufficient points, `401` missing or
 invalid token, `403` wrong role, `404` unknown or inactive product,
@@ -162,10 +178,17 @@ charged with the balance check inside the filter (`points: { $gte: cost }`).
 If the charge fails, stock is restored; if the record insert fails, both are
 refunded. Verified: 3 parallel redemptions against stock 2 → exactly 2 succeed.
 
-**Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`.
-`requireAuth` verifies the Bearer token and attaches the user;
+**Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`. `requireAuth` verifies the Bearer token and attaches the user;
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
 (always returned the first user) was removed — it made role checks meaningless.
+
+**Organizations** — joining is request-based: a runner creates a `pending`
+record, an admin or the organization's creator approves or rejects it, and only
+`approved` records appear in the member list and `memberCount`. A rejected
+runner can apply again; because of the unique `{ organizationId, userId }`
+index the same record is flipped back to `pending`. Creating an organization
+inserts the creator's approved membership, and the organization is deleted
+again if that insert fails.
 
 ---
 
