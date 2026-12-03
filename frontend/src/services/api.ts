@@ -75,19 +75,23 @@ export type NewProduct = {
   stock: number;
 };
 
-export type RedemptionStatus = 'pending' | 'completed' | 'cancelled';
+export type RedemptionStatus = 'active' | 'used' | 'expired';
 
 export type Redemption = {
   _id: string;
   pointsSpent: number;
   status: RedemptionStatus;
+  voucherCode: string;
+  usedAt: string | null;
   createdAt: string;
   productId: { _id: string; name: string; imageUrl?: string; pointsCost: number } | null;
 };
 
 export type RedeemResult = {
   success: boolean;
+  replayed: boolean;
   remainingPoints: number;
+  redemption: Redemption;
 };
 
 export type LogActivityInput = {
@@ -321,9 +325,14 @@ export async function createProduct(
 
 export function redeemProduct(
   token: string | null | undefined,
-  productId: string
+  productId: string,
+  idempotencyKey: string
 ): Promise<RedeemResult> {
-  return postJson<RedeemResult>('/api/redemptions', { productId }, token);
+  return postJson<RedeemResult>(
+    '/api/redemptions',
+    { productId, idempotencyKey },
+    token
+  );
 }
 
 export async function fetchMyRedemptions(

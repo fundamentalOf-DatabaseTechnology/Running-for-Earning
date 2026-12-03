@@ -42,6 +42,7 @@
     "redeeming": "Redeeming…",
     "successTitle": "Redeemed!",
     "successBody": "You have %{points} points left.",
+    "successVoucher": "Voucher code: %{code}.",
     "insufficientPoints": "You do not have enough points for this reward.",
     "outOfStockError": "This reward just went out of stock.",
     "productGone": "This reward is no longer available.",
@@ -71,10 +72,11 @@
     "emptyHint": "Redeem your first reward from the Redeem tab.",
     "pointsSpent": "%{count} pts",
     "unknownProduct": "Product removed",
+    "voucher": "Voucher %{code}",
     "status": {
-      "completed": "Completed",
-      "pending": "Pending",
-      "cancelled": "Cancelled"
+      "active": "Active",
+      "used": "Used",
+      "expired": "Expired"
     }
   },
   "products": {

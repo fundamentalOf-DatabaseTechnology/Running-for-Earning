@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -17,10 +17,12 @@ import { formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import { fetchMyRedemptions, type Redemption, type RedemptionStatus } from '@/services/api';
 
-const STATUS_ICONS: Record<RedemptionStatus, 'checkmark-circle' | 'time-outline' | 'close-circle'> = {
-  completed: 'checkmark-circle',
-  pending: 'time-outline',
-  cancelled: 'close-circle',
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
+
+const STATUS_ICONS: Record<RedemptionStatus, IoniconName> = {
+  active: 'ticket',
+  used: 'checkmark-done-circle',
+  expired: 'close-circle',
 };
 
 export default function RedemptionHistoryScreen() {
@@ -172,9 +174,9 @@ function RedemptionRow({ redemption, colors, title }: RedemptionRowProps) {
   const { t, language } = useI18n();
 
   const statusColor =
-    redemption.status === 'completed'
+    redemption.status === 'active'
       ? colors.accent
-      : redemption.status === 'cancelled'
+      : redemption.status === 'expired'
         ? colors.danger
         : colors.muted;
 
@@ -192,6 +194,12 @@ function RedemptionRow({ redemption, colors, title }: RedemptionRowProps) {
           {formatRunDate(redemption.createdAt, language)} ·{' '}
           {t('redemptions.pointsSpent', { count: redemption.pointsSpent })}
         </Text>
+        <View style={styles.voucherRow}>
+          <Ionicons name="qr-code-outline" size={13} color={colors.muted} />
+          <Text style={[styles.voucherText, { color: colors.muted }]} numberOfLines={1}>
+            {t('redemptions.voucher', { code: redemption.voucherCode })}
+          </Text>
+        </View>
       </View>
 
       <Text style={[styles.statusText, { color: statusColor }]}>
@@ -304,6 +312,18 @@ const styles = StyleSheet.create({
   rowMeta: {
     fontSize: 12,
     marginTop: 3,
+  },
+  voucherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 5,
+  },
+  voucherText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.4,
   },
   statusText: {
     fontSize: 12,

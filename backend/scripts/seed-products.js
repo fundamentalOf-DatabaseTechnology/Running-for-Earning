@@ -12,6 +12,7 @@ require('dotenv').config();
 
 const User = require('../models/User');
 const Product = require('../models/Product');
+const PointLedger = require('../models/PointLedger');
 
 const SALT_ROUNDS = 10;
 
@@ -29,7 +30,6 @@ const RUNNER = {
   role: 'runner',
   points: 500
 };
-
 const PRODUCTS = [
   {
     name: 'Performance Running Socks',
@@ -54,14 +54,14 @@ const PRODUCTS = [
   }
 ];
 
-async function upsertUser({ username, email, password, role, points }) {
+async function upsertUser({ username, email, password, role }) {
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
 
   return User.findOneAndUpdate(
     { email },
     {
       $set: { username, role },
-      $setOnInsert: { password: passwordHash, points: points ?? 0 }
+      $setOnInsert: { password: passwordHash }
     },
     { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
@@ -75,15 +75,6 @@ async function main() {
 
   await mongoose.connect(uri);
 
-  // Users created before the points field existed have no value to decrement.
-  const backfilled = await User.updateMany(
-    { points: { $exists: false } },
-    { $set: { points: 0 } }
-  );
-  if (backfilled.modifiedCount > 0) {
-    console.log(`Backfilled points for ${backfilled.modifiedCount} existing user(s)`);
-  }
-
   const partner = await upsertUser(PARTNER);
   const runner = await upsertUser(RUNNER);
 
@@ -96,11 +87,14 @@ async function main() {
     console.log(`Product ready: ${product.name} (${product.pointsCost} pts, stock ${product.stock})`);
   }
 
-  // Top the demo runner back up so repeated seeding stays usable.
-  await User.updateOne(
-    { _id: runner._id, points: { $lt: RUNNER.points } },
-    { $set: { points: RUNNER.points } }
-  );
+    // Reset the demo runner's ledger so repeated seeding starts from the same
+    // balance, and record it as a single grant entry.
+    await PointLedger.deleteMany({ userId: runner._id });
+    await PointLedger.create({
+      userId: runner._id,
+      delta: RUNNER.points,
+      reason: 'seed_grant'
+    });
 
   console.log('\nTest accounts');
   console.log(`  third_party  ${PARTNER.email} / ${PARTNER.password}`);

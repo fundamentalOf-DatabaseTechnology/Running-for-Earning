@@ -24,11 +24,15 @@ Runners log runs, earn points, and redeem them for products created by third-par
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment
+  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment, PointLedger
   routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, admin
   scripts/seed-products.js      demo partner + runner + product catalogue
   scripts/seed-user-data.js     fills one account with runs, routes, splits,
                                 reactions, comments, a club and an event
+  scripts/migrate-legacy-points.js  one-off: legacy User.points → PointLedger
+  scripts/backfill-redemptions.js   one-off: vouchers + idempotency for old rows
+  scripts/check-redemption-flow.js  redemption E2E check against a dev server
+  utils/ledger.js               getBalance / getBalances / addEntry
 frontend/
   src/app/                      Expo Router screens (every file is a route)
     _layout.tsx                 Theme > I18n > Auth providers, Stack.Protected
@@ -70,6 +74,11 @@ node server.js      # or: npm start  -> http://localhost:5000
 
 Health check: `GET /health` → `{ "status": "ok", "db": "connected" }`.
 
+With the server running against a dev database, `node scripts/check-redemption-flow.js`
+exercises the redemption path (idempotent replay, last-unit stock, 5-way
+concurrency, same-key concurrency, ledger consistency) and cleans up after
+itself.
+
 ### Frontend
 
 ```powershell
@@ -109,8 +118,17 @@ currently `http://localhost:5000`.
 
 **User** — `username`, `email` (unique, lowercased), `password` (bcrypt, 10 rounds),
 `role` (`admin` | `runner` | `third_party`, default `runner`), `avatarUrl`,
-`stats { totalRuns, totalDistanceKm, totalTimeMinutes }`, `points` (default 0).
-`toJSON()` strips `password`.
+`stats { totalRuns, totalDistanceKm, totalTimeMinutes }`, `isBanned`, `bannedAt`.
+`toJSON()` strips `password`. There is **no `points` field** — balances live in
+the ledger below.
+
+**PointLedger** — append-only balance history: `userId` → User, `delta`
+(signed number), `reason` (`welcome_bonus`, `run_earned`, `redemption`,
+`redemption_refund`, `legacy_backfill`, `seed_grant`), `createdAt`.
+Indexes `{ userId: 1 }` and `{ userId: 1, createdAt: -1 }`.
+`utils/ledger.js` exposes `getBalance(userId)` (aggregation
+`$match` → `$group { $sum: '$delta' }`), `getBalances(userIds)` for list
+endpoints and `addEntry(userId, delta, reason)`.
 
 **Activity** — `userId`, `distanceKm`, `durationMinutes`, `averagePace` (string `m:ss`),
 `routeGeoJSON` (GeoJSON LineString or null), `splits` (`[{ km, pace }]`, one per
@@ -124,9 +142,11 @@ out of `/activities/recent` and `/feed`.
 `stock` (>= 0), `createdBy` → User, `isActive`.
 Index `{ isActive, stock, pointsCost }`.
 
-**Redemption** — `userId`, `productId`, `pointsSpent`,
-`status` (`pending` | `completed` | `cancelled`, default `completed`).
-Index `{ userId: 1, createdAt: -1 }`.
+**Redemption** — `userId`, `productId`, `pointsSpent`, `idempotencyKey`,
+`voucherCode` (unique, `RDM-XXXXXXXX`), `usedAt` (default `null`),
+`status` (`active` | `used` | `expired`, default `active`).
+Indexes: unique `{ userId: 1, idempotencyKey: 1 }` (one redemption per retry
+token), unique `{ voucherCode: 1 }`, and `{ userId: 1, createdAt: -1 }`.
 
 **Organization** — `name`, `description`, `logoUrl`, `createdBy` → User (admin or
 third_party). Created together with an approved membership for its creator.
@@ -165,14 +185,14 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | ------------------------ | ------------- | --------- |
 | `POST /auth/register`    | public        | 201 `{ token, user }`; 409 duplicate email |
 | `POST /auth/login`       | public        | 200 `{ token, role, user }` |
-| `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt } }` — `points` is on `user` |
+| `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt }, points, balance }` — balance is computed from the ledger |
 | `GET /activities/recent` | any           | `{ activities }`, newest 5 |
-| `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points }`; optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
+| `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points, balance }`; optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
 | `GET /activities/:id/route` | owner or admin | `{ routeGeoJSON, splits }` only; 403 for anyone else |
 | `POST /products`         | third_party   | 201 `{ product }` |
 | `GET /products`          | runner        | `{ products }` — active, `stock > 0`, sorted by `pointsCost` |
 | `GET /products/mine`     | third_party   | `{ products }` — caller's own, newest first, includes inactive |
-| `POST /redemptions`      | runner        | 201 `{ success, remainingPoints, redemption }` |
+| `POST /redemptions`      | runner        | body `{ productId, idempotencyKey }`; 201 `{ success, replayed: false, remainingPoints, redemption }`, 200 with the original redemption when the key was already used, 400 insufficient points / bad key, 404 inactive product, 409 out of stock |
 | `GET /redemptions/my`    | runner        | `{ redemptions }`, newest first, product populated |
 | `POST /organizations`    | admin, third_party | 201 `{ organization }`; creator auto-added as approved member |
 | `GET /organizations`     | any           | `{ organizations }` with `createdBy.username` and `memberCount` (approved only) |
@@ -206,25 +226,38 @@ invalid token, `403` wrong role, `404` unknown or inactive product,
 
 ## 7. Business rules
 
-**Points** — 20 points per kilometre, `Math.floor(distanceKm * 20)`.
-Awarded on activity creation in a single atomic `$inc` together with the stats:
+**Points (ledger)** — 20 points per kilometre, `Math.floor(distanceKm * 20)`.
+The balance is never stored: it is `sum(delta)` over `PointLedger`. Every change
+is an appended row — registration writes `+250 welcome_bonus`, activity creation
+writes `+floor(km*20) run_earned` alongside the stats `$inc`, redemption writes
+`-pointsCost redemption`.
+`GET /users/me/stats`, `POST /activities`, the redemption response and the admin
+user list all report the computed balance.
 
-```js
-$inc: {
-  'stats.totalRuns': 1,
-  'stats.totalDistanceKm': distance,
-  'stats.totalTimeMinutes': duration,
-  points: earnedPoints
-}
-```
+**Redemption (transaction + idempotency)** — one Mongo transaction covers the
+whole exchange: read the product, sum the balance from `PointLedger`, debit the
+ledger, decrement stock with a `stock: { $gt: 0 }` guard, insert the redemption
+with its voucher, commit. Either all five happen or none do, so a runner is
+never charged without a voucher and stock never goes negative.
 
-Concurrency-tested: 5 parallel 1 km runs produce exactly +100 points and +5 runs.
+`idempotencyKey` (client-generated, 8–128 chars of `A-Za-z0-9_-`) is stored on
+the redemption under a unique `{ userId, idempotencyKey }` index. A repeat
+request returns the original redemption with `200` and `replayed: true`; a
+parallel duplicate loses the unique-index race and replays too. Write conflicts
+from concurrent redemptions are retried up to 6 times with jittered backoff.
 
-**Redemption atomicity** — no oversell and no negative balance under load:
-stock is reserved with a conditional update (`stock: { $gt: 0 }`), points are
-charged with the balance check inside the filter (`points: { $gte: cost }`).
-If the charge fails, stock is restored; if the record insert fails, both are
-refunded. Verified: 3 parallel redemptions against stock 2 → exactly 2 succeed.
+Transactions need a replica set, so `MONGODB_URI` must point at Atlas or a local
+replica set; a standalone `mongod` gets `503` with that explanation.
+
+Verified end to end: 5 concurrent redemptions for stock 2 → exactly 2 × `201`
+and 3 × `409`, stock 0, balance −20; 3 concurrent requests sharing one key →
+1 × `201` + 2 × `200`, one ledger row, stock −1.
+
+**Legacy migrations** — `node scripts/migrate-legacy-points.js` moves old
+`User.points` values into the ledger; `node scripts/backfill-redemptions.js`
+gives pre-voucher redemptions a `voucherCode`/`idempotencyKey` and maps their
+old `completed`/`cancelled` statuses to `active`/`expired` before the unique
+indexes can be built. Run both once per database.
 
 **Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`. `requireAuth` verifies the Bearer token and attaches the user;
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
@@ -279,7 +312,7 @@ or switching tabs refreshes stats, runs and the points balance automatically.
 `npm run seed` (idempotent) creates:
 
 - third-party account `partner@runearn.dev` — creates products
-- runner account `runner@runearn.dev` — starts with points
+- runner account `runner@runearn.dev` — starts with a `seed_grant` ledger entry (500 pts)
 - 3 products: socks (80 pts), water bottle (150), night vest (220)
 
 Passwords live in `backend/scripts/seed-products.js`.
@@ -294,8 +327,9 @@ node scripts/seed-user-data.js someone@example.com Password123
 ```
 
 The account is created if it does not exist. Re-running replaces that user's
-demo runs rather than duplicating them, and recalculates points
-(20/km) and stats.
+demo runs rather than duplicating them, and rebuilds that user's ledger from
+scratch (welcome bonus + 20 pts per kilometre) so the balance always matches the
+runs shown.
 
 ---
 
@@ -311,15 +345,21 @@ demo runs rather than duplicating them, and recalculates points
    page hostname, native uses Expo's `hostUri` (the dev machine's LAN IP), with
    `LAN_IP_FALLBACK` as a last resort. If the last resort is stale, update that
    constant. Android emulators may need `10.0.2.2`.
-3. **Activity creation is not transactional** — the activity insert and the
-   user `$inc` are separate writes; a failure between them leaves a run with
-   no points or stats.
+3. **Activity creation is not transactional** — the activity insert, the user
+   `$inc` on `stats` and the `run_earned` ledger insert are separate writes; a
+   failure between them leaves a run with no points or stats (or points without
+   stats).
 4. **`earnedPoints` is not persisted** on the Activity document; it exists only
    in the `POST /activities` response, so `GET /activities/recent` cannot show it.
-5. **`admin` role** has only a placeholder screen.
+5. **Redemptions require a replica set** — `POST /redemptions` opens a
+   transaction, so a standalone `mongod` returns `503`. Atlas (and any
+   `replicaSet` URI) works. Run `scripts/backfill-redemptions.js` before
+   starting the server on a database that still has pre-voucher redemptions,
+   otherwise the unique `voucherCode`/`idempotencyKey` indexes cannot build.
 6. **`GET /api/products` is runner-only** by design; third parties use
    `/api/products/mine`.
-7. **No automated test suite** — verification during development was done with
+7. **No unit-test suite** — the only automated check is
+   `scripts/check-redemption-flow.js`; everything else was verified with
    throwaway scripts and browser checks.
 8. **Web tab behaviour** — inactive tab screens stay mounted in the DOM; in the
    browser only the active route should receive taps.
@@ -334,6 +374,11 @@ Repo instructions (applied automatically by file pattern):
   `timestamps: true`, `module.exports`.
 - `.github/instructions/frontend.instructions.md` — Expo Router, TypeScript
   function components, `StyleSheet.create`.
+- `.github/instructions/design.instructions.md` — the visual contract: theme
+  tokens only (no hardcoded colours), type/spacing/radius scales, the shared
+  card/button/field/FAB patterns, required loading/error/empty states,
+  optimistic updates, themed confirmations instead of `Alert.alert`, dark/light
+  parity, and en/de keys added together.
 - `frontend/AGENTS.md` — **do not trust Expo APIs from memory**; check the
   installed SDK version and read the matching docs first. Use
   `npx expo install` for dependencies. Run typecheck and lint before finishing.

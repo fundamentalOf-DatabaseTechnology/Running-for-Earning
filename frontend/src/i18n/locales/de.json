@@ -42,6 +42,7 @@
     "redeeming": "Wird eingelöst…",
     "successTitle": "Eingelöst!",
     "successBody": "Dir bleiben %{points} Punkte.",
+    "successVoucher": "Gutschein-Code: %{code}.",
     "insufficientPoints": "Du hast nicht genug Punkte für diese Prämie.",
     "outOfStockError": "Diese Prämie ist gerade ausverkauft.",
     "productGone": "Diese Prämie ist nicht mehr verfügbar.",
@@ -72,10 +73,11 @@
     "emptyHint": "Löse deine erste Prämie im Tab „Einlösen“ ein.",
     "pointsSpent": "%{count} Pkt.",
     "unknownProduct": "Produkt entfernt",
+    "voucher": "Gutschein %{code}",
     "status": {
-      "completed": "Abgeschlossen",
-      "pending": "Ausstehend",
-      "cancelled": "Storniert"
+      "active": "Aktiv",
+      "used": "Eingelöst",
+      "expired": "Abgelaufen"
     }
   },
   "products": {

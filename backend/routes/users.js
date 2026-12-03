@@ -1,5 +1,6 @@
 const express = require('express');
 const Activity = require('../models/Activity');
+const { getBalance } = require('../utils/ledger');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -25,6 +26,8 @@ router.get('/me/stats', requireAuth, async (req, res) => {
       }
     ]);
 
+    const balance = await getBalance(req.user._id);
+
     const stats = {
       totalRuns: aggregation?.totalRuns ?? 0,
       totalDistanceKm: round(aggregation?.totalDistanceKm ?? 0),
@@ -34,7 +37,9 @@ router.get('/me/stats', requireAuth, async (req, res) => {
 
     return res.json({
       user: req.user.toJSON(),
-      stats
+      stats,
+      points: balance,
+      balance
     });
   } catch (err) {
     console.error('Get user stats error:', err);

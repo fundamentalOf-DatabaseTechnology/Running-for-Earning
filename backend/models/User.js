@@ -53,11 +53,6 @@ const userSchema = new mongoose.Schema(
       type: statsSchema,
       default: () => ({})
     },
-    points: {
-      type: Number,
-      default: 0,
-      min: 0
-    },
     isBanned: {
       type: Boolean,
       default: false

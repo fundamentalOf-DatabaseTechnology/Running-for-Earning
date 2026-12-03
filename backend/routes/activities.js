@@ -4,6 +4,7 @@ const Activity = require('../models/Activity');
 const Comment = require('../models/Comment');
 const Reaction = require('../models/Reaction');
 const User = require('../models/User');
+const { addEntry, getBalance } = require('../utils/ledger');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -169,26 +170,31 @@ router.post('/', requireAuth, async (req, res) => {
 
     const earnedPoints = Math.floor(distance * POINTS_PER_KM);
 
-    // One $inc keeps the stats and the points balance consistent: all four
-    // counters move together or not at all, so concurrent runs cannot drop updates.
-    const updatedUser = await User.findByIdAndUpdate(
-      req.user._id,
-      {
-        $inc: {
-          'stats.totalRuns': 1,
-          'stats.totalDistanceKm': distance,
-          'stats.totalTimeMinutes': duration,
-          points: earnedPoints
-        }
-      },
-      { returnDocument: 'after', projection: { stats: 1, points: 1 } }
-    );
+    // Stats stay on the user; points now live in the ledger as an append-only
+    // entry, so the balance is always the sum of the user's entries.
+    const [updatedUser] = await Promise.all([
+      User.findByIdAndUpdate(
+        req.user._id,
+        {
+          $inc: {
+            'stats.totalRuns': 1,
+            'stats.totalDistanceKm': distance,
+            'stats.totalTimeMinutes': duration
+          }
+        },
+        { returnDocument: 'after', projection: { stats: 1 } }
+      ),
+      addEntry(req.user._id, earnedPoints, 'run_earned')
+    ]);
+
+    const balance = await getBalance(req.user._id);
 
     return res.status(201).json({
       activity: { ...activity.toJSON(), earnedPoints },
       earnedPoints,
       stats: updatedUser?.stats ?? null,
-      points: updatedUser?.points ?? null
+      points: balance,
+      balance
     });
   } catch (err) {
     console.error('Create activity error:', err);

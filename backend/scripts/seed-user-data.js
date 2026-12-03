@@ -18,6 +18,7 @@ const Event = require('../models/Event');
 const EventParticipant = require('../models/EventParticipant');
 const Organization = require('../models/Organization');
 const OrganizationMember = require('../models/OrganizationMember');
+const PointLedger = require('../models/PointLedger');
 const Reaction = require('../models/Reaction');
 const User = require('../models/User');
 
@@ -125,7 +126,7 @@ async function main() {
 
   const reactions = [];
   const comments = [];
-  let totalPoints = 0;
+  const ledgerEntries = [];
   let totalDistance = 0;
   let totalMinutes = 0;
 
@@ -146,9 +147,16 @@ async function main() {
       updatedAt: createdAt
     });
 
-    totalPoints += Math.floor(run.distanceKm * POINTS_PER_KM);
     totalDistance += run.distanceKm;
     totalMinutes += run.durationMinutes;
+
+    ledgerEntries.push({
+      userId: runner._id,
+      delta: Math.floor(run.distanceKm * POINTS_PER_KM),
+      reason: 'run_earned',
+      createdAt,
+      updatedAt: createdAt
+    });
 
     console.log(
       `  ${createdAt.toISOString().slice(0, 10)}  ${String(run.distanceKm).padStart(5)} km  ` +
@@ -189,18 +197,34 @@ async function main() {
   if (comments.length) await Comment.insertMany(comments);
   console.log(`\nAdded ${reactions.length} reactions and ${comments.length} comments`);
 
-  console.log('\nUpdating stats and points...');
+  console.log('\nUpdating stats and rebuilding the point ledger...');
   await User.updateOne(
     { _id: runner._id },
     {
       $set: {
         'stats.totalRuns': RUNS.length,
         'stats.totalDistanceKm': Math.round(totalDistance * 100) / 100,
-        'stats.totalTimeMinutes': totalMinutes,
-        points: totalPoints
+        'stats.totalTimeMinutes': totalMinutes
       }
     }
   );
+
+  // The ledger is the single source of truth: rebuild it from scratch so the
+  // balance always equals welcome bonus + earned points (minus anything spent).
+  await PointLedger.deleteMany({ userId: runner._id });
+  await PointLedger.create({
+    userId: runner._id,
+    delta: 250,
+    reason: 'welcome_bonus'
+  });
+  if (ledgerEntries.length) {
+    await PointLedger.insertMany(ledgerEntries);
+  }
+
+  const balance = await PointLedger.aggregate([
+    { $match: { userId: runner._id } },
+    { $group: { _id: null, total: { $sum: '$delta' } } }
+  ]);
 
   // Sign up for the two soonest events and join one club, so those screens
   // have something to show too. A club/event is created when none exists.
@@ -275,7 +299,7 @@ async function main() {
   console.log(`  runs           ${RUNS.length}`);
   console.log(`  distance       ${Math.round(totalDistance * 100) / 100} km`);
   console.log(`  time           ${totalMinutes} min`);
-  console.log(`  points         ${totalPoints}`);
+  console.log(`  points         ${balance[0]?.total ?? 0}`);
   console.log(`  events joined  ${joinedEvents}`);
   console.log(`  club joined    ${joinedClub ? organization.name : 'n/a'}`);
   console.log(`\nLogin with ${email} / ${password}`);

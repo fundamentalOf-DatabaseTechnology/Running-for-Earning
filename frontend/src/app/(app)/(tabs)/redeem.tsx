@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { newIdempotencyKey } from '@/lib/idempotency';
 import type { ThemeColors } from '@/lib/theme';
 import {
   ApiError,
@@ -41,6 +42,10 @@ export default function RedeemScreen() {
   const [banner, setBanner] = useState<Banner | null>(null);
   // State updates are async, so a fast double-tap could slip past a state check.
   const redeemLock = useRef(false);
+  // One retry token per product, kept until the outcome is known: retrying after
+  // a timeout reuses it so the server replays the original redemption instead of
+  // spending the points twice. Rejections (4xx) are final, so the key is dropped.
+  const pendingKeys = useRef(new Map<string, string>());
 
   const fetchData = useCallback(
     () => Promise.all([fetchProducts(token), fetchRunnerStats(token)]),
@@ -118,13 +123,20 @@ export default function RedeemScreen() {
     setRedeemingId(product._id);
     setBanner(null);
 
+    const idempotencyKey =
+      pendingKeys.current.get(product._id) ?? newIdempotencyKey();
+    pendingKeys.current.set(product._id, idempotencyKey);
+
     try {
-      const result = await redeemProduct(token, product._id);
+      const result = await redeemProduct(token, product._id, idempotencyKey);
+      pendingKeys.current.delete(product._id);
       setPoints(result.remainingPoints);
       setBanner({
         type: 'success',
         message: `${t('redeem.successTitle')} ${t('redeem.successBody', {
           points: result.remainingPoints,
+        })} ${t('redeem.successVoucher', {
+          code: result.redemption.voucherCode,
         })}`,
       });
 
@@ -133,9 +145,13 @@ export default function RedeemScreen() {
       setProducts(nextProducts);
       setPoints(stats.points);
     } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+        pendingKeys.current.delete(product._id);
+      }
+
       setBanner({ type: 'error', message: describeRedeemError(err) });
 
-      if (err instanceof ApiError && err.status === 409) {
+      if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
         const [nextProducts] = await fetchData();
         setProducts(nextProducts);
       }

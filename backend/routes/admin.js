@@ -5,9 +5,11 @@ const Comment = require('../models/Comment');
 const Event = require('../models/Event');
 const Organization = require('../models/Organization');
 const OrganizationMember = require('../models/OrganizationMember');
+const PointLedger = require('../models/PointLedger');
 const Reaction = require('../models/Reaction');
 const Redemption = require('../models/Redemption');
 const User = require('../models/User');
+const { getBalance, getBalances } = require('../utils/ledger');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -26,12 +28,12 @@ const toPositiveInt = (value, fallback) => {
 /** Regex escaping so a search string cannot inject regex operators. */
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const toAdminUser = (user) => ({
+const toAdminUser = (user, balance = 0) => ({
   id: user._id,
   username: user.username,
   email: user.email,
   role: user.role,
-  points: user.points ?? 0,
+  points: balance,
   totalRuns: user.stats?.totalRuns ?? 0,
   isBanned: user.isBanned ?? false,
   bannedAt: user.bannedAt ?? null,
@@ -67,8 +69,10 @@ router.get('/users', async (req, res) => {
       User.countDocuments(filter)
     ]);
 
+    const balances = await getBalances(users.map((user) => user._id));
+
     return res.json({
-      users: users.map(toAdminUser),
+      users: users.map((user) => toAdminUser(user, balances.get(String(user._id)) ?? 0)),
       page,
       limit,
       total,
@@ -107,7 +111,7 @@ router.put('/users/:id/role', async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    return res.json({ user: toAdminUser(user) });
+    return res.json({ user: toAdminUser(user, await getBalance(user._id)) });
   } catch (err) {
     console.error('Admin update role error:', err);
     return res.status(500).json({ message: 'Failed to update role' });
@@ -141,7 +145,7 @@ router.put('/users/:id/ban', async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    return res.json({ user: toAdminUser(user) });
+    return res.json({ user: toAdminUser(user, await getBalance(user._id)) });
   } catch (err) {
     console.error('Admin ban user error:', err);
     return res.status(500).json({ message: 'Failed to update ban status' });
@@ -168,12 +172,13 @@ router.delete('/users/:id', async (req, res) => {
     // Cascade the user's own data. Organizations, events and products they
     // created are kept (they may have other members/participants) and simply
     // lose their creator reference.
-    const [activities, reactions, comments, redemptions, memberships] = await Promise.all([
+    const [activities, reactions, comments, redemptions, memberships, ledger] = await Promise.all([
       Activity.deleteMany({ userId: user._id }),
       Reaction.deleteMany({ userId: user._id }),
       Comment.deleteMany({ userId: user._id }),
       Redemption.deleteMany({ userId: user._id }),
-      OrganizationMember.deleteMany({ userId: user._id })
+      OrganizationMember.deleteMany({ userId: user._id }),
+      PointLedger.deleteMany({ userId: user._id })
     ]);
 
     await User.deleteOne({ _id: user._id });
@@ -186,7 +191,8 @@ router.delete('/users/:id', async (req, res) => {
         reactions: reactions.deletedCount,
         comments: comments.deletedCount,
         redemptions: redemptions.deletedCount,
-        organizationMemberships: memberships.deletedCount
+        organizationMemberships: memberships.deletedCount,
+        ledgerEntries: ledger.deletedCount
       }
     });
   } catch (err) {

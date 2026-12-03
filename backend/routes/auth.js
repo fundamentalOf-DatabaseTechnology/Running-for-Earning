@@ -2,10 +2,12 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { addEntry } = require('../utils/ledger');
 
 const router = express.Router();
 const SALT_ROUNDS = 10;
 const ROLES = ['admin', 'runner', 'third_party'];
+const WELCOME_BONUS = 250;
 
 const signToken = (user) => {
   const secret = process.env.JWT_SECRET;
@@ -39,6 +41,8 @@ router.post('/register', async (req, res) => {
       password: hashedPassword,
       role: role || 'runner'
     });
+
+    await addEntry(user._id, WELCOME_BONUS, 'welcome_bonus');
 
     return res.status(201).json({
       token: signToken(user),
