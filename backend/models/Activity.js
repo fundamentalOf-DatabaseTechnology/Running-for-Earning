@@ -30,6 +30,14 @@ const activitySchema = new mongoose.Schema(
     images: {
       type: [String],
       default: []
+    },
+    // Only "public" is implemented today; the other values are reserved so
+    // existing documents keep validating once scoping is added.
+    visibility: {
+      type: String,
+      enum: ['public', 'private', 'followers'],
+      default: 'public',
+      required: true
     }
   },
   { timestamps: true }
@@ -37,5 +45,8 @@ const activitySchema = new mongoose.Schema(
 
 // Supports the "recent activities for a user" query.
 activitySchema.index({ userId: 1, createdAt: -1 });
+
+// Supports the public feed query.
+activitySchema.index({ visibility: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Activity', activitySchema);

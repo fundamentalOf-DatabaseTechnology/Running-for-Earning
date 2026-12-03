@@ -166,6 +166,27 @@ export default function ThirdPartyHomeScreen() {
             { backgroundColor: colors.card, borderColor: colors.border },
             pressed && styles.pressed,
           ]}
+          onPress={() => router.push('/(app)/events')}
+          accessibilityRole="button"
+        >
+          <View style={[styles.clubsIcon, { backgroundColor: colors.accentSoft }]}>
+            <Ionicons name="calendar-outline" size={20} color={colors.accent} />
+          </View>
+          <View style={styles.clubsText}>
+            <Text style={[styles.clubsTitle, { color: colors.text }]}>{t('events.title')}</Text>
+            <Text style={[styles.clubsSubtitle, { color: colors.muted }]}>
+              {t('events.myTitle')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [
+            styles.clubsCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
           onPress={() => router.push('/(app)/clubs')}
           accessibilityRole="button"
         >

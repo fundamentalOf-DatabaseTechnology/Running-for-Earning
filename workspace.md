@@ -24,8 +24,8 @@ Runners log runs, earn points, and redeem them for products created by third-par
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember
-  routes/                       auth, users, activities, products, redemptions, organizations
+  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant
+  routes/                       auth, users, activities, products, redemptions, organizations, events
   scripts/seed-products.js      demo partner + runner + product catalogue
 frontend/
   src/app/                      Expo Router screens (every file is a route)
@@ -36,6 +36,7 @@ frontend/
     (app)/log-run.tsx           modal form
     (app)/redemptions.tsx       redemption history
     (app)/clubs/                index (discovery), new (create), [id]/index (detail), [id]/requests (approve/reject)
+    (app)/events/                index (discovery), new (create), my (my registrations), [id]/index (detail)
     (app)/third-party-home.tsx  product management
     (app)/admin-home.tsx        placeholder
   src/services/api.ts           single API surface (base URL + typed fetchers)
@@ -123,6 +124,15 @@ Unique compound index `{ organizationId: 1, userId: 1 }` — one record per
 user per organization, so a rejected member re-applies by flipping the existing
 record back to `pending` rather than inserting a new one.
 
+**Event** — `title`, `description`, `date`, `location`, `distanceKm`,
+`organizationId` → Organization (optional), `createdBy` → User (admin or
+third_party), `maxParticipants` (0 = unlimited).
+
+**EventParticipant** — `eventId`, `userId`, `status`
+(`registered` | `cancelled`), `registeredAt`. Unique compound index
+`{ eventId: 1, userId: 1 }`, so cancelling soft-sets `cancelled` and signing up
+again flips the same record back to `registered` instead of inserting a new one.
+
 All schemas use `timestamps: true` and `module.exports`.
 
 ---
@@ -150,6 +160,12 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /organizations/:id/requests` | admin or creator | `{ requests }` — pending only, user populated with username/email |
 | `PUT /organizations/:id/requests/:memberId` | admin or creator | body `{ status: "approved" \| "rejected" }` → `{ member }` |
 | `DELETE /organizations/:id/leave` | any member | `{ success, message }`; 404 when not a member |
+| `POST /events`           | admin, third_party | 201 `{ event }`; 400 non-future date, bad distance/capacity; 404 unknown `organizationId` |
+| `GET /events`            | any           | `{ events }` — `date >= today`, ascending, with `participantCount` and `isRegistered` |
+| `GET /events/my`         | runner        | `{ events }` the caller is registered for, ascending by event date. **Declared before `/:id`** |
+| `GET /events/:id`        | any           | `{ event, participants, participantCount, myStatus }` |
+| `POST /events/:id/register` | runner     | 201 `{ registration }`; 400 past event; 409 already registered / full |
+| `DELETE /events/:id/register` | runner  | soft cancel → `{ success, message }`; 404 when not registered |
 
 Validation outcomes: `400` bad input / insufficient points, `401` missing or
 invalid token, `403` wrong role, `404` unknown or inactive product,
@@ -183,13 +199,21 @@ refunded. Verified: 3 parallel redemptions against stock 2 → exactly 2 succeed
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
 (always returned the first user) was removed — it made role checks meaningless.
 
-**Organizations** — joining is request-based: a runner creates a `pending`
-record, an admin or the organization's creator approves or rejects it, and only
+**Organizations** — joining is request-based: a runner creates a `pending` record, an admin or the organization's creator approves or rejects it, and only
 `approved` records appear in the member list and `memberCount`. A rejected
 runner can apply again; because of the unique `{ organizationId, userId }`
 index the same record is flipped back to `pending`. Creating an organization
 inserts the creator's approved membership, and the organization is deleted
 again if that insert fails.
+
+**Events** — only admins and third parties publish events; only runners register.
+Registration requires a future date, a free slot (`maxParticipants === 0` means
+unlimited) and no existing `registered` record. Capacity is enforced with a
+deterministic resolution: after inserting, every request sorts the registered
+records by `(registeredAt, _id)` and keeps the first `maxParticipants`, so a
+burst of concurrent sign-ups produces exactly the allowed number of winners
+rather than everyone rolling back. Cancelling is a soft status change to
+`cancelled`, which frees the slot and still blocks duplicates via the unique index.
 
 ---
 

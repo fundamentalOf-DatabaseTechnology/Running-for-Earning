@@ -38,6 +38,13 @@ export default function AppLayout() {
       />
       <Stack.Screen name="clubs/[id]/index" options={{ title: t('clubs.detailTitle') }} />
       <Stack.Screen name="clubs/[id]/requests" options={{ title: t('clubs.requestsTitle') }} />
+      <Stack.Screen name="events/index" options={{ title: t('events.title') }} />
+      <Stack.Screen
+        name="events/new"
+        options={{ title: t('events.createTitle'), presentation: 'modal' }}
+      />
+      <Stack.Screen name="events/my" options={{ title: t('events.myTitle') }} />
+      <Stack.Screen name="events/[id]/index" options={{ title: t('events.detailTitle') }} />
     </Stack>
   );
 }

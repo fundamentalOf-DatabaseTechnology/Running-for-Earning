@@ -258,12 +258,25 @@ router.post('/:id/register', requireAuth, requireRole('runner'), async (req, res
           status: 'registered'
         });
 
-    // Compensating check: the capacity test and the insert are separate
-    // operations, so a burst of concurrent sign-ups could overfill the event.
+    // The capacity test and the insert are separate operations, so a burst of
+    // concurrent sign-ups can overshoot. Resolve it deterministically: everyone
+    // computes the same (registeredAt, _id) ordering and only the first
+    // maxParticipants records survive, so exactly one winner emerges instead of
+    // every contender rolling itself back.
     if (event.maxParticipants > 0) {
-      const finalCount = await countRegistered(event._id);
+      const registeredList = await EventParticipant.find({
+        eventId: event._id,
+        status: 'registered'
+      })
+        .select('_id registeredAt')
+        .sort({ registeredAt: 1, _id: 1 })
+        .lean();
 
-      if (finalCount > event.maxParticipants) {
+      const kept = new Set(
+        registeredList.slice(0, event.maxParticipants).map((row) => String(row._id))
+      );
+
+      if (!kept.has(String(registration._id))) {
         await EventParticipant.deleteOne({ _id: registration._id });
         return res.status(409).json({ message: 'This event is full' });
       }

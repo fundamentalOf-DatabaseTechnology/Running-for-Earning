@@ -459,3 +459,130 @@ export function leaveOrganization(
 ): Promise<unknown> {
   return delJson(`/api/organizations/${id}/leave`, token);
 }
+
+export type EventSummary = {
+  id: string;
+  title: string;
+  description: string;
+  date: string;
+  location: string;
+  distanceKm: number;
+  organizationName: string | null;
+  creatorUsername: string;
+  maxParticipants: number;
+  participantCount: number;
+  isRegistered: boolean;
+};
+
+export type EventParticipantInfo = {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+};
+
+export type EventDetail = {
+  event: EventSummary;
+  participants: EventParticipantInfo[];
+  myStatus: 'registered' | 'cancelled' | null;
+};
+
+type EventPayload = {
+  _id: string;
+  title: string;
+  description?: string;
+  date: string;
+  location: string;
+  distanceKm: number;
+  organizationId?: string | { _id?: string; name?: string } | null;
+  createdBy?: string | { _id?: string; username?: string };
+  maxParticipants?: number;
+  participantCount?: number;
+  isRegistered?: boolean;
+};
+
+function toEventSummary(event: EventPayload): EventSummary {
+  const org = event.organizationId && typeof event.organizationId === 'object' ? event.organizationId : null;
+  const creator = event.createdBy && typeof event.createdBy === 'object' ? event.createdBy : null;
+
+  return {
+    id: event._id,
+    title: event.title,
+    description: event.description ?? '',
+    date: event.date,
+    location: event.location,
+    distanceKm: event.distanceKm,
+    organizationName: org?.name ?? null,
+    creatorUsername: creator?.username ?? '',
+    maxParticipants: event.maxParticipants ?? 0,
+    participantCount: event.participantCount ?? 0,
+    isRegistered: event.isRegistered ?? false,
+  };
+}
+
+export async function fetchEvents(token?: string | null): Promise<EventSummary[]> {
+  const data = await getJson<EventPayload[] | { events?: EventPayload[] }>('/api/events', token);
+  return (Array.isArray(data) ? data : data.events ?? []).map(toEventSummary);
+}
+
+export async function fetchMyEvents(token?: string | null): Promise<EventSummary[]> {
+  const data = await getJson<EventPayload[] | { events?: EventPayload[] }>('/api/events/my', token);
+  return (Array.isArray(data) ? data : data.events ?? []).map(toEventSummary);
+}
+
+export async function fetchEvent(
+  token: string | null | undefined,
+  id: string
+): Promise<EventDetail> {
+  const data = await getJson<{
+    event: EventPayload;
+    participants?: { _id: string; userId?: { _id?: string; username?: string; avatarUrl?: string | null } }[];
+    participantCount?: number;
+    myStatus?: 'registered' | 'cancelled' | null;
+  }>(`/api/events/${id}`, token);
+
+  const participants = (data.participants ?? []).map((row) => ({
+    id: row._id,
+    username: row.userId?.username ?? '',
+    avatarUrl: row.userId?.avatarUrl ?? null,
+  }));
+
+  const event = toEventSummary(data.event);
+
+  return {
+    event: { ...event, participantCount: data.participantCount ?? participants.length },
+    participants,
+    myStatus: data.myStatus ?? null,
+  };
+}
+
+export type NewEvent = {
+  title: string;
+  description?: string;
+  date: string;
+  location: string;
+  distanceKm: number;
+  maxParticipants?: number;
+  organizationId?: string;
+};
+
+export async function createEvent(
+  token: string | null | undefined,
+  input: NewEvent
+): Promise<EventSummary> {
+  const data = await postJson<{ event: EventPayload }>('/api/events', input, token);
+  return toEventSummary(data.event);
+}
+
+export function registerForEvent(
+  token: string | null | undefined,
+  id: string
+): Promise<unknown> {
+  return postJson(`/api/events/${id}/register`, {}, token);
+}
+
+export function cancelEventRegistration(
+  token: string | null | undefined,
+  id: string
+): Promise<unknown> {
+  return delJson(`/api/events/${id}/register`, token);
+}
