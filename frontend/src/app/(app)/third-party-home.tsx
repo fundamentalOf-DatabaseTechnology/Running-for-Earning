@@ -17,6 +17,7 @@ import {
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { PageFadeIn, PressableScale } from '@/components/animations';
 import type { ThemeColors } from '@/lib/theme';
 import { ApiError, createProduct, fetchMyProducts, type Product } from '@/services/api';
 
@@ -145,6 +146,7 @@ export default function ThirdPartyHomeScreen() {
       style={[styles.screen, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -160,7 +162,7 @@ export default function ThirdPartyHomeScreen() {
       >
         <Text style={[styles.subtitle, { color: colors.muted }]}>{t('products.subtitle')}</Text>
 
-        <Pressable
+        <PressableScale
           style={({ pressed }) => [
             styles.clubsCard,
             { backgroundColor: colors.card, borderColor: colors.border },
@@ -179,9 +181,9 @@ export default function ThirdPartyHomeScreen() {
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </Pressable>
+        </PressableScale>
 
-        <Pressable
+        <PressableScale
           style={({ pressed }) => [
             styles.clubsCard,
             { backgroundColor: colors.card, borderColor: colors.border },
@@ -200,7 +202,7 @@ export default function ThirdPartyHomeScreen() {
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </Pressable>
+        </PressableScale>
 
         {banner ? (
           <View
@@ -372,6 +374,7 @@ export default function ThirdPartyHomeScreen() {
           <Text style={[styles.logoutText, { color: colors.danger }]}>{t('settings.logout')}</Text>
         </Pressable>
       </ScrollView>
+      </PageFadeIn>
     </KeyboardAvoidingView>
   );
 }

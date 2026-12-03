@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import type { ThemeColors } from '@/lib/theme';
@@ -199,6 +200,7 @@ export default function RedeemScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -284,6 +286,7 @@ export default function RedeemScreen() {
           ))
         )}
       </ScrollView>
+      </PageFadeIn>
     </SafeAreaView>
   );
 }

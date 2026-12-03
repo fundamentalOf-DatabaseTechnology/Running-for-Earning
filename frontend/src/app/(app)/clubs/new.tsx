@@ -15,6 +15,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { createOrganization } from '@/services/api';
 
@@ -65,6 +66,7 @@ export default function CreateClubScreen() {
       style={[styles.screen, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -147,6 +149,7 @@ export default function CreateClubScreen() {
           </Pressable>
         </View>
       </ScrollView>
+      </PageFadeIn>
     </KeyboardAvoidingView>
   );
 }

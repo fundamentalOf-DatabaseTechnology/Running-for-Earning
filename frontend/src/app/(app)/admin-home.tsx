@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { PageFadeIn, PressableScale } from '@/components/animations';
 import type { ThemeColors } from '@/lib/theme';
 import { fetchAdminStats, type AdminStats } from '@/services/api';
 
@@ -124,6 +125,7 @@ export default function AdminHomeScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -148,7 +150,7 @@ export default function AdminHomeScreen() {
           ))}
         </View>
 
-        <Pressable
+        <PressableScale
           style={({ pressed }) => [
             styles.manageButton,
             { backgroundColor: colors.accent },
@@ -159,7 +161,35 @@ export default function AdminHomeScreen() {
         >
           <Ionicons name="people-outline" size={19} color={colors.onAccent} />
           <Text style={[styles.manageText, { color: colors.onAccent }]}>{t('admin.manageUsers')}</Text>
-        </Pressable>
+        </PressableScale>
+
+        <View style={styles.shortcutRow}>
+          <PressableScale
+            style={({ pressed }) => [
+              styles.shortcut,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+            onPress={() => router.push('/(app)/clubs')}
+            accessibilityRole="button"
+          >
+            <Ionicons name="people-outline" size={18} color={colors.accent} />
+            <Text style={[styles.shortcutText, { color: colors.text }]}>{t('clubs.title')}</Text>
+          </PressableScale>
+
+          <PressableScale
+            style={({ pressed }) => [
+              styles.shortcut,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+            onPress={() => router.push('/(app)/events')}
+            accessibilityRole="button"
+          >
+            <Ionicons name="calendar-outline" size={18} color={colors.accent} />
+            <Text style={[styles.shortcutText, { color: colors.text }]}>{t('events.title')}</Text>
+          </PressableScale>
+        </View>
 
         <Pressable
           style={({ pressed }) => [styles.logoutButton, pressed && styles.pressed]}
@@ -170,6 +200,7 @@ export default function AdminHomeScreen() {
           <Text style={[styles.logoutText, { color: colors.danger }]}>{t('admin.logout')}</Text>
         </Pressable>
       </ScrollView>
+      </PageFadeIn>
     </SafeAreaView>
   );
 }
@@ -195,6 +226,25 @@ function StatCard({
 }
 
 const styles = StyleSheet.create({
+  shortcutRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 12,
+  },
+  shortcut: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 14,
+  },
+  shortcutText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   safe: { flex: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   centeredText: { fontSize: 14, textAlign: 'center', marginTop: 12, lineHeight: 20 },

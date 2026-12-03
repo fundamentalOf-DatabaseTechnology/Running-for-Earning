@@ -14,6 +14,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
@@ -149,7 +150,8 @@ export default function JoinRequestsScreen() {
   }
 
   return (
-    <ScrollView
+    <PageFadeIn>
+      <ScrollView
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
@@ -213,6 +215,7 @@ export default function JoinRequestsScreen() {
         ))
       )}
     </ScrollView>
+      </PageFadeIn>
   );
 }
 

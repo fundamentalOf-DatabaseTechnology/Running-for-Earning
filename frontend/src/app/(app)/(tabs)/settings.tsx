@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
 import { SUPPORTED_LANGUAGES, useI18n, type Language } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { PageFadeIn, PressableScale } from '@/components/animations';
 
 const LANGUAGE_LABEL_KEYS: Record<Language, string> = {
   en: 'settings.english',
@@ -24,7 +25,8 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <PageFadeIn>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={[styles.screenTitle, { color: colors.text }]}>{t('settings.title')}</Text>
 
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>
@@ -84,6 +86,48 @@ export default function SettingsScreen() {
         </View>
 
         <Text style={[styles.sectionTitle, { color: colors.muted }]}>
+          {t('settings.explore')}
+        </Text>
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {[
+            { key: 'clubs', icon: 'people-outline', label: t('clubs.title'), href: '/(app)/clubs' },
+            { key: 'events', icon: 'calendar-outline', label: t('events.title'), href: '/(app)/events' },
+            {
+              key: 'history',
+              icon: 'receipt-outline',
+              label: t('redemptions.title'),
+              href: '/(app)/redemptions',
+            },
+          ].map((shortcut, index) => (
+            <PressableScale
+              key={shortcut.key}
+              style={({ pressed }) => [
+                styles.row,
+                index > 0 && {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                },
+                pressed && styles.pressed,
+              ]}
+              onPress={() => router.push(shortcut.href as never)}
+              accessibilityRole="button"
+            >
+              <View style={[styles.rowIcon, { backgroundColor: colors.accentSoft }]}>
+                <Ionicons
+                  name={shortcut.icon as 'people-outline'}
+                  size={18}
+                  color={colors.accent}
+                />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>{shortcut.label}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </PressableScale>
+          ))}
+        </View>
+
+        <Text style={[styles.sectionTitle, { color: colors.muted }]}>
           {t('settings.account')}
         </Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -104,6 +148,7 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
       </ScrollView>
+      </PageFadeIn>
     </SafeAreaView>
   );
 }

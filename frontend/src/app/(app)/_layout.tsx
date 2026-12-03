@@ -20,37 +20,45 @@ export default function AppLayout() {
       screenOptions={{
         headerStyle: { backgroundColor: colors.card },
         headerTintColor: colors.text,
+        headerTitleStyle: { fontWeight: '700' },
+        headerShadowVisible: false,
+        headerBackButtonDisplayMode: 'minimal',
+        animation: 'slide_from_right',
+        animationDuration: 260,
         contentStyle: { backgroundColor: colors.background },
       }}
     >
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('tabs.dashboard') }} />
       <Stack.Screen name="admin-home" options={{ title: 'Admin' }} />
       <Stack.Screen name="admin/users" options={{ title: t('admin.usersTitle') }} />
       <Stack.Screen name="third-party-home" options={{ title: t('products.title') }} />
       <Stack.Screen name="redemptions" options={{ title: t('redemptions.title') }} />
       <Stack.Screen
         name="log-run"
-        options={{ title: t('logRun.title'), presentation: 'modal' }}
+        options={{ title: t('logRun.title'), presentation: 'modal', animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="clubs/index" options={{ title: t('clubs.title') }} />
       <Stack.Screen
         name="clubs/new"
-        options={{ title: t('clubs.createTitle'), presentation: 'modal' }}
+        options={{ title: t('clubs.createTitle'), presentation: 'modal', animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="clubs/[id]/index" options={{ title: t('clubs.detailTitle') }} />
       <Stack.Screen name="clubs/[id]/requests" options={{ title: t('clubs.requestsTitle') }} />
       <Stack.Screen name="events/index" options={{ title: t('events.title') }} />
       <Stack.Screen
         name="events/new"
-        options={{ title: t('events.createTitle'), presentation: 'modal' }}
+        options={{ title: t('events.createTitle'), presentation: 'modal', animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="events/my" options={{ title: t('events.myTitle') }} />
       <Stack.Screen name="events/[id]/index" options={{ title: t('events.detailTitle') }} />
       <Stack.Screen
         name="comments/[id]"
-        options={{ title: t('feed.commentsTitle'), presentation: 'modal' }}
+        options={{ title: t('feed.commentsTitle'), presentation: 'modal', animation: 'slide_from_bottom' }}
       />
-      <Stack.Screen name="track-run" options={{ title: t('track.title'), presentation: 'modal' }} />
+      <Stack.Screen
+        name="track-run"
+        options={{ title: t('track.title'), presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
       <Stack.Screen name="activities/[id]" options={{ title: t('activity.title') }} />
     </Stack>
   );

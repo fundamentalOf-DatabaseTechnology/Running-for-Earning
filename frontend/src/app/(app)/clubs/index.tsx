@@ -15,6 +15,7 @@ import {
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { FadeIn, PageFadeIn, PressableScale } from '@/components/animations';
 import type { ThemeColors } from '@/lib/theme';
 import { fetchOrganizations, type OrganizationSummary } from '@/services/api';
 
@@ -112,6 +113,7 @@ export default function ClubsScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={[styles.content, canCreate && styles.contentWithFab]}
         showsVerticalScrollIndicator={false}
@@ -142,11 +144,14 @@ export default function ClubsScreen() {
             <Text style={[styles.emptyBody, { color: colors.muted }]}>{t('clubs.emptyHint')}</Text>
           </View>
         ) : (
-          organizations.map((organization) => (
-            <ClubCard key={organization.id} organization={organization} colors={colors} />
+          organizations.map((organization, index) => (
+            <FadeIn key={organization.id} delay={Math.min(index, 8) * 45}>
+              <ClubCard organization={organization} colors={colors} />
+            </FadeIn>
           ))
         )}
       </ScrollView>
+      </PageFadeIn>
 
       {canCreate ? (
         <Pressable
@@ -176,7 +181,7 @@ function ClubCard({ organization, colors }: ClubCardProps) {
   const { t } = useI18n();
 
   return (
-    <Pressable
+    <PressableScale
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: colors.card, borderColor: colors.border },
@@ -218,7 +223,7 @@ function ClubCard({ organization, colors }: ClubCardProps) {
       </View>
 
       <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-    </Pressable>
+    </PressableScale>
   );
 }
 

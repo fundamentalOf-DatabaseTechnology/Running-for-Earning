@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { FadeIn, PressableScale } from '@/components/animations';
 
 /** Gradient header + card, shared by the login and registration screens. */
 export function AuthShell({
@@ -57,13 +58,15 @@ export function AuthShell({
             <Text style={styles.brandTagline}>{t('auth.brandTagline')}</Text>
           </LinearGradient>
 
-          <View
-            style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
-          >
-            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-            <Text style={[styles.subtitle, { color: colors.muted }]}>{subtitle}</Text>
-            {children}
-          </View>
+          <FadeIn delay={90}>
+            <View
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+              <Text style={[styles.subtitle, { color: colors.muted }]}>{subtitle}</Text>
+              {children}
+            </View>
+          </FadeIn>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -150,7 +153,7 @@ export function PrimaryButton({
   const { colors } = useTheme();
 
   return (
-    <Pressable
+    <PressableScale
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: colors.accent },
@@ -165,7 +168,7 @@ export function PrimaryButton({
       <Text style={[styles.buttonText, { color: colors.onAccent }]}>
         {isBusy ? busyLabel : label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 

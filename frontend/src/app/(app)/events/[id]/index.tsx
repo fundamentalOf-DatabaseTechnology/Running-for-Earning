@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,6 +14,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn, PressableScale } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
@@ -168,6 +169,7 @@ export default function EventDetailScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <Stack.Screen options={{ title: event.title }} />
 
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -207,12 +209,20 @@ export default function EventDetailScreen() {
             </Text>
           </View>
           {event.organizationName ? (
-            <View style={styles.infoRow}>
-              <Ionicons name="people-outline" size={14} color={colors.muted} />
-              <Text style={[styles.infoText, { color: colors.muted }]}>
+            <PressableScale
+              style={[styles.infoRow, { opacity: event.organizationId ? 1 : 0.8 }]}
+              disabled={!event.organizationId}
+              onPress={() => router.push(`/(app)/clubs/${event.organizationId}`)}
+              accessibilityRole="button"
+            >
+              <Ionicons name="people-outline" size={14} color={colors.accent} />
+              <Text style={[styles.infoText, { color: colors.accent }]}>
                 {event.organizationName}
               </Text>
-            </View>
+              {event.organizationId ? (
+                <Ionicons name="chevron-forward" size={14} color={colors.accent} />
+              ) : null}
+            </PressableScale>
           ) : null}
           <View style={styles.infoRow}>
             <Ionicons name="person-add-outline" size={14} color={colors.muted} />
@@ -367,6 +377,7 @@ export default function EventDetailScreen() {
           ))
         )}
       </ScrollView>
+      </PageFadeIn>
     </View>
   );
 }

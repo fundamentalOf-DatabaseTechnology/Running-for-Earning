@@ -373,6 +373,7 @@
     "language": "Language",
     "english": "English",
     "german": "Deutsch",
+    "explore": "Explore",
     "account": "Account",
     "logout": "Log out",
     "logoutHint": "You will be returned to the login screen."

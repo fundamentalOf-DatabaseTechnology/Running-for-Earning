@@ -13,6 +13,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import type { ThemeColors } from '@/lib/theme';
 import {
@@ -156,7 +157,8 @@ export default function AdminUsersScreen() {
   };
 
   return (
-    <ScrollView
+    <PageFadeIn>
+      <ScrollView
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
@@ -371,6 +373,7 @@ export default function AdminUsersScreen() {
         </View>
       ) : null}
     </ScrollView>
+      </PageFadeIn>
   );
 }
 

@@ -14,6 +14,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import type { ThemeColors } from '@/lib/theme';
 import {
@@ -180,6 +181,7 @@ export default function ClubDetailScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <Stack.Screen options={{ title: organization.name }} />
 
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -373,6 +375,7 @@ export default function ClubDetailScreen() {
           ))
         )}
       </ScrollView>
+      </PageFadeIn>
     </View>
   );
 }

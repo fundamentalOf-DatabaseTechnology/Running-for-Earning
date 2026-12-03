@@ -13,6 +13,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { formatRunDate } from '@/lib/format';
 import { fetchMyEvents, type EventSummary } from '@/services/api';
@@ -73,7 +74,8 @@ export default function MyEventsScreen() {
   }
 
   return (
-    <ScrollView
+    <PageFadeIn>
+      <ScrollView
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
@@ -133,6 +135,7 @@ export default function MyEventsScreen() {
         ))
       )}
     </ScrollView>
+      </PageFadeIn>
   );
 }
 

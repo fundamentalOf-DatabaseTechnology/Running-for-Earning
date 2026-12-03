@@ -6,6 +6,7 @@ import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 're
 import RouteMap from '@/components/RouteMap';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { formatDuration, formatPace, formatRunDate } from '@/lib/format';
 import { ApiError, fetchActivity, fetchActivityRoute, type ActivityDetailData } from '@/services/api';
@@ -90,7 +91,8 @@ export default function ActivityDetailScreen() {
   const earnedPoints = Math.floor(activity.distanceKm * 20);
 
   return (
-    <ScrollView
+    <PageFadeIn>
+      <ScrollView
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
@@ -191,6 +193,7 @@ export default function ActivityDetailScreen() {
         ))
       )}
     </ScrollView>
+      </PageFadeIn>
   );
 }
 

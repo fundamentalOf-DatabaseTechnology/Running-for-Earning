@@ -14,6 +14,7 @@ import {
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { FadeIn, PageFadeIn, PressableScale } from '@/components/animations';
 import { formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import { fetchEvents, type EventSummary } from '@/services/api';
@@ -108,6 +109,7 @@ export default function EventsScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={[styles.content, canCreate && styles.contentWithFab]}
         showsVerticalScrollIndicator={false}
@@ -145,9 +147,14 @@ export default function EventsScreen() {
             <Text style={[styles.emptyBody, { color: colors.muted }]}>{t('events.emptyHint')}</Text>
           </View>
         ) : (
-          events.map((event) => <EventCard key={event.id} event={event} colors={colors} />)
+          events.map((event, index) => (
+            <FadeIn key={event.id} delay={Math.min(index, 8) * 45}>
+              <EventCard event={event} colors={colors} />
+            </FadeIn>
+          ))
         )}
       </ScrollView>
+      </PageFadeIn>
 
       {canCreate ? (
         <Pressable
@@ -177,7 +184,7 @@ function EventCard({ event, colors }: EventCardProps) {
   const { t, language } = useI18n();
 
   return (
-    <Pressable
+    <PressableScale
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: colors.card, borderColor: colors.border },
@@ -228,7 +235,7 @@ function EventCard({ event, colors }: EventCardProps) {
             : t('events.participants', { count: event.participantCount })}
         </Text>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 

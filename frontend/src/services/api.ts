@@ -502,6 +502,7 @@ export type EventSummary = {
   date: string;
   location: string;
   distanceKm: number;
+  organizationId: string | null;
   organizationName: string | null;
   creatorUsername: string;
   maxParticipants: number;
@@ -546,6 +547,8 @@ function toEventSummary(event: EventPayload): EventSummary {
     date: event.date,
     location: event.location,
     distanceKm: event.distanceKm,
+    organizationId:
+      org?._id ?? (typeof event.organizationId === 'string' ? event.organizationId : null),
     organizationName: org?.name ?? null,
     creatorUsername: creator?.username ?? '',
     maxParticipants: event.maxParticipants ?? 0,

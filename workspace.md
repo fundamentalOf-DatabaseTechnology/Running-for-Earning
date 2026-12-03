@@ -337,6 +337,11 @@ rather than everyone rolling back. Cancelling is a soft status change to
   `en.json` and `de.json` currently hold 97 matching keys each.
 - **Data** — all network access goes through `src/services/api.ts`
   (`request`/`getJson`/`postJson`, `ApiError` carrying `status`).
+- **Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
+  used by every ScrollView screen), `FadeIn` (staggered list cards) and
+  `PressableScale` (spring press). Stack transitions are `slide_from_right`,
+  modals `slide_from_bottom`, tabs use `animation: 'shift'` and a bouncy active
+  icon. `FadeIn` respects the OS reduce-motion setting.
 
 Screens refetch on focus (`useFocusEffect`), so returning from the Log Run modal
 or switching tabs refreshes stats, runs and the points balance automatically.

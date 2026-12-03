@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { PageFadeIn, PressableScale } from '@/components/animations';
 import { formatDistance, formatDuration, formatPace, formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import {
@@ -184,6 +185,7 @@ export default function RunnerDashboardScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -196,7 +198,7 @@ export default function RunnerDashboardScreen() {
           />
         }
       >
-        <View style={styles.headerRow}>
+          <View style={styles.headerRow}>
           <Text style={[styles.greeting, styles.greetingFlex, { color: colors.text }]} numberOfLines={1}>
             {t('dashboard.greeting', { name: user?.username ?? '' })}
           </Text>
@@ -239,7 +241,7 @@ export default function RunnerDashboardScreen() {
           </View>
         ) : null}
 
-        <Pressable
+        <PressableScale
           style={({ pressed }) => [
             styles.clubsCard,
             { backgroundColor: colors.card, borderColor: colors.border },
@@ -258,9 +260,9 @@ export default function RunnerDashboardScreen() {
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </Pressable>
+        </PressableScale>
 
-        <Pressable
+        <PressableScale
           style={({ pressed }) => [
             styles.clubsCard,
             { backgroundColor: colors.card, borderColor: colors.border },
@@ -277,7 +279,7 @@ export default function RunnerDashboardScreen() {
             <Text style={[styles.clubsSubtitle, { color: colors.muted }]}>{t('clubs.discover')}</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </Pressable>
+        </PressableScale>
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           {t('dashboard.recentRuns')}
@@ -295,9 +297,10 @@ export default function RunnerDashboardScreen() {
           ))
         )}
       </ScrollView>
+      </PageFadeIn>
 
       <View style={styles.fabColumn}>
-        <Pressable
+        <PressableScale
           style={({ pressed }) => [
             styles.fabSecondary,
             { backgroundColor: colors.card, borderColor: colors.border },
@@ -311,9 +314,9 @@ export default function RunnerDashboardScreen() {
           <Text style={[styles.fabSecondaryText, { color: colors.accent }]}>
             {t('track.start')}
           </Text>
-        </Pressable>
+        </PressableScale>
 
-        <Pressable
+        <PressableScale
           style={({ pressed }) => [
             styles.fab,
             { backgroundColor: colors.accent, shadowColor: colors.shadow },
@@ -325,7 +328,7 @@ export default function RunnerDashboardScreen() {
         >
           <Ionicons name="add" size={22} color={colors.onAccent} />
           <Text style={[styles.fabText, { color: colors.onAccent }]}>{t('dashboard.logRun')}</Text>
-        </Pressable>
+        </PressableScale>
       </View>
     </SafeAreaView>
   );
@@ -346,7 +349,7 @@ function RunRow({ activity, colors }: RunRowProps) {
       : '–');
 
   return (
-    <Pressable
+    <PressableScale
       style={({ pressed }) => [
         styles.runCard,
         { backgroundColor: colors.card, borderColor: colors.border },
@@ -376,7 +379,7 @@ function RunRow({ activity, colors }: RunRowProps) {
           {t('dashboard.units.minPerKm')}
         </Text>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 

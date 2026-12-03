@@ -16,6 +16,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { formatRunDate, getTimeAgo } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
@@ -130,6 +131,7 @@ export default function CommentsScreen() {
       style={[styles.screen, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -188,6 +190,7 @@ export default function CommentsScreen() {
           ))
         )}
       </ScrollView>
+      </PageFadeIn>
 
       <View style={[styles.composer, { borderTopColor: colors.border, backgroundColor: colors.card }]}>
         <TextInput
