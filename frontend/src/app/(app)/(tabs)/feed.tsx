@@ -274,7 +274,12 @@ function FeedCard({ item, colors, onReact }: FeedCardProps) {
 
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      <View style={styles.cardHeader}>
+      <Pressable
+        onPress={() => router.push(`/(app)/activities/${item.id}`)}
+        accessibilityRole="button"
+        style={({ pressed }) => [pressed && styles.pressed]}
+      >
+        <View style={styles.cardHeader}>
         {item.avatarUrl ? (
           <Image source={{ uri: item.avatarUrl }} style={styles.avatar} resizeMode="cover" />
         ) : (
@@ -305,6 +310,7 @@ function FeedCard({ item, colors, onReact }: FeedCardProps) {
           {pace} {t('dashboard.units.minPerKm')}
         </Text>
       </View>
+      </Pressable>
 
       <View style={[styles.actions, { borderTopColor: colors.border }]}>
         {REACTION_TYPES.map((type) => {

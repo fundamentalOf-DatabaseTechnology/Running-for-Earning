@@ -38,6 +38,8 @@ frontend/
     (app)/clubs/                index (discovery), new (create), [id]/index (detail), [id]/requests (approve/reject)
     (app)/events/                index (discovery), new (create), my (my registrations), [id]/index (detail)
     (app)/comments/[id].tsx      feed comments (modal)
+    (app)/track-run.tsx          live GPS tracking (modal)
+    (app)/activities/[id].tsx    activity detail with map + splits
     (app)/third-party-home.tsx  product management
     (app)/admin-home.tsx        placeholder
   src/services/api.ts           single API surface (base URL + typed fetchers)
@@ -105,10 +107,12 @@ currently `http://localhost:5000`.
 `toJSON()` strips `password`.
 
 **Activity** — `userId`, `distanceKm`, `durationMinutes`, `averagePace` (string `m:ss`),
-`routeGeoJSON` (single object, not a points collection), `images[]`,
-`visibility` (`public` | `private` | `followers`, default `public`; only `public`
-is honoured today). Indexes `{ userId: 1, createdAt: -1 }` and
-`{ visibility: 1, createdAt: -1 }`.
+`routeGeoJSON` (GeoJSON LineString or null), `splits` (`[{ km, pace }]`, one per
+kilometre, `_id: false`), `images[]`, `visibility` (`public` | `private` | `followers`,
+default `public`; only `public` is honoured today). Indexes
+`{ userId: 1, createdAt: -1 }` and `{ visibility: 1, createdAt: -1 }`.
+Route and splits are served only by `GET /activities/:id/route` and are projected
+out of `/activities/recent` and `/feed`.
 
 **Product** — `name`, `description`, `imageUrl`, `pointsCost` (>= 1),
 `stock` (>= 0), `createdBy` → User, `isActive`.
@@ -157,7 +161,8 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `POST /auth/login`       | public        | 200 `{ token, role, user }` |
 | `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt } }` — `points` is on `user` |
 | `GET /activities/recent` | any           | `{ activities }`, newest 5 |
-| `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points }` |
+| `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points }`; optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
+| `GET /activities/:id/route` | owner or admin | `{ routeGeoJSON, splits }` only; 403 for anyone else |
 | `POST /products`         | third_party   | 201 `{ product }` |
 | `GET /products`          | runner        | `{ products }` — active, `stock > 0`, sorted by `pointsCost` |
 | `GET /products/mine`     | third_party   | `{ products }` — caller's own, newest first, includes inactive |

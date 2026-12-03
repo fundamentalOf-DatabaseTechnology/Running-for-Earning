@@ -49,6 +49,8 @@ export default function AppLayout() {
         name="comments/[id]"
         options={{ title: t('feed.commentsTitle'), presentation: 'modal' }}
       />
+      <Stack.Screen name="track-run" options={{ title: t('track.title'), presentation: 'modal' }} />
+      <Stack.Screen name="activities/[id]" options={{ title: t('activity.title') }} />
     </Stack>
   );
 }

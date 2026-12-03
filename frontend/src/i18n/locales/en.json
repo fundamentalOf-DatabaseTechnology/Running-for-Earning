@@ -241,6 +241,36 @@
     "reactError": "Could not update your reaction.",
     "sessionExpired": "Your session expired. Please log in again."
   },
+  "track": {
+    "title": "Track run",
+    "start": "Start",
+    "pause": "Pause",
+    "resume": "Resume",
+    "stop": "Stop",
+    "save": "Save run",
+    "saving": "Saving…",
+    "reset": "New run",
+    "distance": "Distance",
+    "currentPace": "Current pace",
+    "splits": "Splits",
+    "km": "KM",
+    "hint": "Your GPS route is recorded while the timer runs.",
+    "tooShort": "Move at least a few metres before saving.",
+    "permissionDenied": "Location permission is required to track a run.",
+    "genericError": "Could not save this run. Please try again.",
+    "mapWeb": "Route map",
+    "pointsTracked": "%{count} GPS points"
+  },
+  "activity": {
+    "title": "Activity",
+    "duration": "Duration",
+    "route": "Route",
+    "splits": "Kilometer splits",
+    "noRoute": "This run has no GPS route recorded.",
+    "noSplits": "No splits recorded for this run.",
+    "routePrivate": "The route is private to its owner.",
+    "errorTitle": "Could not load this activity"
+  },
   "settings": {
     "title": "Settings",
     "appearance": "Appearance",

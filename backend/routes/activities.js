@@ -196,6 +196,35 @@ router.post('/', requireAuth, async (req, res) => {
   }
 });
 
+// GET /api/activities/:id — single activity (public ones readable by anyone).
+router.get('/:id', requireAuth, async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid activity id' });
+  }
+
+  try {
+    const activity = await Activity.findById(req.params.id)
+      .select('-routeGeoJSON -splits')
+      .populate('userId', 'username avatarUrl');
+
+    if (!activity) {
+      return res.status(404).json({ message: 'Activity not found' });
+    }
+
+    const isOwner = String(activity.userId?._id) === String(req.user._id);
+    const isAdmin = req.user.role === 'admin';
+
+    if (activity.visibility !== 'public' && !isOwner && !isAdmin) {
+      return res.status(403).json({ message: 'This activity is private' });
+    }
+
+    return res.json({ activity, isOwner });
+  } catch (err) {
+    console.error('Get activity error:', err);
+    return res.status(500).json({ message: 'Failed to load activity' });
+  }
+});
+
 // GET /api/activities/:id/route — heavy route payload, owner or admin only.
 router.get('/:id/route', requireAuth, async (req, res) => {
   if (!isValidId(req.params.id)) {

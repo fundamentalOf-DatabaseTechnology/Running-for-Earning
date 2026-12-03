@@ -242,6 +242,36 @@
     "reactError": "Reaktion konnte nicht aktualisiert werden.",
     "sessionExpired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an."
   },
+  "track": {
+    "title": "Lauf aufzeichnen",
+    "start": "Start",
+    "pause": "Pause",
+    "resume": "Weiter",
+    "stop": "Stopp",
+    "save": "Lauf speichern",
+    "saving": "Wird gespeichert…",
+    "reset": "Neuer Lauf",
+    "distance": "Distanz",
+    "currentPace": "Aktuelle Pace",
+    "splits": "Kilometersplits",
+    "km": "KM",
+    "hint": "Deine GPS-Route wird aufgezeichnet, solange die Zeit läuft.",
+    "tooShort": "Bewege dich mindestens ein paar Meter, bevor du speicherst.",
+    "permissionDenied": "Für die Aufzeichnung ist eine Standortfreigabe nötig.",
+    "genericError": "Lauf konnte nicht gespeichert werden. Bitte versuche es erneut.",
+    "mapWeb": "Routenkarte",
+    "pointsTracked": "%{count} GPS-Punkte"
+  },
+  "activity": {
+    "title": "Aktivität",
+    "duration": "Dauer",
+    "route": "Route",
+    "splits": "Kilometersplits",
+    "noRoute": "Für diesen Lauf wurde keine GPS-Route aufgezeichnet.",
+    "noSplits": "Für diesen Lauf sind keine Splits aufgezeichnet.",
+    "routePrivate": "Die Route ist nur für den Besitzer sichtbar.",
+    "errorTitle": "Aktivität konnte nicht geladen werden"
+  },
   "settings": {
     "title": "Einstellungen",
     "appearance": "Darstellung",

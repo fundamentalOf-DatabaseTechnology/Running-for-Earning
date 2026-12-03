@@ -70,6 +70,8 @@ export type LogActivityInput = {
   distanceKm: number;
   durationMinutes: number;
   averagePace?: string;
+  routeGeoJSON?: { type: 'LineString'; coordinates: number[][] };
+  splits?: { km: number; pace: string }[];
 };
 
 export type LogActivityResult = {
@@ -733,4 +735,72 @@ export function deleteComment(
   commentId: string
 ): Promise<unknown> {
   return delJson(`/api/comments/${commentId}`, token);
+}
+
+export type ActivityDetailData = {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+  distanceKm: number;
+  durationMinutes: number;
+  averagePace: string | null;
+  createdAt: string;
+  isOwner: boolean;
+};
+
+export type ActivityRoute = {
+  routeGeoJSON: { type: string; coordinates: number[][] } | null;
+  splits: { km: number; pace: string }[];
+};
+
+export async function fetchActivity(
+  token: string | null | undefined,
+  id: string
+): Promise<ActivityDetailData> {
+  const data = await getJson<{
+    activity: {
+      _id: string;
+      userId?: { username?: string; avatarUrl?: string | null } | string;
+      distanceKm: number;
+      durationMinutes: number;
+      averagePace?: string | null;
+      createdAt: string;
+    };
+    isOwner?: boolean;
+  }>(`/api/activities/${id}`, token);
+
+  const user =
+    data.activity.userId && typeof data.activity.userId === 'object' ? data.activity.userId : null;
+
+  return {
+    id: data.activity._id,
+    username: user?.username ?? '',
+    avatarUrl: user?.avatarUrl ?? null,
+    distanceKm: data.activity.distanceKm,
+    durationMinutes: data.activity.durationMinutes,
+    averagePace: data.activity.averagePace ?? null,
+    createdAt: data.activity.createdAt,
+    isOwner: data.isOwner ?? false,
+  };
+}
+
+export async function fetchActivityRoute(
+  token: string | null | undefined,
+  id: string
+): Promise<ActivityRoute> {
+  const data = await getJson<{
+    routeGeoJSON?: { type?: string; coordinates?: number[][] } | null;
+    splits?: { km: number; pace: string }[];
+  }>(`/api/activities/${id}/route`, token);
+
+  const route = data.routeGeoJSON;
+  const coordinates = Array.isArray(route?.coordinates) ? route.coordinates : [];
+
+  return {
+    routeGeoJSON:
+      route && coordinates.length > 0
+        ? { type: route.type ?? 'LineString', coordinates }
+        : null,
+    splits: data.splits ?? [],
+  };
 }

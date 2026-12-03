@@ -296,19 +296,37 @@ export default function RunnerDashboardScreen() {
         )}
       </ScrollView>
 
-      <Pressable
-        style={({ pressed }) => [
-          styles.fab,
-          { backgroundColor: colors.accent, shadowColor: colors.shadow },
-          pressed && styles.pressed,
-        ]}
-        onPress={() => router.push('/(app)/log-run')}
-        accessibilityRole="button"
-        accessibilityLabel={t('dashboard.logRun')}
-      >
-        <Ionicons name="add" size={22} color={colors.onAccent} />
-        <Text style={[styles.fabText, { color: colors.onAccent }]}>{t('dashboard.logRun')}</Text>
-      </Pressable>
+      <View style={styles.fabColumn}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.fabSecondary,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
+          onPress={() => router.push('/(app)/track-run')}
+          accessibilityRole="button"
+          accessibilityLabel={t('track.title')}
+        >
+          <Ionicons name="navigate" size={18} color={colors.accent} />
+          <Text style={[styles.fabSecondaryText, { color: colors.accent }]}>
+            {t('track.start')}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [
+            styles.fab,
+            { backgroundColor: colors.accent, shadowColor: colors.shadow },
+            pressed && styles.pressed,
+          ]}
+          onPress={() => router.push('/(app)/log-run')}
+          accessibilityRole="button"
+          accessibilityLabel={t('dashboard.logRun')}
+        >
+          <Ionicons name="add" size={22} color={colors.onAccent} />
+          <Text style={[styles.fabText, { color: colors.onAccent }]}>{t('dashboard.logRun')}</Text>
+        </Pressable>
+      </View>
     </SafeAreaView>
   );
 }
@@ -328,7 +346,15 @@ function RunRow({ activity, colors }: RunRowProps) {
       : '–');
 
   return (
-    <View style={[styles.runCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <Pressable
+      style={({ pressed }) => [
+        styles.runCard,
+        { backgroundColor: colors.card, borderColor: colors.border },
+        pressed && styles.pressed,
+      ]}
+      onPress={() => router.push(`/(app)/activities/${activity._id}`)}
+      accessibilityRole="button"
+    >
       <View style={[styles.runIcon, { backgroundColor: colors.accentSoft }]}>
         <Ionicons name="walk-outline" size={20} color={colors.accent} />
       </View>
@@ -350,7 +376,7 @@ function RunRow({ activity, colors }: RunRowProps) {
           {t('dashboard.units.minPerKm')}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -427,10 +453,14 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  fab: {
+  fabColumn: {
     position: 'absolute',
     right: 20,
     bottom: 20,
+    alignItems: 'flex-end',
+    gap: 10,
+  },
+  fab: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -441,6 +471,19 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
+  },
+  fabSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+  },
+  fabSecondaryText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   fabText: {
     fontSize: 15,
