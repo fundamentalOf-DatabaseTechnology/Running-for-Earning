@@ -1,0 +1,49 @@
+const express = require('express');
+const mongoose = require('mongoose');
+const cors = require('cors');
+require('dotenv').config();
+
+const authRoutes = require('./routes/auth');
+const userRoutes = require('./routes/users');
+const activityRoutes = require('./routes/activities');
+const productRoutes = require('./routes/products');
+const redemptionRoutes = require('./routes/redemptions');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/activities', activityRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/redemptions', redemptionRoutes);
+
+const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
+
+mongoose.connect(MONGO_URI)
+  .then(() => console.log('MongoDB connected'))
+  .catch(err => {
+    console.error('MongoDB connection error:', err.message);
+    if (err.name === 'MongooseServerSelectionError') {
+      console.error(
+        'Could not reach any MongoDB server. Check that outbound TCP 27017 is allowed ' +
+        'on this network and that your current public IP is in Atlas > Network Access.'
+      );
+    }
+  });
+
+app.get('/', (req, res) => res.send('Backend is running'));
+
+const DB_STATES = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
+
+app.get('/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    db: DB_STATES[mongoose.connection.readyState] || 'unknown'
+  });
+});
+
+
+const PORT = process.env.PORT || 5000;
+app.listen(PORT, () => console.log(`Server on port ${PORT}`));

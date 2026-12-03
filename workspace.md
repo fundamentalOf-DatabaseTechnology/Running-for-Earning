@@ -1,0 +1,261 @@
+# Running-for-Earning — Workspace Notes
+
+Distilled record of the project's decisions and current state. Raw chat exports are
+ignored by git; this file is the human-readable summary.
+
+Last verified: 2026-12-03.
+
+---
+
+## 1. What this is
+
+A running tracker with gamified rewards.
+
+- **Backend** — Express 5 + Mongoose 9 REST API (JavaScript, CommonJS).
+- **Frontend** — Expo SDK 58 / React Native 0.88 app using Expo Router, TypeScript.
+
+Runners log runs, earn points, and redeem them for products created by third-party partners.
+
+---
+
+## 2. Layout
+
+```
+backend/
+  server.js                     express app, route mounting, /health
+  middleware/auth.js            requireAuth + requireRole (JWT)
+  models/                       User, Activity, Product, Redemption
+  routes/                       auth, users, activities, products, redemptions
+  scripts/seed-products.js      demo partner + runner + product catalogue
+frontend/
+  src/app/                      Expo Router screens (every file is a route)
+    _layout.tsx                 Theme > I18n > Auth providers, Stack.Protected
+    (auth)/                     login, register
+    (app)/_layout.tsx           authenticated Stack + role screens
+    (app)/(tabs)/               index (dashboard), redeem, settings
+    (app)/log-run.tsx           modal form
+    (app)/redemptions.tsx       redemption history
+    (app)/third-party-home.tsx  product management
+    (app)/admin-home.tsx        placeholder
+  src/services/api.ts           single API surface (base URL + typed fetchers)
+  src/lib/                      auth context, storage, theme palette, formatters
+  src/context/ThemeContext.tsx  dark/light mode
+  src/i18n/                     provider + en.json / de.json
+```
+
+---
+
+## 3. Running it
+
+### Backend
+
+```powershell
+cd backend
+npm install
+# requires backend/.env (see section 4)
+npm run seed        # optional: demo partner, runner and products
+node server.js      # or: npm start  -> http://localhost:5000
+```
+
+Health check: `GET /health` → `{ "status": "ok", "db": "connected" }`.
+
+### Frontend
+
+```powershell
+cd frontend
+npm install
+npx expo start --web     # browser on http://localhost:8081
+npx expo start           # device / emulator via Expo Go
+```
+
+Quality gates (both must pass before a task is done):
+
+```powershell
+npx tsc --noEmit
+npx expo lint
+```
+
+---
+
+## 4. Configuration
+
+`backend/.env` — **gitignored, never commit**:
+
+| Key           | Purpose                              |
+| ------------- | ------------------------------------ |
+| `MONGODB_URI` | Atlas connection string              |
+| `PORT`        | API port (default 5000)              |
+| `JWT_SECRET`  | signing key for auth tokens          |
+
+`server.js` accepts `MONGO_URI` as a fallback for `MONGODB_URI`.
+
+Frontend API origin is the constant `API_BASE_URL` in `src/services/api.ts`,
+currently `http://localhost:5000`.
+
+---
+
+## 5. Data model
+
+**User** — `username`, `email` (unique, lowercased), `password` (bcrypt, 10 rounds),
+`role` (`admin` | `runner` | `third_party`, default `runner`), `avatarUrl`,
+`stats { totalRuns, totalDistanceKm, totalTimeMinutes }`, `points` (default 0).
+`toJSON()` strips `password`.
+
+**Activity** — `userId`, `distanceKm`, `durationMinutes`, `averagePace` (string `m:ss`),
+`routeGeoJSON` (single object, not a points collection), `images[]`.
+Index `{ userId: 1, createdAt: -1 }`.
+
+**Product** — `name`, `description`, `imageUrl`, `pointsCost` (>= 1),
+`stock` (>= 0), `createdBy` → User, `isActive`.
+Index `{ isActive, stock, pointsCost }`.
+
+**Redemption** — `userId`, `productId`, `pointsSpent`,
+`status` (`pending` | `completed` | `cancelled`, default `completed`).
+Index `{ userId: 1, createdAt: -1 }`.
+
+All schemas use `timestamps: true` and `module.exports`.
+
+---
+
+## 6. API surface
+
+All routes are under `/api`. `Bearer <token>` required unless noted.
+
+| Method + path            | Role          | Behaviour |
+| ------------------------ | ------------- | --------- |
+| `POST /auth/register`    | public        | 201 `{ token, user }`; 409 duplicate email |
+| `POST /auth/login`       | public        | 200 `{ token, role, user }` |
+| `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt } }` — `points` is on `user` |
+| `GET /activities/recent` | any           | `{ activities }`, newest 5 |
+| `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points }` |
+| `POST /products`         | third_party   | 201 `{ product }` |
+| `GET /products`          | runner        | `{ products }` — active, `stock > 0`, sorted by `pointsCost` |
+| `GET /products/mine`     | third_party   | `{ products }` — caller's own, newest first, includes inactive |
+| `POST /redemptions`      | runner        | 201 `{ success, remainingPoints, redemption }` |
+| `GET /redemptions/my`    | runner        | `{ redemptions }`, newest first, product populated |
+
+Validation outcomes: `400` bad input / insufficient points, `401` missing or
+invalid token, `403` wrong role, `404` unknown or inactive product,
+`409` out of stock, `503` database unavailable.
+
+---
+
+## 7. Business rules
+
+**Points** — 20 points per kilometre, `Math.floor(distanceKm * 20)`.
+Awarded on activity creation in a single atomic `$inc` together with the stats:
+
+```js
+$inc: {
+  'stats.totalRuns': 1,
+  'stats.totalDistanceKm': distance,
+  'stats.totalTimeMinutes': duration,
+  points: earnedPoints
+}
+```
+
+Concurrency-tested: 5 parallel 1 km runs produce exactly +100 points and +5 runs.
+
+**Redemption atomicity** — no oversell and no negative balance under load:
+stock is reserved with a conditional update (`stock: { $gt: 0 }`), points are
+charged with the balance check inside the filter (`points: { $gte: cost }`).
+If the charge fails, stock is restored; if the record insert fails, both are
+refunded. Verified: 3 parallel redemptions against stock 2 → exactly 2 succeed.
+
+**Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`.
+`requireAuth` verifies the Bearer token and attaches the user;
+`requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
+(always returned the first user) was removed — it made role checks meaningless.
+
+---
+
+## 8. Frontend architecture
+
+- **Routing** — Expo Router, routes in `src/app/`. Root layout gates on session
+  load, then `Stack.Protected` switches between `(auth)` and `(app)`.
+- **Role entry points** (`ROLE_HOME` in `src/lib/auth.tsx`):
+  `runner` → `/(app)/(tabs)`, `third_party` → `/(app)/third-party-home`,
+  `admin` → `/(app)/admin-home`.
+- **Tabs** — Dashboard, Redeem, Settings.
+- **Auth** — `AuthProvider` persists token + user via `expo-secure-store`,
+  with a `localStorage` fallback on web (`src/lib/storage.ts`).
+- **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a
+  mode; the override is persisted. Palette in `src/lib/theme.ts`.
+- **i18n** — `expo-localization` detects the device language, `i18n-js` renders;
+  `en.json` and `de.json` currently hold 97 matching keys each.
+- **Data** — all network access goes through `src/services/api.ts`
+  (`request`/`getJson`/`postJson`, `ApiError` carrying `status`).
+
+Screens refetch on focus (`useFocusEffect`), so returning from the Log Run modal
+or switching tabs refreshes stats, runs and the points balance automatically.
+
+---
+
+## 9. Demo data
+
+`npm run seed` (idempotent) creates:
+
+- third-party account `partner@runearn.dev` — creates products
+- runner account `runner@runearn.dev` — starts with points
+- 3 products: socks (80 pts), water bottle (150), night vest (220)
+
+Passwords live in `backend/scripts/seed-products.js`.
+
+---
+
+## 10. Known issues and gotchas
+
+1. **Campus network blocks outbound TCP 27017** — this is the most common
+   "database won't connect" cause. Check with
+   `Test-NetConnection portquiz.net -Port 27017`; use a phone hotspot on
+   mobile data (Wi-Fi *sharing* the campus connection keeps the block).
+2. **`API_BASE_URL` is `localhost`** — Android emulators need `10.0.2.2`,
+   physical devices the machine's LAN IP.
+3. **Activity creation is not transactional** — the activity insert and the
+   user `$inc` are separate writes; a failure between them leaves a run with
+   no points or stats.
+4. **`earnedPoints` is not persisted** on the Activity document; it exists only
+   in the `POST /activities` response, so `GET /activities/recent` cannot show it.
+5. **`admin` role** has only a placeholder screen.
+6. **`GET /api/products` is runner-only** by design; third parties use
+   `/api/products/mine`.
+7. **No automated test suite** — verification during development was done with
+   throwaway scripts and browser checks.
+8. **Web tab behaviour** — inactive tab screens stay mounted in the DOM; in the
+   browser only the active route should receive taps.
+
+---
+
+## 11. Conventions
+
+Repo instructions (applied automatically by file pattern):
+
+- `.github/instructions/backend.instructions.md` — Mongoose schemas,
+  `timestamps: true`, `module.exports`.
+- `.github/instructions/frontend.instructions.md` — Expo Router, TypeScript
+  function components, `StyleSheet.create`.
+- `frontend/AGENTS.md` — **do not trust Expo APIs from memory**; check the
+  installed SDK version and read the matching docs first. Use
+  `npx expo install` for dependencies. Run typecheck and lint before finishing.
+
+Library-specific notes:
+
+- **Mongoose 9** — `findOneAndUpdate` uses `returnDocument: 'after'`
+  (`new: true` is deprecated); prefer `validate()` over `validateSync()`.
+- **Express 5** — async handlers must catch and respond themselves.
+- **i18n-js 4** — locale is assigned inside `t()` so the first render after a
+  language switch is already correct.
+- **expo-secure-store** has no web implementation — always go through
+  `src/lib/storage.ts`.
+
+---
+
+## 12. Git hygiene
+
+Root `.gitignore` covers `node_modules`, every `*.env` file
+(`backend/.env`, `backend/atlas-credentials.env`), Expo/build output
+(`.expo/`, `dist/`, `web-build/`), native folders, logs, OS/editor files,
+scratch files, and raw chat exports (`chat.json`, `chat-history.md`).
+
+Never commit: connection strings, `JWT_SECRET`, seed passwords for real
+accounts, or exported transcripts.

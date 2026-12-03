@@ -1,0 +1,119 @@
+{
+  "tabs": {
+    "dashboard": "Übersicht",
+    "redeem": "Einlösen",
+    "settings": "Einstellungen"
+  },
+  "dashboard": {
+    "greeting": "Hallo, %{name}",
+    "subtitle": "Bereit für deinen nächsten Lauf?",
+    "stats": {
+      "totalDistance": "Gesamtdistanz",
+      "totalRuns": "Läufe gesamt",
+      "avgPace": "Ø Pace",
+      "totalTime": "Gesamtzeit"
+    },
+    "units": {
+      "km": "km",
+      "minPerKm": "min/km"
+    },
+    "recentRuns": "Letzte Läufe",
+    "emptyRuns": "Noch keine Läufe. Schnür die Schuhe!",
+    "loading": "Deine Läufe werden geladen…",
+    "errorTitle": "Dashboard konnte nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "points": "Punkte",
+    "logRun": "Lauf erfassen"
+  },
+  "redeem": {
+    "title": "Einlösen",
+    "rewards": "Prämien",
+    "balance": "Deine Punkte",
+    "balanceHint": "Sammle Punkte beim Laufen und löse sie für Ausrüstung ein.",
+    "history": "Verlauf",
+    "loading": "Prämien werden geladen…",
+    "errorTitle": "Prämien konnten nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "emptyTitle": "Noch nichts zum Einlösen",
+    "emptyBody": "Schau bald wieder vorbei – neue Prämien folgen.",
+    "stock": "%{count} auf Lager",
+    "pointsCost": "%{count} Pkt.",
+    "redeemButton": "Einlösen",
+    "redeeming": "Wird eingelöst…",
+    "successTitle": "Eingelöst!",
+    "successBody": "Dir bleiben %{points} Punkte.",
+    "insufficientPoints": "Du hast nicht genug Punkte für diese Prämie.",
+    "outOfStockError": "Diese Prämie ist gerade ausverkauft.",
+    "productGone": "Diese Prämie ist nicht mehr verfügbar.",
+    "sessionExpired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
+    "genericError": "Einlösen fehlgeschlagen. Bitte versuche es erneut."
+  },
+  "logRun": {
+    "title": "Lauf erfassen",
+    "distance": "Distanz",
+    "duration": "Dauer",
+    "pace": "Durchschnittspace (optional)",
+    "pacePlaceholder": "5:30",
+    "paceHint": "Leer lassen, um sie automatisch zu berechnen.",
+    "minutesShort": "Min.",
+    "submit": "Lauf speichern",
+    "submitting": "Wird gespeichert…",
+    "success": "Lauf gespeichert! Du hast %{points} Punkte erhalten.",
+    "errorDistance": "Gib eine Distanz größer als 0 ein.",
+    "errorDuration": "Gib eine Dauer größer als 0 ein.",
+    "genericError": "Lauf konnte nicht gespeichert werden. Bitte versuche es erneut."
+  },
+  "redemptions": {
+    "title": "Einlöseverlauf",
+    "loading": "Deine Einlösungen werden geladen…",
+    "errorTitle": "Einlösungen konnten nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "empty": "Noch keine Einlösungen",
+    "emptyHint": "Löse deine erste Prämie im Tab „Einlösen“ ein.",
+    "pointsSpent": "%{count} Pkt.",
+    "unknownProduct": "Produkt entfernt",
+    "status": {
+      "completed": "Abgeschlossen",
+      "pending": "Ausstehend",
+      "cancelled": "Storniert"
+    }
+  },
+  "products": {
+    "title": "Produktverwaltung",
+    "subtitle": "Füge Prämien hinzu, die Läufer mit ihren Punkten einlösen können.",
+    "formTitle": "Neues Produkt",
+    "name": "Name",
+    "namePlaceholder": "z. B. Laufstrümpfe",
+    "description": "Beschreibung",
+    "descriptionPlaceholder": "Kurze Beschreibung (optional)",
+    "imageUrl": "Bild-URL (optional)",
+    "imageUrlPlaceholder": "https://…",
+    "pointsCost": "Punktekosten",
+    "stock": "Bestand",
+    "submit": "Produkt erstellen",
+    "submitting": "Wird erstellt…",
+    "success": "Produkt erstellt.",
+    "errorName": "Gib einen Produktnamen ein.",
+    "errorPointsCost": "Die Punktekosten müssen mindestens 1 betragen.",
+    "errorStock": "Der Bestand muss eine ganze Zahl ab 0 sein.",
+    "generalError": "Produkt konnte nicht erstellt werden. Bitte versuche es erneut.",
+    "listTitle": "Deine Produkte",
+    "listLoading": "Deine Produkte werden geladen…",
+    "listEmpty": "Du hast noch keine Produkte erstellt.",
+    "inactive": "Inaktiv",
+    "stockCount": "%{count} auf Lager"
+  },
+  "settings": {
+    "title": "Einstellungen",
+    "appearance": "Darstellung",
+    "darkMode": "Dunkelmodus",
+    "darkModeOn": "Dunkles Design ist aktiv",
+    "darkModeOff": "Helles Design ist aktiv",
+    "language": "Sprache",
+    "english": "English",
+    "german": "Deutsch",
+    "account": "Konto",
+    "logout": "Abmelden",
+    "logoutHint": "Du kehrst zur Anmeldung zurück."
+  }
+}

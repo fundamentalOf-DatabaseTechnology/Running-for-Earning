@@ -1,0 +1,119 @@
+{
+  "tabs": {
+    "dashboard": "Dashboard",
+    "redeem": "Redeem",
+    "settings": "Settings"
+  },
+  "dashboard": {
+    "greeting": "Hi, %{name}",
+    "subtitle": "Ready for your next run?",
+    "stats": {
+      "totalDistance": "Total distance",
+      "totalRuns": "Total runs",
+      "avgPace": "Avg pace",
+      "totalTime": "Total time"
+    },
+    "units": {
+      "km": "km",
+      "minPerKm": "min/km"
+    },
+    "recentRuns": "Recent runs",
+    "emptyRuns": "No runs yet. Lace up and go!",
+    "loading": "Loading your runs…",
+    "errorTitle": "Could not load your dashboard",
+    "retry": "Try again",
+    "points": "Points",
+    "logRun": "Log run"
+  },
+  "redeem": {
+    "title": "Redeem",
+    "rewards": "Rewards",
+    "balance": "Your points",
+    "balanceHint": "Earn points by running, spend them on gear.",
+    "history": "History",
+    "loading": "Loading rewards…",
+    "errorTitle": "Could not load rewards",
+    "retry": "Try again",
+    "emptyTitle": "Nothing to redeem yet",
+    "emptyBody": "Check back soon for new rewards.",
+    "stock": "%{count} in stock",
+    "pointsCost": "%{count} pts",
+    "redeemButton": "Redeem",
+    "redeeming": "Redeeming…",
+    "successTitle": "Redeemed!",
+    "successBody": "You have %{points} points left.",
+    "insufficientPoints": "You do not have enough points for this reward.",
+    "outOfStockError": "This reward just went out of stock.",
+    "productGone": "This reward is no longer available.",
+    "sessionExpired": "Your session expired. Please log in again.",
+    "genericError": "Could not complete the redemption. Please try again."
+  },
+  "logRun": {
+    "title": "Log run",
+    "distance": "Distance",
+    "duration": "Duration",
+    "pace": "Average pace (optional)",
+    "pacePlaceholder": "5:30",
+    "paceHint": "Leave empty to calculate it automatically.",
+    "minutesShort": "min",
+    "submit": "Save run",
+    "submitting": "Saving…",
+    "success": "Run logged! You earned %{points} points.",
+    "errorDistance": "Enter a distance greater than 0.",
+    "errorDuration": "Enter a duration greater than 0.",
+    "genericError": "Could not save your run. Please try again."
+  },
+  "redemptions": {
+    "title": "Redemption history",
+    "loading": "Loading your redemptions…",
+    "errorTitle": "Could not load your redemptions",
+    "retry": "Try again",
+    "empty": "No redemptions yet",
+    "emptyHint": "Redeem your first reward from the Redeem tab.",
+    "pointsSpent": "%{count} pts",
+    "unknownProduct": "Product removed",
+    "status": {
+      "completed": "Completed",
+      "pending": "Pending",
+      "cancelled": "Cancelled"
+    }
+  },
+  "products": {
+    "title": "Product management",
+    "subtitle": "Add rewards runners can redeem with their points.",
+    "formTitle": "New product",
+    "name": "Name",
+    "namePlaceholder": "e.g. Running socks",
+    "description": "Description",
+    "descriptionPlaceholder": "Short description (optional)",
+    "imageUrl": "Image URL (optional)",
+    "imageUrlPlaceholder": "https://…",
+    "pointsCost": "Points cost",
+    "stock": "Stock",
+    "submit": "Create product",
+    "submitting": "Creating…",
+    "success": "Product created.",
+    "errorName": "Enter a product name.",
+    "errorPointsCost": "Points cost must be at least 1.",
+    "errorStock": "Stock must be a whole number of 0 or more.",
+    "generalError": "Could not create the product. Please try again.",
+    "listTitle": "Your products",
+    "listLoading": "Loading your products…",
+    "listEmpty": "You have not created any products yet.",
+    "inactive": "Inactive",
+    "stockCount": "%{count} in stock"
+  },
+  "settings": {
+    "title": "Settings",
+    "appearance": "Appearance",
+    "darkMode": "Dark mode",
+    "darkModeOn": "Dark theme is on",
+    "darkModeOff": "Light theme is on",
+    "language": "Language",
+    "english": "English",
+    "german": "Deutsch",
+    "account": "Account",
+    "logout": "Log out",
+    "logoutHint": "You will be returned to the login screen."
+  }
+}

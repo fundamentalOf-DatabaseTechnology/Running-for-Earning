@@ -1,0 +1,288 @@
+// Change this to your machine's LAN IP (or 10.0.2.2 on an Android emulator)
+// when testing on a physical device.
+export const API_BASE_URL = 'http://localhost:5000';
+
+export type Role = 'admin' | 'runner' | 'third_party';
+
+export type AuthUser = {
+  id: string;
+  username: string;
+  email: string;
+  role: Role;
+};
+
+export type AuthResponse = {
+  token: string;
+  role?: Role;
+  user: AuthUser;
+};
+
+export type RunnerStats = {
+  totalRuns: number;
+  totalDistanceKm: number;
+  totalTimeMinutes: number;
+};
+
+export type RunnerStatsResponse = {
+  username: string;
+  role: Role;
+  points: number;
+  stats: RunnerStats;
+};
+
+export type Product = {
+  _id: string;
+  name: string;
+  description?: string;
+  imageUrl?: string;
+  pointsCost: number;
+  stock: number;
+  isActive: boolean;
+  createdBy?: string | { _id: string; username?: string };
+  createdAt: string;
+};
+
+export type NewProduct = {
+  name: string;
+  description?: string;
+  imageUrl?: string;
+  pointsCost: number;
+  stock: number;
+};
+
+export type RedemptionStatus = 'pending' | 'completed' | 'cancelled';
+
+export type Redemption = {
+  _id: string;
+  pointsSpent: number;
+  status: RedemptionStatus;
+  createdAt: string;
+  productId: { _id: string; name: string; imageUrl?: string; pointsCost: number } | null;
+};
+
+export type RedeemResult = {
+  success: boolean;
+  remainingPoints: number;
+};
+
+export type LogActivityInput = {
+  distanceKm: number;
+  durationMinutes: number;
+  averagePace?: string;
+};
+
+export type LogActivityResult = {
+  activityId: string;
+  earnedPoints: number;
+  points: number | null;
+};
+
+export type RecentActivity = {
+  _id: string;
+  distanceKm: number;
+  durationMinutes: number;
+  averagePace?: string;
+  createdAt: string;
+};
+
+type ErrorBody = { message?: string };
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+type RequestOptions = {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  token?: string | null;
+};
+
+async function request<TResponse>(
+  path: string,
+  { method = 'GET', body, token }: RequestOptions = {}
+): Promise<TResponse> {
+  const headers: Record<string, string> = {};
+
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(
+      `Cannot reach the server at ${API_BASE_URL}. Is the backend running?`,
+      0
+    );
+  }
+
+  const text = await response.text();
+  const data: unknown = text ? safeParse(text) : null;
+
+  if (!response.ok) {
+    const message =
+      data && typeof data === 'object' && 'message' in data
+        ? String((data as ErrorBody).message)
+        : `Request failed with status ${response.status}`;
+    throw new ApiError(message, response.status);
+  }
+
+  return data as TResponse;
+}
+
+function safeParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export function postJson<TResponse>(
+  path: string,
+  body: unknown,
+  token?: string | null
+): Promise<TResponse> {
+  return request<TResponse>(path, { method: 'POST', body, token });
+}
+
+export function getJson<TResponse>(path: string, token?: string | null): Promise<TResponse> {
+  return request<TResponse>(path, { method: 'GET', token });
+}
+
+const EMPTY_STATS: RunnerStats = {
+  totalRuns: 0,
+  totalDistanceKm: 0,
+  totalTimeMinutes: 0,
+};
+
+type StatsPayload = {
+  username?: string;
+  role?: Role;
+  points?: number;
+  stats?: Partial<RunnerStats>;
+  user?: {
+    username?: string;
+    role?: Role;
+    points?: number;
+    stats?: Partial<RunnerStats>;
+  };
+};
+
+export async function fetchRunnerStats(
+  token?: string | null
+): Promise<RunnerStatsResponse> {
+  const data = await getJson<StatsPayload>('/api/users/me/stats', token);
+  const rawStats = data.stats ?? data.user?.stats ?? {};
+
+  return {
+    username: data.username ?? data.user?.username ?? '',
+    role: data.role ?? data.user?.role ?? 'runner',
+    points: Number(data.points ?? data.user?.points) || 0,
+    stats: {
+      totalRuns: Number(rawStats.totalRuns) || EMPTY_STATS.totalRuns,
+      totalDistanceKm: Number(rawStats.totalDistanceKm) || EMPTY_STATS.totalDistanceKm,
+      totalTimeMinutes: Number(rawStats.totalTimeMinutes) || EMPTY_STATS.totalTimeMinutes,
+    },
+  };
+}
+
+export async function fetchRecentActivities(
+  token?: string | null
+): Promise<RecentActivity[]> {
+  const data = await getJson<RecentActivity[] | { activities?: RecentActivity[] }>(
+    '/api/activities/recent',
+    token
+  );
+
+  return Array.isArray(data) ? data : data.activities ?? [];
+}
+
+function unwrapList<T>(data: T[] | { products?: T[]; redemptions?: T[] }): T[] {
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  return data.products ?? data.redemptions ?? [];
+}
+
+export async function fetchProducts(token?: string | null): Promise<Product[]> {
+  const data = await getJson<Product[] | { products?: Product[] }>('/api/products', token);
+  return unwrapList<Product>(data);
+}
+
+export async function fetchMyProducts(token?: string | null): Promise<Product[]> {
+  const data = await getJson<Product[] | { products?: Product[] }>(
+    '/api/products/mine',
+    token
+  );
+  return unwrapList<Product>(data);
+}
+
+export async function createProduct(
+  token: string | null | undefined,
+  product: NewProduct
+): Promise<Product> {
+  const data = await postJson<Product | { product: Product }>(
+    '/api/products',
+    product,
+    token
+  );
+
+  return 'product' in data ? data.product : data;
+}
+
+export function redeemProduct(
+  token: string | null | undefined,
+  productId: string
+): Promise<RedeemResult> {
+  return postJson<RedeemResult>('/api/redemptions', { productId }, token);
+}
+
+export async function fetchMyRedemptions(
+  token?: string | null
+): Promise<Redemption[]> {
+  const data = await getJson<Redemption[] | { redemptions?: Redemption[] }>(
+    '/api/redemptions/my',
+    token
+  );
+
+  return unwrapList<Redemption>(data);
+}
+
+type LogActivityPayload = {
+  activity?: { _id?: string; earnedPoints?: number };
+  earnedPoints?: number;
+  points?: number;
+  stats?: Partial<RunnerStats> | null;
+};
+
+export async function logActivity(
+  token: string | null | undefined,
+  input: LogActivityInput
+): Promise<LogActivityResult> {
+  const data = await postJson<LogActivityPayload>('/api/activities', input, token);
+  const earnedPoints = Number(data.earnedPoints ?? data.activity?.earnedPoints) || 0;
+
+  return {
+    activityId: data.activity?._id ?? '',
+    earnedPoints,
+    points: typeof data.points === 'number' ? data.points : null,
+  };
+}
