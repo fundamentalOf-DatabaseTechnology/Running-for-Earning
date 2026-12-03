@@ -62,7 +62,9 @@ const toPaceString = (durationMinutes, distanceKm) => {
 // GET /api/activities/recent
 router.get('/recent', requireAuth, async (req, res) => {
   try {
+    // Route and splits are heavy and only needed by GET /:id/route.
     const activities = await Activity.find({ userId: req.user._id })
+      .select('-routeGeoJSON -splits')
       .sort({ createdAt: -1 })
       .limit(RECENT_LIMIT);
 
@@ -73,9 +75,62 @@ router.get('/recent', requireAuth, async (req, res) => {
   }
 });
 
+const isCoordinate = (point) =>
+  Array.isArray(point) &&
+  point.length >= 2 &&
+  point.slice(0, 2).every((value) => typeof value === 'number' && Number.isFinite(value));
+
+/** A GeoJSON LineString needs a `coordinates` array of at least two positions. */
+const validateRoute = (route) => {
+  if (route === undefined || route === null) {
+    return null;
+  }
+
+  if (typeof route !== 'object' || Array.isArray(route)) {
+    return 'routeGeoJSON must be an object';
+  }
+
+  if (route.type !== 'LineString') {
+    return 'routeGeoJSON.type must be "LineString"';
+  }
+
+  if (!Array.isArray(route.coordinates) || route.coordinates.length < 2) {
+    return 'routeGeoJSON.coordinates must contain at least 2 positions';
+  }
+
+  if (!route.coordinates.every(isCoordinate)) {
+    return 'routeGeoJSON.coordinates must be [longitude, latitude] pairs';
+  }
+
+  return null;
+};
+
+/** Splits arrive as [{ km, pace }] — one per kilometre. */
+const validateSplits = (splits) => {
+  if (splits === undefined || splits === null) {
+    return null;
+  }
+
+  if (!Array.isArray(splits)) {
+    return 'splits must be an array';
+  }
+
+  const isValid = splits.every(
+    (split) =>
+      split &&
+      typeof split === 'object' &&
+      Number.isFinite(Number(split.km)) &&
+      Number(split.km) >= 1 &&
+      typeof split.pace === 'string' &&
+      split.pace.trim().length > 0
+  );
+
+  return isValid ? null : 'splits must be an array of { km, pace } objects';
+};
+
 // POST /api/activities
 router.post('/', requireAuth, async (req, res) => {
-  const { distanceKm, durationMinutes, averagePace, routeGeoJSON, images } = req.body || {};
+  const { distanceKm, durationMinutes, averagePace, routeGeoJSON, splits, images } = req.body || {};
   const distance = Number(distanceKm);
   const duration = Number(durationMinutes);
 
@@ -91,11 +146,14 @@ router.post('/', requireAuth, async (req, res) => {
     return res.status(400).json({ message: 'images must be an array of URLs' });
   }
 
-  if (
-    routeGeoJSON !== undefined &&
-    (routeGeoJSON === null || typeof routeGeoJSON !== 'object' || Array.isArray(routeGeoJSON))
-  ) {
-    return res.status(400).json({ message: 'routeGeoJSON must be an object' });
+  const routeError = validateRoute(routeGeoJSON);
+  if (routeError) {
+    return res.status(400).json({ message: routeError });
+  }
+
+  const splitsError = validateSplits(splits);
+  if (splitsError) {
+    return res.status(400).json({ message: splitsError });
   }
 
   try {
@@ -104,7 +162,8 @@ router.post('/', requireAuth, async (req, res) => {
       distanceKm: distance,
       durationMinutes: duration,
       averagePace: averagePace || toPaceString(duration, distance),
-      routeGeoJSON,
+      routeGeoJSON: routeGeoJSON ?? null,
+      splits: splits ?? [],
       images: images || []
     });
 
@@ -134,6 +193,36 @@ router.post('/', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Create activity error:', err);
     return res.status(500).json({ message: 'Failed to create activity' });
+  }
+});
+
+// GET /api/activities/:id/route — heavy route payload, owner or admin only.
+router.get('/:id/route', requireAuth, async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid activity id' });
+  }
+
+  try {
+    const activity = await Activity.findById(req.params.id).select('userId routeGeoJSON splits');
+
+    if (!activity) {
+      return res.status(404).json({ message: 'Activity not found' });
+    }
+
+    const isOwner = String(activity.userId) === String(req.user._id);
+    const isAdmin = req.user.role === 'admin';
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ message: 'You can only view your own activity routes' });
+    }
+
+    return res.json({
+      routeGeoJSON: activity.routeGeoJSON ?? null,
+      splits: activity.splits ?? []
+    });
+  } catch (err) {
+    console.error('Get activity route error:', err);
+    return res.status(500).json({ message: 'Failed to load activity route' });
   }
 });
 

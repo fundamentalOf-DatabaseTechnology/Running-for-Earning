@@ -586,3 +586,151 @@ export function cancelEventRegistration(
 ): Promise<unknown> {
   return delJson(`/api/events/${id}/register`, token);
 }
+
+export type ReactionType = 'like' | 'clap' | 'fire';
+
+export type ReactionSummary = {
+  reactions: Record<ReactionType, number>;
+  reactionCount: number;
+  myReaction: ReactionType | null;
+};
+
+export type FeedItem = {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+  distanceKm: number;
+  durationMinutes: number;
+  averagePace: string | null;
+  createdAt: string;
+  reactions: Record<ReactionType, number>;
+  reactionCount: number;
+  commentCount: number;
+  myReaction: ReactionType | null;
+};
+
+export type FeedPage = {
+  items: FeedItem[];
+  page: number;
+  totalPages: number;
+  hasMore: boolean;
+};
+
+export type FeedComment = {
+  id: string;
+  text: string;
+  createdAt: string;
+  userId: string;
+  username: string;
+  avatarUrl: string | null;
+};
+
+type FeedActivityPayload = {
+  _id: string;
+  user?: { _id?: string; username?: string; avatarUrl?: string | null } | null;
+  distanceKm: number;
+  durationMinutes: number;
+  averagePace?: string | null;
+  createdAt: string;
+  reactions?: Partial<Record<ReactionType, number>>;
+  reactionCount?: number;
+  commentCount?: number;
+  myReaction?: ReactionType | null;
+};
+
+type CommentPayload = {
+  _id: string;
+  text: string;
+  createdAt: string;
+  user?: { _id?: string; username?: string; avatarUrl?: string | null } | null;
+};
+
+export async function fetchFeed(
+  page: number,
+  limit: number,
+  token?: string | null
+): Promise<FeedPage> {
+  const data = await getJson<{
+    activities?: FeedActivityPayload[];
+    page?: number;
+    totalPages?: number;
+  }>(`/api/feed?page=${page}&limit=${limit}`, token);
+
+  const items = (data.activities ?? []).map((activity) => ({
+    id: activity._id,
+    username: activity.user?.username ?? '',
+    avatarUrl: activity.user?.avatarUrl ?? null,
+    distanceKm: activity.distanceKm,
+    durationMinutes: activity.durationMinutes,
+    averagePace: activity.averagePace ?? null,
+    createdAt: activity.createdAt,
+    reactions: {
+      like: activity.reactions?.like ?? 0,
+      clap: activity.reactions?.clap ?? 0,
+      fire: activity.reactions?.fire ?? 0,
+    },
+    reactionCount: activity.reactionCount ?? 0,
+    commentCount: activity.commentCount ?? 0,
+    myReaction: activity.myReaction ?? null,
+  }));
+
+  const totalPages = data.totalPages ?? 1;
+  const currentPage = data.page ?? page;
+
+  return { items, page: currentPage, totalPages, hasMore: currentPage < totalPages };
+}
+
+export function reactToActivity(
+  token: string | null | undefined,
+  id: string,
+  type: ReactionType
+): Promise<ReactionSummary> {
+  return postJson<ReactionSummary>(`/api/activities/${id}/react`, { type }, token);
+}
+
+export async function fetchComments(
+  token: string | null | undefined,
+  activityId: string
+): Promise<FeedComment[]> {
+  const data = await getJson<{ comments?: CommentPayload[] }>(
+    `/api/activities/${activityId}/comments`,
+    token
+  );
+
+  return (data.comments ?? []).map((comment) => ({
+    id: comment._id,
+    text: comment.text,
+    createdAt: comment.createdAt,
+    userId: comment.user?._id ?? '',
+    username: comment.user?.username ?? '',
+    avatarUrl: comment.user?.avatarUrl ?? null,
+  }));
+}
+
+export async function addComment(
+  token: string | null | undefined,
+  activityId: string,
+  text: string
+): Promise<FeedComment> {
+  const data = await postJson<{ comment: CommentPayload }>(
+    `/api/activities/${activityId}/comments`,
+    { text },
+    token
+  );
+
+  return {
+    id: data.comment._id,
+    text: data.comment.text,
+    createdAt: data.comment.createdAt,
+    userId: data.comment.user?._id ?? '',
+    username: data.comment.user?.username ?? '',
+    avatarUrl: data.comment.user?.avatarUrl ?? null,
+  };
+}
+
+export function deleteComment(
+  token: string | null | undefined,
+  commentId: string
+): Promise<unknown> {
+  return delJson(`/api/comments/${commentId}`, token);
+}

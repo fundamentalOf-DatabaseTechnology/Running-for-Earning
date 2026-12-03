@@ -1,5 +1,21 @@
 const mongoose = require('mongoose');
 
+const splitSchema = new mongoose.Schema(
+  {
+    km: {
+      type: Number,
+      required: true,
+      min: 1
+    },
+    pace: {
+      type: String,
+      required: true,
+      trim: true
+    }
+  },
+  { _id: false }
+);
+
 const activitySchema = new mongoose.Schema(
   {
     userId: {
@@ -25,7 +41,13 @@ const activitySchema = new mongoose.Schema(
     // GPS track stored as a single GeoJSON object (LineString or Feature),
     // instead of a separate collection of points.
     routeGeoJSON: {
-      type: Object
+      type: Object,
+      default: null
+    },
+    // One record per completed kilometre; served by GET /:id/route.
+    splits: {
+      type: [splitSchema],
+      default: []
     },
     images: {
       type: [String],

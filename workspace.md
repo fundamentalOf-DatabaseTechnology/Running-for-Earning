@@ -24,8 +24,8 @@ Runners log runs, earn points, and redeem them for products created by third-par
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant
-  routes/                       auth, users, activities, products, redemptions, organizations, events
+  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment
+  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments
   scripts/seed-products.js      demo partner + runner + product catalogue
 frontend/
   src/app/                      Expo Router screens (every file is a route)
@@ -37,6 +37,7 @@ frontend/
     (app)/redemptions.tsx       redemption history
     (app)/clubs/                index (discovery), new (create), [id]/index (detail), [id]/requests (approve/reject)
     (app)/events/                index (discovery), new (create), my (my registrations), [id]/index (detail)
+    (app)/comments/[id].tsx      feed comments (modal)
     (app)/third-party-home.tsx  product management
     (app)/admin-home.tsx        placeholder
   src/services/api.ts           single API surface (base URL + typed fetchers)
@@ -104,8 +105,10 @@ currently `http://localhost:5000`.
 `toJSON()` strips `password`.
 
 **Activity** — `userId`, `distanceKm`, `durationMinutes`, `averagePace` (string `m:ss`),
-`routeGeoJSON` (single object, not a points collection), `images[]`.
-Index `{ userId: 1, createdAt: -1 }`.
+`routeGeoJSON` (single object, not a points collection), `images[]`,
+`visibility` (`public` | `private` | `followers`, default `public`; only `public`
+is honoured today). Indexes `{ userId: 1, createdAt: -1 }` and
+`{ visibility: 1, createdAt: -1 }`.
 
 **Product** — `name`, `description`, `imageUrl`, `pointsCost` (>= 1),
 `stock` (>= 0), `createdBy` → User, `isActive`.
@@ -132,6 +135,13 @@ third_party), `maxParticipants` (0 = unlimited).
 (`registered` | `cancelled`), `registeredAt`. Unique compound index
 `{ eventId: 1, userId: 1 }`, so cancelling soft-sets `cancelled` and signing up
 again flips the same record back to `registered` instead of inserting a new one.
+
+**Reaction** — `activityId`, `userId`, `type` (`like` | `clap` | `fire`).
+Unique compound index `{ activityId: 1, userId: 1 }`: one reaction per user per
+activity. Re-sending the same type toggles it off, a different type switches it.
+
+**Comment** — `activityId`, `userId`, `text` (trimmed, max 500).
+Index `{ activityId: 1, createdAt: 1 }` for the oldest-first listing.
 
 All schemas use `timestamps: true` and `module.exports`.
 
@@ -166,6 +176,11 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /events/:id`        | any           | `{ event, participants, participantCount, myStatus }` |
 | `POST /events/:id/register` | runner     | 201 `{ registration }`; 400 past event; 409 already registered / full |
 | `DELETE /events/:id/register` | runner  | soft cancel → `{ success, message }`; 404 when not registered |
+| `GET /feed?page&limit`   | any           | public activities only, newest first; `page` default 1, `limit` default 10 (max 50); `routeGeoJSON` projected out; each item has `user`, `reactions {like,clap,fire}`, `reactionCount`, `commentCount`, `myReaction` |
+| `POST /activities/:id/react` | any       | `{ type }` → summary; same type toggles off, different type switches, none creates |
+| `GET /activities/:id/comments` | any     | `{ comments }`, oldest first, commenter info |
+| `POST /activities/:id/comments` | any    | `{ text }` ≤ 500 chars → 201 `{ comment }` |
+| `DELETE /comments/:id`   | owner or admin | `{ success, message }`; 403 for other users |
 
 Validation outcomes: `400` bad input / insufficient points, `401` missing or
 invalid token, `403` wrong role, `404` unknown or inactive product,
@@ -224,7 +239,7 @@ rather than everyone rolling back. Cancelling is a soft status change to
 - **Role entry points** (`ROLE_HOME` in `src/lib/auth.tsx`):
   `runner` → `/(app)/(tabs)`, `third_party` → `/(app)/third-party-home`,
   `admin` → `/(app)/admin-home`.
-- **Tabs** — Dashboard, Redeem, Settings.
+- **Tabs** — Dashboard, Feed, Redeem, Settings.
 - **Auth** — `AuthProvider` persists token + user via `expo-secure-store`,
   with a `localStorage` fallback on web (`src/lib/storage.ts`).
 - **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a

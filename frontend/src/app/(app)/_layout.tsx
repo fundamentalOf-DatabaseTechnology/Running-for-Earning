@@ -45,6 +45,10 @@ export default function AppLayout() {
       />
       <Stack.Screen name="events/my" options={{ title: t('events.myTitle') }} />
       <Stack.Screen name="events/[id]/index" options={{ title: t('events.detailTitle') }} />
+      <Stack.Screen
+        name="comments/[id]"
+        options={{ title: t('feed.commentsTitle'), presentation: 'modal' }}
+      />
     </Stack>
   );
 }
