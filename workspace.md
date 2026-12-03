@@ -367,6 +367,16 @@ cd backend
 node scripts/seed-user-data.js someone@example.com Password123
 ```
 
+Routes are generated to look like a real track rather than a straight line:
+a seeded walk follows straight street blocks, right-angle corners, diagonal cuts
+and gradual park bends, then the polyline is rescaled to the exact distance,
+sampled every ~14 m and jittered with receiver noise. Most runs are loops that
+close within ~15 m of the start; the half marathon is an out-and-back and one
+short run is point-to-point. Splits come from an effort curve (slower first
+kilometre, mean-reverting surges, final kick) rescaled to the recorded duration,
+so they vary by a few seconds per kilometre instead of being uniform. Seeding is
+deterministic, so the same account always gets the same routes.
+
 The account is created if it does not exist. Re-running replaces that user's
 demo runs rather than duplicating them, and rebuilds that user's ledger from
 scratch (welcome bonus + 20 pts per kilometre) so the balance always matches the

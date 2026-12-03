@@ -3,9 +3,10 @@
  *
  *   node scripts/seed-user-data.js prabesh@gmail.com
  *
- * Creates runs (with GPS routes and splits), reactions and comments from other
- * users, event registrations and an organization membership. Point and stat
- * totals are recomputed from the seeded activities so they stay consistent.
+ * Creates runs (with GPS routes that follow streets and park paths, plus
+ * realistic splits), reactions and comments from other users, event
+ * registrations and an organization membership. Point and stat totals are
+ * recomputed from the seeded activities so they stay consistent.
  * Re-running replaces the demo runs instead of duplicating them.
  */
 const mongoose = require('mongoose');
@@ -28,17 +29,31 @@ const BASE_LAT = 49.4875;
 const BASE_LNG = 8.466;
 
 const RUNS = [
-  { daysAgo: 1, hour: 7, distanceKm: 8.2, durationMinutes: 44, name: 'Morning loop' },
-  { daysAgo: 2, hour: 18, distanceKm: 5.1, durationMinutes: 29, name: 'Easy shakeout' },
-  { daysAgo: 4, hour: 6, distanceKm: 12.4, durationMinutes: 63, name: 'Long run' },
-  { daysAgo: 6, hour: 19, distanceKm: 6.3, durationMinutes: 34, name: 'Tempo' },
-  { daysAgo: 8, hour: 7, distanceKm: 10.0, durationMinutes: 52, name: 'Steady 10K' },
-  { daysAgo: 11, hour: 17, distanceKm: 4.6, durationMinutes: 26, name: 'Recovery jog' },
-  { daysAgo: 13, hour: 8, distanceKm: 21.1, durationMinutes: 112, name: 'Half marathon' },
-  { daysAgo: 16, hour: 18, distanceKm: 7.5, durationMinutes: 41, name: 'Riverside' },
-  { daysAgo: 19, hour: 6, distanceKm: 5.0, durationMinutes: 27, name: 'Park laps' },
-  { daysAgo: 22, hour: 9, distanceKm: 15.0, durationMinutes: 79, name: 'Weekend long' },
-  { daysAgo: 26, hour: 7, distanceKm: 3.2, durationMinutes: 19, name: 'First run back' }
+  { daysAgo: 1, hour: 7, distanceKm: 8.2, durationMinutes: 44, name: 'Morning loop', shape: 'loop' },
+  { daysAgo: 2, hour: 18, distanceKm: 5.1, durationMinutes: 29, name: 'Easy shakeout', shape: 'loop' },
+  { daysAgo: 4, hour: 6, distanceKm: 12.4, durationMinutes: 63, name: 'Long run', shape: 'loop' },
+  { daysAgo: 6, hour: 19, distanceKm: 6.3, durationMinutes: 34, name: 'Tempo', shape: 'loop' },
+  { daysAgo: 8, hour: 7, distanceKm: 10.0, durationMinutes: 52, name: 'Steady 10K', shape: 'loop' },
+  { daysAgo: 11, hour: 17, distanceKm: 4.6, durationMinutes: 26, name: 'Recovery jog', shape: 'loop' },
+  {
+    daysAgo: 13,
+    hour: 8,
+    distanceKm: 21.1,
+    durationMinutes: 112,
+    name: 'Half marathon',
+    shape: 'out-and-back'
+  },
+  { daysAgo: 16, hour: 18, distanceKm: 7.5, durationMinutes: 41, name: 'Riverside', shape: 'loop' },
+  { daysAgo: 19, hour: 6, distanceKm: 5.0, durationMinutes: 27, name: 'Park laps', shape: 'loop' },
+  { daysAgo: 22, hour: 9, distanceKm: 15.0, durationMinutes: 79, name: 'Weekend long', shape: 'loop' },
+  {
+    daysAgo: 26,
+    hour: 7,
+    distanceKm: 3.2,
+    durationMinutes: 19,
+    name: 'First run back',
+    shape: 'point-to-point'
+  }
 ];
 
 const toPace = (secondsPerKm) => {
@@ -46,33 +61,243 @@ const toPace = (secondsPerKm) => {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 };
 
-/** A believable wobbling route heading roughly east from the start point. */
-const buildRoute = (distanceKm, seed) => {
-  const points = Math.max(24, Math.round(distanceKm * 12));
-  const coordinates = [];
-  let lat = BASE_LAT;
-  let lng = BASE_LNG;
-  let heading = (seed % 40) / 100;
+// --- route + split simulation ------------------------------------------------
 
-  for (let i = 0; i < points; i += 1) {
-    heading += ((seed * (i + 3)) % 17 - 8) / 3000;
-    const stepKm = distanceKm / points;
+/** Deterministic PRNG (mulberry32) so re-seeding reproduces the same routes. */
+const createRandom = (seed) => {
+  let state = seed >>> 0;
 
-    lat += (stepKm / 111) * Math.cos(heading);
-    lng += (stepKm / (111 * Math.cos((lat * Math.PI) / 180))) * Math.sin(heading);
-    coordinates.push([Number(lng.toFixed(6)), Number(lat.toFixed(6))]);
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+const METERS_PER_DEGREE_LAT = 111320;
+const EARTH_RADIUS_M = 6371000;
+
+const toRadians = (value) => (value * Math.PI) / 180;
+
+/** Move `meters` from a point along `bearing` (0 = north, π/2 = east). */
+const shiftPoint = (lat, lng, meters, bearing) => {
+  const dLat = (meters * Math.cos(bearing)) / METERS_PER_DEGREE_LAT;
+  const dLng = (meters * Math.sin(bearing)) / (METERS_PER_DEGREE_LAT * Math.cos(toRadians(lat)));
+
+  return [lat + dLat, lng + dLng];
+};
+
+const bearingBetween = (fromLat, fromLng, toLat, toLng) => {
+  const dLat = toLat - fromLat;
+  const dLng = (toLng - fromLng) * Math.cos(toRadians(fromLat));
+
+  return Math.atan2(dLng, dLat);
+};
+
+/** Signed difference between two bearings, in the range -π..π. */
+const shortestAngle = (target, current) => {
+  let delta = (target - current) % (Math.PI * 2);
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+
+  return delta;
+};
+
+const haversineMeters = ([lat1, lng1], [lat2, lng2]) => {
+  const dLat = toRadians(lat2 - lat1);
+  const dLng = toRadians(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLng / 2) ** 2;
+
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a));
+};
+
+/**
+ * Walk that behaves like someone running through a city: mostly straight
+ * blocks, right-angle corners, the odd diagonal cut and sweeping park bends.
+ */
+const walkWaypoints = (meters, random, startLat, startLng, headHome) => {
+  const waypoints = [[startLat, startLng]];
+  let lat = startLat;
+  let lng = startLng;
+  let heading = random() * Math.PI * 2;
+  let travelled = 0;
+
+  while (travelled < meters) {
+    const dice = random();
+    let legLength;
+    let steps = 1;
+    let turnPerStep = 0;
+
+    if (dice < 0.4) {
+      legLength = 90 + random() * 300;
+    } else if (dice < 0.68) {
+      heading += (random() < 0.5 ? -1 : 1) * (Math.PI / 2) + (random() - 0.5) * 0.2;
+      legLength = 80 + random() * 240;
+    } else if (dice < 0.88) {
+      // Park path: bend gradually over a few short segments.
+      legLength = 140 + random() * 280;
+      steps = 3 + Math.floor(random() * 4);
+      turnPerStep = ((random() - 0.5) * 1.6) / steps;
+    } else {
+      heading += (random() < 0.5 ? -1 : 1) * (Math.PI / 4) + (random() - 0.5) * 0.15;
+      legLength = 60 + random() * 150;
+    }
+
+    // Over the second half of a loop, gradually aim back at the start.
+    if (headHome && travelled > meters * 0.55) {
+      heading += shortestAngle(bearingBetween(lat, lng, startLat, startLng), heading) * 0.45;
+    }
+
+    const stepLength = legLength / steps;
+
+    for (let index = 0; index < steps && travelled < meters; index += 1) {
+      heading += turnPerStep;
+
+      const step = Math.min(stepLength, meters - travelled);
+      [lat, lng] = shiftPoint(lat, lng, step, heading);
+      waypoints.push([lat, lng]);
+      travelled += step;
+    }
   }
+
+  return waypoints;
+};
+
+/** Join the last point back to the start with a bent final leg, not a ruler line. */
+const connectToStart = (waypoints, startLat, startLng, random) => {
+  const [lat, lng] = waypoints[waypoints.length - 1];
+  const gap = haversineMeters([lat, lng], [startLat, startLng]);
+
+  if (gap < 30) {
+    waypoints.push([startLat, startLng]);
+    return waypoints;
+  }
+
+  const heading = bearingBetween(lat, lng, startLat, startLng);
+  const bend = (random() - 0.5) * gap * 0.35;
+  const [bendLat, bendLng] = shiftPoint(
+    (lat + startLat) / 2,
+    (lng + startLng) / 2,
+    bend,
+    heading + Math.PI / 2
+  );
+
+  waypoints.push([bendLat, bendLng], [startLat, startLng]);
+
+  return waypoints;
+};
+
+/** Rescale a polyline around its start so it measures exactly `targetMeters`. */
+const scaleToDistance = (waypoints, targetMeters) => {
+  const [startLat, startLng] = waypoints[0];
+  let length = 0;
+
+  for (let i = 1; i < waypoints.length; i += 1) {
+    length += haversineMeters(waypoints[i - 1], waypoints[i]);
+  }
+
+  const factor = targetMeters / Math.max(1, length);
+
+  return waypoints.map(([lat, lng]) => [
+    startLat + (lat - startLat) * factor,
+    startLng + (lng - startLng) * factor
+  ]);
+};
+
+/** A believable GPS track: streets, corners, park bends and receiver wobble. */
+const buildRoute = (distanceKm, seed, shape = 'loop') => {
+  const random = createRandom(Math.round(seed * 104729) + 7);
+  const targetMeters = distanceKm * 1000;
+  const startLat = BASE_LAT + (random() - 0.5) * 0.02;
+  const startLng = BASE_LNG + (random() - 0.5) * 0.03;
+
+  let waypoints;
+
+  if (shape === 'out-and-back') {
+    const outward = walkWaypoints(targetMeters / 2, random, startLat, startLng, false);
+    waypoints = outward.concat(outward.slice(0, -1).reverse());
+  } else {
+    waypoints = walkWaypoints(
+      targetMeters * 0.94,
+      random,
+      startLat,
+      startLng,
+      shape === 'loop'
+    );
+
+    if (shape === 'loop') connectToStart(waypoints, startLat, startLng, random);
+  }
+
+  const scaled = scaleToDistance(waypoints, targetMeters);
+
+  // Densify to ~14 m samples and add receiver noise: a couple of metres of
+  // jitter plus a slow wander, so the line looks tracked rather than drawn.
+  const coordinates = [];
+  let drift = random() * Math.PI * 2;
+
+  for (let i = 1; i < scaled.length; i += 1) {
+    const [fromLat, fromLng] = scaled[i - 1];
+    const [toLat, toLng] = scaled[i];
+    const parts = Math.max(1, Math.round(haversineMeters([fromLat, fromLng], [toLat, toLng]) / 14));
+    const heading = bearingBetween(fromLat, fromLng, toLat, toLng);
+
+    for (let part = 0; part < parts; part += 1) {
+      const ratio = part / parts;
+      const baseLat = fromLat + (toLat - fromLat) * ratio;
+      const baseLng = fromLng + (toLng - fromLng) * ratio;
+
+      drift += (random() - 0.5) * 0.35;
+      const noise = (random() - 0.5) * 2.4 + Math.sin(drift) * 1.6;
+      const [lat, lng] = shiftPoint(baseLat, baseLng, noise, heading + Math.PI / 2);
+
+      coordinates.push([Number(lng.toFixed(6)), Number(lat.toFixed(6))]);
+    }
+  }
+
+  const last = scaled[scaled.length - 1];
+  coordinates.push([Number(last[1].toFixed(6)), Number(last[0].toFixed(6))]);
 
   return { type: 'LineString', coordinates };
 };
 
-const buildSplits = (distanceKm, durationMinutes) => {
-  const paceSeconds = (durationMinutes * 60) / distanceKm;
-  const splits = [];
+/**
+ * Splits from an effort curve instead of a fixed offset: a slower first
+ * kilometre, small mean-reverting surges and a kick at the end, rescaled so the
+ * splits add up to the recorded duration.
+ */
+const buildSplits = (distanceKm, durationMinutes, seed) => {
+  const random = createRandom(Math.round(seed * 7717) + 3);
+  const totalSeconds = durationMinutes * 60;
+  const segments = Math.max(1, Math.round(distanceKm * 10));
+  const segmentKm = distanceKm / segments;
+  const basePace = totalSeconds / distanceKm;
 
+  let wobble = 0;
+  const paces = [];
+
+  for (let i = 0; i < segments; i += 1) {
+    const progress = i / segments;
+    const warmUp = progress < 0.12 ? 24 * (1 - progress / 0.12) : 0;
+    const kick = progress > 0.94 ? -18 * ((progress - 0.94) / 0.06) : 0;
+
+    wobble = wobble * 0.86 + (random() - 0.5) * 4.4;
+    paces.push(Math.max(150, basePace + warmUp + kick + wobble));
+  }
+
+  const elapsed = paces.reduce((sum, pace) => sum + pace * segmentKm, 0);
+  const correction = totalSeconds / elapsed;
+
+  const splits = [];
   for (let km = 1; km <= Math.floor(distanceKm); km += 1) {
-    const drift = ((km * 7) % 9) - 4; // ±4 s per km, deterministic
-    splits.push({ km, pace: toPace(paceSeconds + drift) });
+    const from = Math.round(((km - 1) / distanceKm) * segments);
+    const to = Math.max(from + 1, Math.round((km / distanceKm) * segments));
+    const slice = paces.slice(from, to).map((pace) => pace * correction);
+    const mean = slice.reduce((sum, pace) => sum + pace, 0) / slice.length;
+
+    splits.push({ km, pace: toPace(mean) });
   }
 
   return splits;
@@ -140,8 +365,8 @@ async function main() {
       distanceKm: run.distanceKm,
       durationMinutes: run.durationMinutes,
       averagePace: toPace((run.durationMinutes * 60) / run.distanceKm),
-      routeGeoJSON: buildRoute(run.distanceKm, index + 1),
-      splits: buildSplits(run.distanceKm, run.durationMinutes),
+      routeGeoJSON: buildRoute(run.distanceKm, index + 1, run.shape),
+      splits: buildSplits(run.distanceKm, run.durationMinutes, index + 1),
       images: [],
       visibility: index === 1 ? 'public' : 'public',
       createdAt,
