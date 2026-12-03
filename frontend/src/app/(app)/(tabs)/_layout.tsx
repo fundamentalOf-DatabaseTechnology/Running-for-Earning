@@ -1,12 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { ROLE_HOME, useAuth } from '@/lib/auth';
 
 export default function TabsLayout() {
   const { colors } = useTheme();
   const { t } = useI18n();
+  const { user } = useAuth();
+
+  // The tabs belong to the runner experience; other roles have their own
+  // screens, so a typed URL (e.g. /feed) must not land them here.
+  if (user && user.role !== 'runner') {
+    return <Redirect href={ROLE_HOME[user.role] as never} />;
+  }
 
   return (
     <Tabs

@@ -1,6 +1,30 @@
-// Change this to your machine's LAN IP (or 10.0.2.2 on an Android emulator)
-// when testing on a physical device.
-export const API_BASE_URL = 'http://localhost:5000';
+import Constants from 'expo-constants';
+
+/**
+ * Host of the machine running the backend.
+ *
+ * - Web: reuse the hostname the page was opened with (localhost or the LAN IP).
+ * - Native: Expo exposes the dev machine's address in `hostUri`, which is the
+ *   LAN IP when the app is loaded over Wi-Fi, so no edit is needed when the
+ *   network changes.
+ */
+const LAN_IP_FALLBACK = '192.168.130.238';
+
+function resolveApiHost(): string {
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname;
+    return host === '127.0.0.1' ? 'localhost' : host;
+  }
+
+  const devHost = Constants.expoConfig?.hostUri?.split(':')[0];
+  if (devHost && devHost !== 'localhost' && devHost !== '127.0.0.1') {
+    return devHost;
+  }
+
+  return LAN_IP_FALLBACK;
+}
+
+export const API_BASE_URL = `http://${resolveApiHost()}:5000`;
 
 export type Role = 'admin' | 'runner' | 'third_party';
 
@@ -803,4 +827,85 @@ export async function fetchActivityRoute(
         : null,
     splits: data.splits ?? [],
   };
+}
+
+export type AdminUser = {
+  id: string;
+  username: string;
+  email: string;
+  role: Role;
+  points: number;
+  totalRuns: number;
+  isBanned: boolean;
+  bannedAt: string | null;
+  createdAt: string;
+};
+
+export type AdminUsersPage = {
+  users: AdminUser[];
+  page: number;
+  total: number;
+  totalPages: number;
+};
+
+export type AdminStats = {
+  totalUsers: number;
+  usersByRole: Record<Role, number>;
+  totalActivities: number;
+  totalDistanceKm: number;
+  totalRedemptions: number;
+  totalOrganizations: number;
+  totalEvents: number;
+};
+
+export function fetchAdminStats(token?: string | null): Promise<AdminStats> {
+  return getJson<AdminStats>('/api/admin/stats', token);
+}
+
+export async function fetchAdminUsers(
+  token: string | null | undefined,
+  params: { page: number; limit: number; role?: Role | 'all'; search?: string }
+): Promise<AdminUsersPage> {
+  const query = new URLSearchParams({ page: String(params.page), limit: String(params.limit) });
+  if (params.role && params.role !== 'all') query.set('role', params.role);
+  if (params.search?.trim()) query.set('search', params.search.trim());
+
+  const data = await getJson<{
+    users?: AdminUser[];
+    page?: number;
+    total?: number;
+    totalPages?: number;
+  }>(`/api/admin/users?${query.toString()}`, token);
+
+  return {
+    users: data.users ?? [],
+    page: data.page ?? params.page,
+    total: data.total ?? 0,
+    totalPages: data.totalPages ?? 1,
+  };
+}
+
+export async function updateUserRole(
+  token: string | null | undefined,
+  id: string,
+  role: Role
+): Promise<AdminUser> {
+  const data = await putJson<{ user: AdminUser }>(`/api/admin/users/${id}/role`, { role }, token);
+  return data.user;
+}
+
+export async function setUserBanned(
+  token: string | null | undefined,
+  id: string,
+  isBanned: boolean
+): Promise<AdminUser> {
+  const data = await putJson<{ user: AdminUser }>(`/api/admin/users/${id}/ban`, { isBanned }, token);
+  return data.user;
+}
+
+export function deleteAdminUser(
+  token: string | null | undefined,
+  id: string
+): Promise<{ success: boolean }> {
+  return delJson(`/api/admin/users/${id}`, token);
 }

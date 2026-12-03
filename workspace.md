@@ -25,8 +25,10 @@ backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
   models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment
-  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments
+  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, admin
   scripts/seed-products.js      demo partner + runner + product catalogue
+  scripts/seed-user-data.js     fills one account with runs, routes, splits,
+                                reactions, comments, a club and an event
 frontend/
   src/app/                      Expo Router screens (every file is a route)
     _layout.tsx                 Theme > I18n > Auth providers, Stack.Protected
@@ -40,10 +42,14 @@ frontend/
     (app)/comments/[id].tsx      feed comments (modal)
     (app)/track-run.tsx          live GPS tracking (modal)
     (app)/activities/[id].tsx    activity detail with map + splits
+    (app)/admin-home.tsx         admin dashboard (stats + Manage users)
+    (app)/admin/users.tsx        user management (search, filters, role, ban, delete)
     (app)/third-party-home.tsx  product management
     (app)/admin-home.tsx        placeholder
   src/services/api.ts           single API surface (base URL + typed fetchers)
-  src/lib/                      auth context, storage, theme palette, formatters
+  components/AuthShell.tsx      gradient header, Field (with show/hide + inline error),
+                               PrimaryButton, FormBanner, FooterLink — shared by auth screens
+  src/lib/                      auth context, storage, theme palette, formatters, validation, geo, location
   src/context/ThemeContext.tsx  dark/light mode
   src/i18n/                     provider + en.json / de.json
 ```
@@ -186,6 +192,11 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /activities/:id/comments` | any     | `{ comments }`, oldest first, commenter info |
 | `POST /activities/:id/comments` | any    | `{ text }` ≤ 500 chars → 201 `{ comment }` |
 | `DELETE /comments/:id`   | owner or admin | `{ success, message }`; 403 for other users |
+| `GET /admin/users?page&limit&role&search` | admin | `{ users, page, limit, total, totalPages }`; `limit` default 20 (max 100), `search` matches username or email |
+| `PUT /admin/users/:id/role` | admin | `{ role }` → `{ user }`; 400 when changing your own role |
+| `PUT /admin/users/:id/ban` | admin | `{ isBanned }` → `{ user }` with `bannedAt` maintained; 400 when banning yourself |
+| `DELETE /admin/users/:id` | admin | deletes the user plus their activities, reactions, comments, redemptions and memberships; 400 for self |
+| `GET /admin/stats`       | admin         | `{ totalUsers, usersByRole, totalActivities, totalDistanceKm, totalRedemptions, totalOrganizations, totalEvents }` |
 
 Validation outcomes: `400` bad input / insufficient points, `401` missing or
 invalid token, `403` wrong role, `404` unknown or inactive product,
@@ -218,6 +229,8 @@ refunded. Verified: 3 parallel redemptions against stock 2 → exactly 2 succeed
 **Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`. `requireAuth` verifies the Bearer token and attaches the user;
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
 (always returned the first user) was removed — it made role checks meaningless.
+Banned users (`isBanned: true`) are rejected with 403 "Account is banned" both
+at login and on every authenticated request.
 
 **Organizations** — joining is request-based: a runner creates a `pending` record, an admin or the organization's creator approves or rejects it, and only
 `approved` records appear in the member list and `memberCount`. A rejected
@@ -244,7 +257,9 @@ rather than everyone rolling back. Cancelling is a soft status change to
 - **Role entry points** (`ROLE_HOME` in `src/lib/auth.tsx`):
   `runner` → `/(app)/(tabs)`, `third_party` → `/(app)/third-party-home`,
   `admin` → `/(app)/admin-home`.
-- **Tabs** — Dashboard, Feed, Redeem, Settings.
+- **Tabs** — Dashboard, Feed, Redeem, Settings. Runner-only: the tabs layout
+  redirects any other role to its own home, so a typed `/feed` cannot open the
+  runner experience for an admin or partner.
 - **Auth** — `AuthProvider` persists token + user via `expo-secure-store`,
   with a `localStorage` fallback on web (`src/lib/storage.ts`).
 - **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a
@@ -269,6 +284,19 @@ or switching tabs refreshes stats, runs and the points balance automatically.
 
 Passwords live in `backend/scripts/seed-products.js`.
 
+To fill a single runner account with realistic demo data (11 runs with GPS
+routes and splits spread over four weeks, reactions and comments from other
+users, an event registration and a club membership):
+
+```powershell
+cd backend
+node scripts/seed-user-data.js someone@example.com Password123
+```
+
+The account is created if it does not exist. Re-running replaces that user's
+demo runs rather than duplicating them, and recalculates points
+(20/km) and stats.
+
 ---
 
 ## 10. Known issues and gotchas
@@ -277,8 +305,12 @@ Passwords live in `backend/scripts/seed-products.js`.
    "database won't connect" cause. Check with
    `Test-NetConnection portquiz.net -Port 27017`; use a phone hotspot on
    mobile data (Wi-Fi *sharing* the campus connection keeps the block).
-2. **`API_BASE_URL` is `localhost`** — Android emulators need `10.0.2.2`,
-   physical devices the machine's LAN IP.
+   Campus Wi-Fi may also isolate clients, so a phone on the same network can
+   fail to reach the laptop even when the API is listening.
+2. **`API_BASE_URL` resolves automatically** (`src/services/api.ts`): web reuses the
+   page hostname, native uses Expo's `hostUri` (the dev machine's LAN IP), with
+   `LAN_IP_FALLBACK` as a last resort. If the last resort is stale, update that
+   constant. Android emulators may need `10.0.2.2`.
 3. **Activity creation is not transactional** — the activity insert and the
    user `$inc` are separate writes; a failure between them leaves a run with
    no points or stats.

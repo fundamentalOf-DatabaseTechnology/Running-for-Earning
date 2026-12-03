@@ -37,6 +37,10 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ message: 'User no longer exists' });
     }
 
+    if (user.isBanned) {
+      return res.status(403).json({ message: 'Account is banned' });
+    }
+
     req.user = user;
     req.userId = user._id;
     return next();

@@ -1,69 +1,239 @@
-import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState, type ComponentProps } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useTheme } from '@/context/ThemeContext';
+import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import type { ThemeColors } from '@/lib/theme';
+import { fetchAdminStats, type AdminStats } from '@/services/api';
+
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 export default function AdminHomeScreen() {
-  const { user, signOut } = useAuth();
+  const { token, signOut } = useAuth();
+  const { colors } = useTheme();
+  const { t } = useI18n();
 
-  const handleSignOut = async () => {
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setStats(await fetchAdminStats(token));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Request failed');
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [token]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      fetchAdminStats(token)
+        .then((next) => {
+          if (!active) return;
+          setStats(next);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (!active) return;
+          setError(err instanceof Error && err.message ? err.message : 'Request failed');
+        })
+        .finally(() => {
+          if (!active) return;
+          setIsLoading(false);
+        });
+
+      return () => {
+        active = false;
+      };
+    }, [token])
+  );
+
+  const handleLogout = async () => {
     await signOut();
     router.replace('/(auth)/login');
   };
 
-  return (
-    <View style={styles.container}>
-      <Text style={styles.heading}>Admin dashboard</Text>
-      <Text style={styles.role}>Signed in as: {user?.role ?? 'unknown'}</Text>
-      <Text style={styles.detail}>{user?.username}</Text>
+  if (isLoading) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.accent} />
+          <Text style={[styles.centeredText, { color: colors.muted }]}>{t('admin.loading')}</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
-      <Pressable
-        style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-        onPress={handleSignOut}
-        accessibilityRole="button"
+  if (!stats) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        <View style={styles.centered}>
+          <Text style={[styles.errorTitle, { color: colors.text }]}>{t('admin.errorTitle')}</Text>
+          <Text style={[styles.centeredText, { color: colors.muted }]}>{error ?? ''}</Text>
+          <Pressable
+            style={({ pressed }) => [
+              styles.retryButton,
+              { backgroundColor: colors.accent },
+              pressed && styles.pressed,
+            ]}
+            onPress={() => {
+              setIsLoading(true);
+              load();
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.retryText, { color: colors.onAccent }]}>{t('admin.retry')}</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const cards: { key: string; label: string; value: string; icon: IoniconName }[] = [
+    { key: 'users', label: t('admin.totalUsers'), value: String(stats.totalUsers), icon: 'people-outline' },
+    { key: 'activities', label: t('admin.totalActivities'), value: String(stats.totalActivities), icon: 'walk-outline' },
+    {
+      key: 'distance',
+      label: t('admin.totalDistance'),
+      value: `${stats.totalDistanceKm} ${t('dashboard.units.km')}`,
+      icon: 'map-outline',
+    },
+    { key: 'redemptions', label: t('admin.totalRedemptions'), value: String(stats.totalRedemptions), icon: 'gift-outline' },
+    { key: 'orgs', label: t('admin.totalOrganizations'), value: String(stats.totalOrganizations), icon: 'business-outline' },
+    { key: 'events', label: t('admin.totalEvents'), value: String(stats.totalEvents), icon: 'calendar-outline' },
+  ];
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={() => {
+              setIsRefreshing(true);
+              load();
+            }}
+            tintColor={colors.accent}
+            colors={[colors.accent]}
+          />
+        }
       >
-        <Text style={styles.buttonText}>Sign out</Text>
-      </Pressable>
+        <Text style={[styles.screenTitle, { color: colors.text }]}>{t('admin.title')}</Text>
+        <Text style={[styles.subtitle, { color: colors.muted }]}>{t('admin.subtitle')}</Text>
+
+        <View style={styles.grid}>
+          {cards.map((card) => (
+            <StatCard key={card.key} card={card} colors={colors} />
+          ))}
+        </View>
+
+        <Pressable
+          style={({ pressed }) => [
+            styles.manageButton,
+            { backgroundColor: colors.accent },
+            pressed && styles.pressed,
+          ]}
+          onPress={() => router.push('/(app)/admin/users')}
+          accessibilityRole="button"
+        >
+          <Ionicons name="people-outline" size={19} color={colors.onAccent} />
+          <Text style={[styles.manageText, { color: colors.onAccent }]}>{t('admin.manageUsers')}</Text>
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [styles.logoutButton, pressed && styles.pressed]}
+          onPress={handleLogout}
+          accessibilityRole="button"
+        >
+          <Ionicons name="log-out-outline" size={18} color={colors.danger} />
+          <Text style={[styles.logoutText, { color: colors.danger }]}>{t('admin.logout')}</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function StatCard({
+  card,
+  colors,
+}: {
+  card: { key: string; label: string; value: string; icon: IoniconName };
+  colors: ThemeColors;
+}) {
+  return (
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={[styles.cardIcon, { backgroundColor: colors.accentSoft }]}>
+        <Ionicons name={card.icon} size={18} color={colors.accent} />
+      </View>
+      <Text style={[styles.cardValue, { color: colors.text }]} numberOfLines={1}>
+        {card.value}
+      </Text>
+      <Text style={[styles.cardLabel, { color: colors.muted }]}>{card.label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  safe: { flex: 1 },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  centeredText: { fontSize: 14, textAlign: 'center', marginTop: 12, lineHeight: 20 },
+  errorTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
+  retryButton: { borderRadius: 10, paddingVertical: 12, paddingHorizontal: 28, marginTop: 20 },
+  retryText: { fontSize: 15, fontWeight: '600' },
+  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 },
+  screenTitle: { fontSize: 26, fontWeight: '700', letterSpacing: -0.3 },
+  subtitle: { fontSize: 14, marginTop: 4, marginBottom: 20 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  card: { flexGrow: 1, flexBasis: '46%', borderRadius: 18, borderWidth: 1, padding: 16 },
+  cardIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#fff',
+    marginBottom: 12,
+  },
+  cardValue: { fontSize: 20, fontWeight: '700' },
+  cardLabel: { fontSize: 12, marginTop: 2 },
+  manageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
+    borderRadius: 14,
+    paddingVertical: 15,
+    marginTop: 24,
   },
-  heading: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#111827',
+  manageText: { fontSize: 15, fontWeight: '700' },
+  logoutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    marginTop: 12,
   },
-  role: {
-    fontSize: 16,
-    color: '#374151',
-  },
-  detail: {
-    fontSize: 14,
-    color: '#6b7280',
-    marginBottom: 24,
-  },
-  button: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-  },
-  buttonPressed: {
-    opacity: 0.7,
-  },
-  buttonText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#374151',
-  },
+  logoutText: { fontSize: 15, fontWeight: '600' },
+  pressed: { opacity: 0.8 },
 });

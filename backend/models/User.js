@@ -57,6 +57,14 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0
+    },
+    isBanned: {
+      type: Boolean,
+      default: false
+    },
+    bannedAt: {
+      type: Date,
+      default: null
     }
   },
   { timestamps: true }

@@ -25,6 +25,7 @@ export default function AppLayout() {
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="admin-home" options={{ title: 'Admin' }} />
+      <Stack.Screen name="admin/users" options={{ title: t('admin.usersTitle') }} />
       <Stack.Screen name="third-party-home" options={{ title: t('products.title') }} />
       <Stack.Screen name="redemptions" options={{ title: t('redemptions.title') }} />
       <Stack.Screen
