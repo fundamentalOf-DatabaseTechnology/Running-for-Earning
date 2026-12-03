@@ -160,6 +160,27 @@ export default function ThirdPartyHomeScreen() {
       >
         <Text style={[styles.subtitle, { color: colors.muted }]}>{t('products.subtitle')}</Text>
 
+        <Pressable
+          style={({ pressed }) => [
+            styles.clubsCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
+          onPress={() => router.push('/(app)/clubs')}
+          accessibilityRole="button"
+        >
+          <View style={[styles.clubsIcon, { backgroundColor: colors.accentSoft }]}>
+            <Ionicons name="people-outline" size={20} color={colors.accent} />
+          </View>
+          <View style={styles.clubsText}>
+            <Text style={[styles.clubsTitle, { color: colors.text }]}>{t('clubs.title')}</Text>
+            <Text style={[styles.clubsSubtitle, { color: colors.muted }]}>
+              {t('clubs.discover')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </Pressable>
+
         {banner ? (
           <View
             style={[
@@ -379,6 +400,33 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 14,
     lineHeight: 20,
+  },
+  clubsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginTop: 16,
+  },
+  clubsIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clubsText: {
+    flex: 1,
+  },
+  clubsTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  clubsSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
   },
   banner: {
     flexDirection: 'row',

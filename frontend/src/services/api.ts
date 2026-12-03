@@ -400,9 +400,14 @@ export async function fetchOrganization(
     myStatus?: MembershipStatus | null;
   }>(`/api/organizations/${id}`, token);
 
+  const members = (data.members ?? []).map(toMemberInfo);
+  const organization = toOrganizationSummary(data.organization);
+
   return {
-    organization: toOrganizationSummary(data.organization),
-    members: (data.members ?? []).map(toMemberInfo),
+    // The detail endpoint does not send memberCount; the approved member list
+    // is authoritative and matches what the list endpoint counts.
+    organization: { ...organization, memberCount: data.organization.memberCount ?? members.length },
+    members,
     myStatus: data.myStatus ?? null,
   };
 }

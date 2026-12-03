@@ -31,6 +31,13 @@ export default function AppLayout() {
         name="log-run"
         options={{ title: t('logRun.title'), presentation: 'modal' }}
       />
+      <Stack.Screen name="clubs/index" options={{ title: t('clubs.title') }} />
+      <Stack.Screen
+        name="clubs/new"
+        options={{ title: t('clubs.createTitle'), presentation: 'modal' }}
+      />
+      <Stack.Screen name="clubs/[id]/index" options={{ title: t('clubs.detailTitle') }} />
+      <Stack.Screen name="clubs/[id]/requests" options={{ title: t('clubs.requestsTitle') }} />
     </Stack>
   );
 }

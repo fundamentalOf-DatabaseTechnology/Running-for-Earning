@@ -9,6 +9,7 @@ const activityRoutes = require('./routes/activities');
 const productRoutes = require('./routes/products');
 const redemptionRoutes = require('./routes/redemptions');
 const organizationRoutes = require('./routes/organizations');
+const eventRoutes = require('./routes/events');
 
 const app = express();
 app.use(cors());
@@ -20,6 +21,7 @@ app.use('/api/activities', activityRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/redemptions', redemptionRoutes);
 app.use('/api/organizations', organizationRoutes);
+app.use('/api/events', eventRoutes);
 
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 

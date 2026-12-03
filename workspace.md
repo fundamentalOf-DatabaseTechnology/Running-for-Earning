@@ -35,6 +35,7 @@ frontend/
     (app)/(tabs)/               index (dashboard), redeem, settings
     (app)/log-run.tsx           modal form
     (app)/redemptions.tsx       redemption history
+    (app)/clubs/                index (discovery), new (create), [id]/index (detail), [id]/requests (approve/reject)
     (app)/third-party-home.tsx  product management
     (app)/admin-home.tsx        placeholder
   src/services/api.ts           single API surface (base URL + typed fetchers)
