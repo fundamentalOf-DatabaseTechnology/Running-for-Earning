@@ -15,6 +15,7 @@ const User = require('../models/User');
 const Product = require('../models/Product');
 const Redemption = require('../models/Redemption');
 const PointLedger = require('../models/PointLedger');
+const { verifyLedgerChain } = require('../utils/hashChain');
 
 const BASE = 'http://localhost:5000';
 const stamp = Date.now();
@@ -138,6 +139,14 @@ const main = async () => {
   check('welcome bonus minus spend equals balance', 250 - spent === (await balanceOf()), `spent ${spent}`);
   check('every redemption has a unique voucher', new Set(redemptions.map((r) => r.voucherCode)).size === redemptions.length);
   check('vouchers look like RDM-XXXXXXXX', redemptions.every((r) => /^RDM-[A-Z2-9]{8}$/.test(r.voucherCode)));
+
+  const chain = await verifyLedgerChain(user._id);
+  check('hash chain is intact after concurrent writes', chain.valid === true, JSON.stringify(chain));
+  check(
+    'chain covers every ledger entry',
+    chain.entries === (await PointLedger.countDocuments({ userId: user._id })),
+    `${chain.entries} entries`
+  );
 
   // --- cleanup -----------------------------------------------------------
   const productIds = [single._id, twoStock._id, fiveStock._id, socks._id];

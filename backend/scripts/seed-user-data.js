@@ -19,6 +19,7 @@ const EventParticipant = require('../models/EventParticipant');
 const Organization = require('../models/Organization');
 const OrganizationMember = require('../models/OrganizationMember');
 const PointLedger = require('../models/PointLedger');
+const { addLedgerEntry } = require('../utils/hashChain');
 const Reaction = require('../models/Reaction');
 const User = require('../models/User');
 
@@ -151,11 +152,9 @@ async function main() {
     totalMinutes += run.durationMinutes;
 
     ledgerEntries.push({
-      userId: runner._id,
       delta: Math.floor(run.distanceKm * POINTS_PER_KM),
       reason: 'run_earned',
-      createdAt,
-      updatedAt: createdAt
+      createdAt
     });
 
     console.log(
@@ -211,14 +210,16 @@ async function main() {
 
   // The ledger is the single source of truth: rebuild it from scratch so the
   // balance always equals welcome bonus + earned points (minus anything spent).
+  // Entries are chained oldest-first, so they are written in that order.
   await PointLedger.deleteMany({ userId: runner._id });
-  await PointLedger.create({
-    userId: runner._id,
-    delta: 250,
-    reason: 'welcome_bonus'
-  });
-  if (ledgerEntries.length) {
-    await PointLedger.insertMany(ledgerEntries);
+
+  const chainEntries = [
+    ...ledgerEntries,
+    { delta: 250, reason: 'welcome_bonus', createdAt: new Date() }
+  ].sort((a, b) => a.createdAt - b.createdAt);
+
+  for (const entry of chainEntries) {
+    await addLedgerEntry(runner._id, entry.delta, entry.reason, { timestamp: entry.createdAt });
   }
 
   const balance = await PointLedger.aggregate([

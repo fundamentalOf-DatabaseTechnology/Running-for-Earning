@@ -17,6 +17,22 @@ const pointLedgerSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true
+    },
+    // Hash chain: each entry commits to the previous one, so editing or
+    // removing history invalidates every hash after it.
+    prevHash: {
+      type: String,
+      required: true
+    },
+    currentHash: {
+      type: String,
+      required: true,
+      unique: true
+    },
+    // Reserved for a future proof-of-work scheme; not part of the hash today.
+    nonce: {
+      type: Number,
+      default: 0
     }
   },
   { timestamps: true }

@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { addEntry } = require('../utils/ledger');
+const { addLedgerEntry } = require('../utils/hashChain');
 
 const router = express.Router();
 const SALT_ROUNDS = 10;
@@ -42,7 +42,7 @@ router.post('/register', async (req, res) => {
       role: role || 'runner'
     });
 
-    await addEntry(user._id, WELCOME_BONUS, 'welcome_bonus');
+    await addLedgerEntry(user._id, WELCOME_BONUS, 'welcome_bonus');
 
     return res.status(201).json({
       token: signToken(user),

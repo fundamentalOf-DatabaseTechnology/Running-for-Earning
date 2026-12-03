@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const PointLedger = require('../models/PointLedger');
+const { addLedgerEntry } = require('./hashChain');
 
 const toObjectId = (userId) =>
   userId instanceof mongoose.Types.ObjectId
@@ -33,14 +34,4 @@ async function getBalances(userIds) {
   return new Map(rows.map((row) => [String(row._id), row.total]));
 }
 
-/** Append a ledger entry. `reason` is a stable tag, e.g. "run_earned". */
-async function addEntry(userId, delta, reason, session) {
-  const [entry] = await PointLedger.create(
-    [{ userId, delta, reason }],
-    session ? { session } : {}
-  );
-
-  return entry;
-}
-
-module.exports = { getBalance, getBalances, addEntry };
+module.exports = { getBalance, getBalances, addLedgerEntry };

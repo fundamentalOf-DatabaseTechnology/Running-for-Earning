@@ -4,7 +4,8 @@ const Activity = require('../models/Activity');
 const Comment = require('../models/Comment');
 const Reaction = require('../models/Reaction');
 const User = require('../models/User');
-const { addEntry, getBalance } = require('../utils/ledger');
+const { getBalance } = require('../utils/ledger');
+const { addLedgerEntry } = require('../utils/hashChain');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -184,7 +185,7 @@ router.post('/', requireAuth, async (req, res) => {
         },
         { returnDocument: 'after', projection: { stats: 1 } }
       ),
-      addEntry(req.user._id, earnedPoints, 'run_earned')
+      addLedgerEntry(req.user._id, earnedPoints, 'run_earned')
     ]);
 
     const balance = await getBalance(req.user._id);

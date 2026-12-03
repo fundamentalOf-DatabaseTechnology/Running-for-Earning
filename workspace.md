@@ -25,14 +25,17 @@ backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
   models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment, PointLedger
-  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, admin
+  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, ledger, admin
   scripts/seed-products.js      demo partner + runner + product catalogue
   scripts/seed-user-data.js     fills one account with runs, routes, splits,
                                 reactions, comments, a club and an event
   scripts/migrate-legacy-points.js  one-off: legacy User.points → PointLedger
   scripts/backfill-redemptions.js   one-off: vouchers + idempotency for old rows
-  scripts/check-redemption-flow.js  redemption E2E check against a dev server
-  utils/ledger.js               getBalance / getBalances / addEntry
+  scripts/backfill-ledger-chain.js  one-off: hash prevHash/currentHash onto old rows
+  scripts/check-redemption-flow.js  redemption + hash-chain E2E check (dev server)
+  utils/ledger.js               getBalance / getBalances (+ re-exports addLedgerEntry)
+  utils/hashChain.js            generateHash, addLedgerEntry, verifyLedgerChain,
+                                per-user write lock
 frontend/
   src/app/                      Expo Router screens (every file is a route)
     _layout.tsx                 Theme > I18n > Auth providers, Stack.Protected
@@ -124,11 +127,12 @@ the ledger below.
 
 **PointLedger** — append-only balance history: `userId` → User, `delta`
 (signed number), `reason` (`welcome_bonus`, `run_earned`, `redemption`,
-`redemption_refund`, `legacy_backfill`, `seed_grant`), `createdAt`.
-Indexes `{ userId: 1 }` and `{ userId: 1, createdAt: -1 }`.
+`legacy_backfill`, `seed_grant`), `prevHash`, `currentHash` (unique),
+`nonce` (reserved, always 0 today), `createdAt`.
+Indexes `{ userId: 1 }`, `{ userId: 1, createdAt: -1 }`, unique `{ currentHash: 1 }`.
 `utils/ledger.js` exposes `getBalance(userId)` (aggregation
-`$match` → `$group { $sum: '$delta' }`), `getBalances(userIds)` for list
-endpoints and `addEntry(userId, delta, reason)`.
+`$match` → `$group { $sum: '$delta' }`) and `getBalances(userIds)` for list
+endpoints; `utils/hashChain.js` owns every write and the verification.
 
 **Activity** — `userId`, `distanceKm`, `durationMinutes`, `averagePace` (string `m:ss`),
 `routeGeoJSON` (GeoJSON LineString or null), `splits` (`[{ km, pace }]`, one per
@@ -194,6 +198,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /products/mine`     | third_party   | `{ products }` — caller's own, newest first, includes inactive |
 | `POST /redemptions`      | runner        | body `{ productId, idempotencyKey }`; 201 `{ success, replayed: false, remainingPoints, redemption }`, 200 with the original redemption when the key was already used, 400 insufficient points / bad key, 404 inactive product, 409 out of stock |
 | `GET /redemptions/my`    | runner        | `{ redemptions }`, newest first, product populated |
+| `GET /ledger/verify`     | any           | `{ valid, message, entries, head, userId }` for the caller's own chain; `valid: false` + `{ brokenAt, reason }` on the first bad entry. Admins may add `?userId=<id>` to audit someone else (403 for non-admins) |
 | `POST /organizations`    | admin, third_party | 201 `{ organization }`; creator auto-added as approved member |
 | `GET /organizations`     | any           | `{ organizations }` with `createdBy.username` and `memberCount` (approved only) |
 | `GET /organizations/:id` | any           | `{ organization, members, myStatus }`; members are approved only |
@@ -234,6 +239,32 @@ writes `+floor(km*20) run_earned` alongside the stats `$inc`, redemption writes
 `GET /users/me/stats`, `POST /activities`, the redemption response and the admin
 user list all report the computed balance.
 
+**Hash chain** — every ledger row commits to the row before it, so a tampered or
+deleted entry is detectable. `addLedgerEntry(userId, delta, reason)` reads the
+user's newest entry, takes its `currentHash` as `prevHash` (or 64 zeros for the
+first entry), and stores
+`currentHash = sha256({ userId, delta, reason, prevHash, timestamp })` where the
+timestamp is the entry's own `createdAt` (passed in explicitly, so the hash can be
+recomputed from the stored document). `nonce` exists for a possible future
+proof-of-work and is not part of the hash.
+
+Hash input is canonicalised (sorted keys) before hashing, so verification is
+deterministic. `verifyLedgerChain(userId)` walks the entries oldest-first and
+checks both the `prevHash` link and the recomputed `currentHash`; the first
+failure returns `{ valid: false, brokenAt, reason }`.
+
+Writes for one user are serialised through an in-process queue
+(`withUserLedgerLock`); without it two concurrent writes could read the same head
+and fork the chain. The redemption transaction holds that lock around the whole
+transaction and inserts via `appendLedgerEntry(..., { session })` — that is also
+why the lock is re-entrant-safe by construction: only the lock holder writes
+inside a session. A multi-instance deployment would need a shared lock or a
+compare-and-set on a chain-head document.
+
+Verified: 5 concurrent runs → one valid chain; editing `delta` → `brokenAt` is
+that entry; editing `prevHash` → `brokenAt` is that entry; admin delete cascades
+the rows; unrelated users keep independent chains.
+
 **Redemption (transaction + idempotency)** — one Mongo transaction covers the
 whole exchange: read the product, sum the balance from `PointLedger`, debit the
 ledger, decrement stock with a `stock: { $gt: 0 }` guard, insert the redemption
@@ -257,7 +288,12 @@ and 3 × `409`, stock 0, balance −20; 3 concurrent requests sharing one key �
 `User.points` values into the ledger; `node scripts/backfill-redemptions.js`
 gives pre-voucher redemptions a `voucherCode`/`idempotencyKey` and maps their
 old `completed`/`cancelled` statuses to `active`/`expired` before the unique
-indexes can be built. Run both once per database.
+indexes can be built; `node scripts/backfill-ledger-chain.js` re-hashes existing
+ledger rows oldest-first so the unique `currentHash` index can be created. Run
+all three once per database, before starting the server.
+
+**Seeding** — both seed scripts write through `addLedgerEntry`, in ascending
+`createdAt` order, so the rebuilt ledger is a valid chain.
 
 **Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`. `requireAuth` verifies the Bearer token and attaches the user;
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
@@ -353,15 +389,20 @@ runs shown.
    in the `POST /activities` response, so `GET /activities/recent` cannot show it.
 5. **Redemptions require a replica set** — `POST /redemptions` opens a
    transaction, so a standalone `mongod` returns `503`. Atlas (and any
-   `replicaSet` URI) works. Run `scripts/backfill-redemptions.js` before
-   starting the server on a database that still has pre-voucher redemptions,
-   otherwise the unique `voucherCode`/`idempotencyKey` indexes cannot build.
-6. **`GET /api/products` is runner-only** by design; third parties use
+   `replicaSet` URI) works. Run `scripts/backfill-redemptions.js` and
+   `scripts/backfill-ledger-chain.js` before starting the server on a database
+   that still has pre-voucher / pre-hash rows, otherwise the unique
+   `voucherCode`, `idempotencyKey` and `currentHash` indexes cannot build.
+6. **Ledger chain lock is in-process** — `withUserLedgerLock` serialises writes
+   per user inside one Node process. Running two API instances against the same
+   database could fork a user's chain; a shared lock (or a chain-head document
+   with compare-and-set) would be needed to scale horizontally.
+7. **`GET /api/products` is runner-only** by design; third parties use
    `/api/products/mine`.
-7. **No unit-test suite** — the only automated check is
-   `scripts/check-redemption-flow.js`; everything else was verified with
-   throwaway scripts and browser checks.
-8. **Web tab behaviour** — inactive tab screens stay mounted in the DOM; in the
+8. **No unit-test suite** — the only automated check is
+   `scripts/check-redemption-flow.js` (redemptions + hash chain); everything else
+   was verified with throwaway scripts and browser checks.
+9. **Web tab behaviour** — inactive tab screens stay mounted in the DOM; in the
    browser only the active route should receive taps.
 
 ---
@@ -375,10 +416,9 @@ Repo instructions (applied automatically by file pattern):
 - `.github/instructions/frontend.instructions.md` — Expo Router, TypeScript
   function components, `StyleSheet.create`.
 - `.github/instructions/design.instructions.md` — the visual contract: theme
-  tokens only (no hardcoded colours), type/spacing/radius scales, the shared
-  card/button/field/FAB patterns, required loading/error/empty states,
-  optimistic updates, themed confirmations instead of `Alert.alert`, dark/light
-  parity, and en/de keys added together.
+  tokens only, the type/spacing/radius scales, required loading/error/empty
+  states, themed confirmations (never `Alert.alert`), dark/light parity, en/de
+  keys together.
 - `frontend/AGENTS.md` — **do not trust Expo APIs from memory**; check the
   installed SDK version and read the matching docs first. Use
   `npx expo install` for dependencies. Run typecheck and lint before finishing.

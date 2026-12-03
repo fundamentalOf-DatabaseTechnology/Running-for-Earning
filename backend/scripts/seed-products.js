@@ -13,6 +13,7 @@ require('dotenv').config();
 const User = require('../models/User');
 const Product = require('../models/Product');
 const PointLedger = require('../models/PointLedger');
+const { addLedgerEntry } = require('../utils/hashChain');
 
 const SALT_ROUNDS = 10;
 
@@ -88,13 +89,9 @@ async function main() {
   }
 
     // Reset the demo runner's ledger so repeated seeding starts from the same
-    // balance, and record it as a single grant entry.
+    // balance, and record it as a single hash-chained grant entry.
     await PointLedger.deleteMany({ userId: runner._id });
-    await PointLedger.create({
-      userId: runner._id,
-      delta: RUNNER.points,
-      reason: 'seed_grant'
-    });
+    await addLedgerEntry(runner._id, RUNNER.points, 'seed_grant');
 
   console.log('\nTest accounts');
   console.log(`  third_party  ${PARTNER.email} / ${PARTNER.password}`);

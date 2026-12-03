@@ -13,6 +13,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const PointLedger = require('../models/PointLedger');
+const { addLedgerEntry } = require('../utils/hashChain');
 
 async function main() {
   await mongoose.connect(process.env.MONGODB_URI);
@@ -29,11 +30,7 @@ async function main() {
     const existing = await PointLedger.countDocuments({ userId: user._id });
 
     if (balance !== 0 && existing === 0) {
-      await PointLedger.create({
-        userId: user._id,
-        delta: balance,
-        reason: 'legacy_backfill'
-      });
+      await addLedgerEntry(user._id, balance, 'legacy_backfill');
       backfilled += 1;
       console.log(`  ${user.username}: ledger entry +${balance}`);
     }
