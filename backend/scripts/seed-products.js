@@ -14,6 +14,7 @@ const User = require('../models/User');
 const Product = require('../models/Product');
 const PointLedger = require('../models/PointLedger');
 const { addLedgerEntry } = require('../utils/hashChain');
+const { getOrCreateEventParticipantBadge } = require('../utils/badges');
 
 const SALT_ROUNDS = 10;
 
@@ -88,10 +89,14 @@ async function main() {
     console.log(`Product ready: ${product.name} (${product.pointsCost} pts, stock ${product.stock})`);
   }
 
-    // Reset the demo runner's ledger so repeated seeding starts from the same
-    // balance, and record it as a single hash-chained grant entry.
-    await PointLedger.deleteMany({ userId: runner._id });
-    await addLedgerEntry(runner._id, RUNNER.points, 'seed_grant');
+  // Default badge catalogue entry, so organizer check-ins always resolve a badge.
+  const badge = await getOrCreateEventParticipantBadge();
+  console.log(`Badge ready: ${badge.name}`);
+
+  // Reset the demo runner's ledger so repeated seeding starts from the same
+  // balance, and record it as a single hash-chained grant entry.
+  await PointLedger.deleteMany({ userId: runner._id });
+  await addLedgerEntry(runner._id, RUNNER.points, 'seed_grant');
 
   console.log('\nTest accounts');
   console.log(`  third_party  ${PARTNER.email} / ${PARTNER.password}`);

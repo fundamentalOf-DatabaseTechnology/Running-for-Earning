@@ -21,6 +21,21 @@ const statsSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const healthProfileSchema = new mongoose.Schema(
+  {
+    age: { type: Number, min: 10, max: 100 },
+    gender: {
+      type: String,
+      enum: ['male', 'female', 'other', 'unspecified'],
+      default: 'unspecified'
+    },
+    weightKg: { type: Number, min: 25, max: 300 },
+    heightCm: { type: Number, min: 100, max: 250 },
+    weeklyGoalKm: { type: Number, min: 0, max: 500 }
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     username: {
@@ -60,7 +75,24 @@ const userSchema = new mongoose.Schema(
     bannedAt: {
       type: Date,
       default: null
-    }
+    },
+    // Set once the runner finishes the health-profile onboarding step.
+    isOnboarded: {
+      type: Boolean,
+      default: false
+    },
+    healthProfile: {
+      type: healthProfileSchema,
+      default: null
+    },
+    // Mirrors the user's UserBadge records so a profile can be read in one
+    // query; UserBadge stays the source of truth for award time and event.
+    badges: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Badge'
+      }
+    ]
   },
   { timestamps: true }
 );

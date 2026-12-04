@@ -204,6 +204,24 @@ export default function ThirdPartyHomeScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </PressableScale>
 
+        <PressableScale
+          style={({ pressed }) => [
+            styles.clubsCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
+          onPress={() => router.push('/(app)/scanner')}
+          accessibilityRole="button"
+        >
+          <View style={[styles.clubsIcon, { backgroundColor: colors.accentSoft }]}>
+            <Ionicons name="qr-code-outline" size={20} color={colors.accent} />
+          </View>
+          <View style={styles.clubsText}>
+            <Text style={[styles.clubsTitle, { color: colors.text }]}>{t('scanner.title')}</Text>
+            <Text style={[styles.clubsSubtitle, { color: colors.muted }]}>{t('scanner.subtitle')}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </PressableScale>
         {banner ? (
           <View
             style={[

@@ -6,6 +6,7 @@ const Event = require('../models/Event');
 const Organization = require('../models/Organization');
 const OrganizationMember = require('../models/OrganizationMember');
 const PointLedger = require('../models/PointLedger');
+const UserBadge = require('../models/UserBadge');
 const Reaction = require('../models/Reaction');
 const Redemption = require('../models/Redemption');
 const User = require('../models/User');
@@ -172,14 +173,16 @@ router.delete('/users/:id', async (req, res) => {
     // Cascade the user's own data. Organizations, events and products they
     // created are kept (they may have other members/participants) and simply
     // lose their creator reference.
-    const [activities, reactions, comments, redemptions, memberships, ledger] = await Promise.all([
-      Activity.deleteMany({ userId: user._id }),
-      Reaction.deleteMany({ userId: user._id }),
-      Comment.deleteMany({ userId: user._id }),
-      Redemption.deleteMany({ userId: user._id }),
-      OrganizationMember.deleteMany({ userId: user._id }),
-      PointLedger.deleteMany({ userId: user._id })
-    ]);
+    const [activities, reactions, comments, redemptions, memberships, ledger, badges] =
+      await Promise.all([
+        Activity.deleteMany({ userId: user._id }),
+        Reaction.deleteMany({ userId: user._id }),
+        Comment.deleteMany({ userId: user._id }),
+        Redemption.deleteMany({ userId: user._id }),
+        OrganizationMember.deleteMany({ userId: user._id }),
+        PointLedger.deleteMany({ userId: user._id }),
+        UserBadge.deleteMany({ userId: user._id })
+      ]);
 
     await User.deleteOne({ _id: user._id });
 
@@ -192,7 +195,8 @@ router.delete('/users/:id', async (req, res) => {
         comments: comments.deletedCount,
         redemptions: redemptions.deletedCount,
         organizationMemberships: memberships.deletedCount,
-        ledgerEntries: ledger.deletedCount
+        ledgerEntries: ledger.deletedCount,
+        badges: badges.deletedCount
       }
     });
   } catch (err) {

@@ -22,6 +22,8 @@ const OrganizationMember = require('../models/OrganizationMember');
 const PointLedger = require('../models/PointLedger');
 const { addLedgerEntry } = require('../utils/hashChain');
 const Reaction = require('../models/Reaction');
+const UserBadge = require('../models/UserBadge');
+const { getOrCreateEventParticipantBadge } = require('../utils/badges');
 const User = require('../models/User');
 
 const POINTS_PER_KM = 20;
@@ -428,7 +430,15 @@ async function main() {
       $set: {
         'stats.totalRuns': RUNS.length,
         'stats.totalDistanceKm': Math.round(totalDistance * 100) / 100,
-        'stats.totalTimeMinutes': totalMinutes
+        'stats.totalTimeMinutes': totalMinutes,
+        isOnboarded: true,
+        healthProfile: {
+          age: 28,
+          gender: 'unspecified',
+          weightKg: 71,
+          heightCm: 178,
+          weeklyGoalKm: 30
+        }
       }
     }
   );
@@ -501,6 +511,23 @@ async function main() {
     }
   }
 
+  // Award the participation badge for the first joined event so the achievements
+  // screen has something to show.
+  let awardedBadge = 'n/a';
+
+  if (events.length) {
+    const badge = await getOrCreateEventParticipantBadge();
+    const alreadyAwarded = await UserBadge.findOne({ userId: runner._id, badgeId: badge._id });
+
+    if (!alreadyAwarded) {
+      await UserBadge.create({ userId: runner._id, badgeId: badge._id, eventId: events[0]._id });
+      await User.updateOne({ _id: runner._id }, { $addToSet: { badges: badge._id } });
+      awardedBadge = badge.name;
+    } else {
+      awardedBadge = `${badge.name} (already)`;
+    }
+  }
+
   const organization = await Organization.findOne().sort({ createdAt: 1 });
   let joinedClub = false;
 
@@ -527,6 +554,7 @@ async function main() {
   console.log(`  time           ${totalMinutes} min`);
   console.log(`  points         ${balance[0]?.total ?? 0}`);
   console.log(`  events joined  ${joinedEvents}`);
+  console.log(`  badge          ${awardedBadge}`);
   console.log(`  club joined    ${joinedClub ? organization.name : 'n/a'}`);
   console.log(`\nLogin with ${email} / ${password}`);
 

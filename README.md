@@ -17,6 +17,8 @@ clubs, events, a social feed, and an admin back office.
 - Dashboard with totals, recent runs, and activity detail with map + splits
 - Earn 20 points per kilometre; redeem rewards with voucher codes
 - Discover clubs (request to join), browse and register for events, view "my events"
+- Health-profile onboarding on first login (age, gender, weight, height, weekly km goal)
+- Achievements screen with earned badges; personal QR code for organizer check-in
 - Social feed: reactions (👍 / 👏 / 🔥) and comments, with optimistic updates
 
 **Third party (partner)**
@@ -27,6 +29,10 @@ clubs, events, a social feed, and an admin back office.
 - Platform statistics dashboard
 - User management: search, role filter, change role, ban/unban, delete (cascades)
 - Audit any user's point ledger chain
+
+**Organizer**
+- Scan a runner's QR at an event to check them in and award the *Event Participant* badge
+  (manual id entry stands in when there is no camera)
 
 **Cross-cutting**
 - JWT auth with roles (`admin` / `runner` / `third_party`) and ban enforcement
@@ -134,7 +140,8 @@ Base URL `http://localhost:5000`. All routes below require
 | Area | Endpoints |
 | --- | --- |
 | Auth | `POST /api/auth/register` (public), `POST /api/auth/login` (public) |
-| Profile | `GET /api/users/me/stats` |
+| Profile | `GET /api/users/me/stats`, `PUT /api/users/onboard`, `GET /api/users/me/badges`, `GET /api/users/:id/public` |
+| Organizer | `POST /api/organizer/scan-user` (event check-in + badge) |
 | Activities | `POST /api/activities`, `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
 | Feed | `GET /api/feed?page=1&limit=10` |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
@@ -153,19 +160,22 @@ backend/
   middleware/auth.js   requireAuth + requireRole (JWT, ban enforcement)
   models/              User, Activity, PointLedger, Product, Redemption,
                        Organization, OrganizationMember, Event, EventParticipant,
-                       Reaction, Comment
+                       Reaction, Comment, Badge, UserBadge
   routes/              auth, users, activities, products, redemptions,
-                       organizations, events, feed, comments, ledger, admin
+                       organizations, events, feed, comments, ledger,
+                       organizer, admin
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
   utils/ledger.js      getBalance / getBalances
+  utils/badges.js      default badge catalogue helper (Event Participant)
   scripts/             seeds, one-off migrations, redemption/ledger check
 
 frontend/
   src/app/             Expo Router routes (every file is a screen)
     (auth)/            login, register
     (app)/(tabs)/      dashboard, feed, redeem, settings
+    onboarding.tsx     health-profile step before the dashboard
     (app)/             clubs, events, activities, comments, track-run, log-run,
-                       redemptions, admin, third-party
+                       redemptions, achievements, my-qr, scanner, admin, third-party
   src/components/      AuthShell, BrandSplash, RouteMap, animations
   src/services/api.ts  the only network layer (typed fetchers, ApiError)
   src/lib/             auth context, storage, theme, formatters, validation, geo

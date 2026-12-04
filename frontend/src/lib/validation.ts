@@ -7,6 +7,11 @@ export function isValidEmail(value: string): boolean {
   return EMAIL_PATTERN.test(value.trim());
 }
 
+/** True when `value` is a finite number inside `[min, max]`. */
+export function isValidNumberInRange(value: number, min: number, max: number): boolean {
+  return Number.isFinite(value) && value >= min && value <= max;
+}
+
 export type PasswordChecks = {
   length: boolean;
   number: boolean;

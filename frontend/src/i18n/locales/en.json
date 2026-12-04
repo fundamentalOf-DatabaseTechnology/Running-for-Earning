@@ -49,7 +49,8 @@
     "sessionExpired": "Your session expired. Please log in again.",
     "genericError": "Could not complete the redemption. Please try again."
   },
-  "logRun": {    "title": "Log run",
+  "logRun": {
+    "title": "Log run",
     "distance": "Distance",
     "duration": "Duration",
     "pace": "Average pace (optional)",
@@ -377,5 +378,77 @@
     "account": "Account",
     "logout": "Log out",
     "logoutHint": "You will be returned to the login screen."
+  },
+  "onboarding": {
+    "title": "Your health profile",
+    "subtitle": "A few details so your runs and goals fit you. You can change them later.",
+    "age": "Age",
+    "agePlaceholder": "e.g. 28",
+    "weight": "Weight",
+    "weightPlaceholder": "e.g. 72",
+    "height": "Height",
+    "heightPlaceholder": "e.g. 178",
+    "weeklyGoal": "Weekly goal",
+    "weeklyGoalPlaceholder": "e.g. 25",
+    "kg": "kg",
+    "cm": "cm",
+    "km": "km",
+    "gender": "Gender",
+    "genders": {
+      "female": "Female",
+      "male": "Male",
+      "other": "Other",
+      "unspecified": "Prefer not to say"
+    },
+    "submit": "Save and continue",
+    "saving": "Saving…",
+    "errorRange": "Enter a number between %{min} and %{max}.",
+    "fixErrors": "Please check the highlighted fields.",
+    "errorInvalid": "Some details were rejected. Please check the values.",
+    "errorGeneric": "Could not save your profile. Please try again."
+  },
+  "achievements": {
+    "title": "Achievements",
+    "loading": "Loading your badges…",
+    "errorTitle": "Could not load your badges",
+    "retry": "Try again",
+    "count": {
+      "one": "%{count} badge earned",
+      "other": "%{count} badges earned"
+    },
+    "empty": "No badges yet",
+    "emptyHint": "Join an event and get scanned by the organizer to earn your first badge."
+  },
+  "myQr": {
+    "title": "My QR code",
+    "button": "My QR code",
+    "hint": "Show this code to the organizer at an event so they can check you in.",
+    "unavailable": "Your id is not available yet.",
+    "close": "Close"
+  },
+  "scanner": {
+    "title": "Scan runner",
+    "subtitle": "Check runners in and award their badge",
+    "event": "Check in for",
+    "loadingEvents": "Loading your events…",
+    "noEvents": "No events to scan for",
+    "noEventsHint": "Create an event first, then come back to check runners in.",
+    "retry": "Refresh",
+    "eventsError": "Could not load your events.",
+    "pickEvent": "Choose an event first.",
+    "invalidCode": "That code is not a runner id.",
+    "permission": "Camera access is needed to scan runner codes.",
+    "grant": "Allow camera",
+    "webHint": "Scanning uses the camera on a phone. Paste a runner id below to check someone in.",
+    "cameraUnavailable": "The camera could not start. Paste a runner id below instead.",
+    "manual": "Or paste a runner id",
+    "manualPlaceholder": "Runner user id",
+    "checkedIn": "%{username} checked in!",
+    "awarded": "Awarded %{badge}.",
+    "scanNext": "Scan next runner",
+    "alreadyCheckedIn": "This runner has already been checked in.",
+    "notYourEvent": "This event was not created by you.",
+    "unknownUser": "No runner found with that code.",
+    "error": "Could not check this runner in."
   }
 }

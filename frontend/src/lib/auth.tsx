@@ -27,6 +27,8 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   signIn: (token: string, user: AuthUser) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Merge fresh fields (e.g. isOnboarded) into the stored session. */
+  updateUser: (patch: Partial<AuthUser>) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -86,6 +88,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const updateUser = useCallback(
+    async (patch: Partial<AuthUser>) => {
+      if (!user) return;
+
+      const next = { ...user, ...patch };
+      setUser(next);
+      await storage.setItem(USER_KEY, JSON.stringify(next));
+    },
+    [user]
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -94,8 +107,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(token && user),
       signIn,
       signOut,
+      updateUser,
     }),
-    [user, token, isLoading, signIn, signOut]
+    [user, token, isLoading, signIn, signOut, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -378,5 +378,77 @@
     "account": "Konto",
     "logout": "Abmelden",
     "logoutHint": "Du kehrst zur Anmeldung zurück."
+  },
+  "onboarding": {
+    "title": "Dein Gesundheitsprofil",
+    "subtitle": "Ein paar Angaben, damit Läufe und Ziele zu dir passen. Du kannst sie später ändern.",
+    "age": "Alter",
+    "agePlaceholder": "z. B. 28",
+    "weight": "Gewicht",
+    "weightPlaceholder": "z. B. 72",
+    "height": "Größe",
+    "heightPlaceholder": "z. B. 178",
+    "weeklyGoal": "Wochenziel",
+    "weeklyGoalPlaceholder": "z. B. 25",
+    "kg": "kg",
+    "cm": "cm",
+    "km": "km",
+    "gender": "Geschlecht",
+    "genders": {
+      "female": "Weiblich",
+      "male": "Männlich",
+      "other": "Divers",
+      "unspecified": "Keine Angabe"
+    },
+    "submit": "Speichern und weiter",
+    "saving": "Wird gespeichert…",
+    "errorRange": "Gib eine Zahl zwischen %{min} und %{max} ein.",
+    "fixErrors": "Bitte prüfe die markierten Felder.",
+    "errorInvalid": "Einige Angaben wurden abgelehnt. Bitte prüfe die Werte.",
+    "errorGeneric": "Profil konnte nicht gespeichert werden. Bitte versuche es erneut."
+  },
+  "achievements": {
+    "title": "Erfolge",
+    "loading": "Abzeichen werden geladen…",
+    "errorTitle": "Abzeichen konnten nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "count": {
+      "one": "%{count} Abzeichen verdient",
+      "other": "%{count} Abzeichen verdient"
+    },
+    "empty": "Noch keine Abzeichen",
+    "emptyHint": "Nimm an einem Event teil und lass dich vom Organisator scannen, um dein erstes Abzeichen zu erhalten."
+  },
+  "myQr": {
+    "title": "Mein QR-Code",
+    "button": "Mein QR-Code",
+    "hint": "Zeige diesen Code beim Event dem Organisator, damit er dich einchecken kann.",
+    "unavailable": "Deine ID ist noch nicht verfügbar.",
+    "close": "Schließen"
+  },
+  "scanner": {
+    "title": "Läufer scannen",
+    "subtitle": "Läufer einchecken und Abzeichen vergeben",
+    "event": "Einchecken für",
+    "loadingEvents": "Deine Events werden geladen…",
+    "noEvents": "Kein Event zum Scannen",
+    "noEventsHint": "Erstelle zuerst ein Event und komm dann zum Einchecken zurück.",
+    "retry": "Aktualisieren",
+    "eventsError": "Deine Events konnten nicht geladen werden.",
+    "pickEvent": "Wähle zuerst ein Event.",
+    "invalidCode": "Dieser Code ist keine Läufer-ID.",
+    "permission": "Für das Scannen von Läufercodes wird Kamerazugriff benötigt.",
+    "grant": "Kamera erlauben",
+    "webHint": "Scannen nutzt die Kamera am Handy. Füge unten eine Läufer-ID ein, um jemanden einzuchecken.",
+    "cameraUnavailable": "Die Kamera konnte nicht starten. Füge stattdessen unten eine Läufer-ID ein.",
+    "manual": "Oder Läufer-ID einfügen",
+    "manualPlaceholder": "Läufer-Benutzer-ID",
+    "checkedIn": "%{username} eingecheckt!",
+    "awarded": "%{badge} vergeben.",
+    "scanNext": "Nächsten Läufer scannen",
+    "alreadyCheckedIn": "Dieser Läufer wurde bereits eingecheckt.",
+    "notYourEvent": "Dieses Event wurde nicht von dir erstellt.",
+    "unknownUser": "Kein Läufer mit diesem Code gefunden.",
+    "error": "Dieser Läufer konnte nicht eingecheckt werden."
   }
 }

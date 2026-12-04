@@ -24,8 +24,8 @@ Runners log runs, earn points, and redeem them for products created by third-par
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment, PointLedger
-  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, ledger, admin
+  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment, PointLedger, Badge, UserBadge
+  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, ledger, organizer, admin
   scripts/seed-products.js      demo partner + runner + product catalogue
   scripts/seed-user-data.js     fills one account with runs, routes, splits,
                                 reactions, comments, a club and an event
@@ -49,6 +49,10 @@ frontend/
     (app)/comments/[id].tsx      feed comments (modal)
     (app)/track-run.tsx          live GPS tracking (modal)
     (app)/activities/[id].tsx    activity detail with map + splits
+    (app)/achievements.tsx       earned badge grid (pull to refresh, empty state)
+    (app)/my-qr.tsx              modal with the runner's QR code (encodes the user id)
+    (app)/scanner.tsx            organizer QR scanner + manual id fallback
+  onboarding.tsx                health-profile step shown before the dashboard
     (app)/admin-home.tsx         admin dashboard (stats + Manage users)
     (app)/admin/users.tsx        user management (search, filters, role, ban, delete)
     (app)/third-party-home.tsx  product management
@@ -123,7 +127,9 @@ currently `http://localhost:5000`.
 
 **User** — `username`, `email` (unique, lowercased), `password` (bcrypt, 10 rounds),
 `role` (`admin` | `runner` | `third_party`, default `runner`), `avatarUrl`,
-`stats { totalRuns, totalDistanceKm, totalTimeMinutes }`, `isBanned`, `bannedAt`.
+`stats { totalRuns, totalDistanceKm, totalTimeMinutes }`, `isBanned`, `bannedAt`,
+`isOnboarded` (default false), `healthProfile { age, gender, weightKg, heightCm, weeklyGoalKm }`
+(all optional numbers, validated 10-100 / 25-300 / 100-250 / 0-500), `badges[]` → Badge.
 `toJSON()` strips `password`. There is **no `points` field** — balances live in
 the ledger below.
 
@@ -179,6 +185,16 @@ activity. Re-sending the same type toggles it off, a different type switches it.
 **Comment** — `activityId`, `userId`, `text` (trimmed, max 500).
 Index `{ activityId: 1, createdAt: 1 }` for the oldest-first listing.
 
+**Badge** — `name` (unique), `description`, `iconUrl`. The catalogue holds the
+default *Event Participant* badge; `utils/badges.js` upserts it on first use so a
+check-in never fails on a fresh database.
+
+**UserBadge** — `userId`, `badgeId`, `eventId` (optional, set when the badge was
+earned at an event check-in), `awardedAt`. Unique `{ userId: 1, badgeId: 1 }` so a
+badge can only be earned once; index `{ userId: 1, awardedAt: -1 }` for the profile
+list. `User.badges` mirrors the awarded badge ids so a profile reads in one query,
+while `UserBadge` stays the source of truth for award time and event.
+
 All schemas use `timestamps: true` and `module.exports`.
 
 ---
@@ -201,6 +217,10 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `POST /redemptions`      | runner        | body `{ productId, idempotencyKey }`; 201 `{ success, replayed: false, remainingPoints, redemption }`, 200 with the original redemption when the key was already used, 400 insufficient points / bad key, 404 inactive product, 409 out of stock |
 | `GET /redemptions/my`    | runner        | `{ redemptions }`, newest first, product populated |
 | `GET /ledger/verify`     | any           | `{ valid, message, entries, head, userId }` for the caller's own chain; `valid: false` + `{ brokenAt, reason }` on the first bad entry. Admins may add `?userId=<id>` to audit someone else (403 for non-admins) |
+| `PUT /users/onboard`     | any           | body `{ age, gender, weightKg, heightCm, weeklyGoalKm }` → 200 `{ success, user }` with `isOnboarded: true` and the saved `healthProfile`; 400 out-of-range or missing values |
+| `GET /users/me/badges`   | any           | `{ badges }` — `{ id, name, description, iconUrl, eventId, awardedAt }`, newest first |
+| `GET /users/:id/public`  | any           | `{ user: { id, username, avatarUrl, role }, badges }` — what an organizer sees after scanning; no email or health data |
+| `POST /organizer/scan-user` | admin, third_party | body `{ scannedUserId, eventId }`; 201 `{ success, message, user, badge, event }`; 409 `User already registered for this event` when the badge is already held; 403 when a partner scans another organizer's event (admins may scan any event) |
 | `POST /organizations`    | admin, third_party | 201 `{ organization }`; creator auto-added as approved member |
 | `GET /organizations`     | any           | `{ organizations }` with `createdBy.username` and `memberCount` (approved only) |
 | `GET /organizations/:id` | any           | `{ organization, members, myStatus }`; members are approved only |
@@ -297,6 +317,14 @@ all three once per database, before starting the server.
 **Seeding** — both seed scripts write through `addLedgerEntry`, in ascending
 `createdAt` order, so the rebuilt ledger is a valid chain.
 
+**Onboarding & badges** — `PUT /users/onboard` validates the health profile
+ranges, stores it and flips `isOnboarded`. Organizer scans (`POST /organizer/scan-user`)
+check the event belongs to the caller (admins exempt), award the *Event Participant*
+badge inside `UserBadge` (unique per user+badge) and mirror the id onto
+`User.badges`; a repeat scan returns 409 `User already registered for this event`,
+and a parallel scan loses the unique-index race and returns the same 409.
+`GET /users/:id/public` is what a scanner sees: username, avatar and badges only.
+
 **Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`. `requireAuth` verifies the Bearer token and attaches the user;
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
 (always returned the first user) was removed — it made role checks meaningless.
@@ -325,6 +353,11 @@ rather than everyone rolling back. Cancelling is a soft status change to
 
 - **Routing** — Expo Router, routes in `src/app/`. Root layout gates on session
   load, then `Stack.Protected` switches between `(auth)` and `(app)`.
+- **Onboarding gate** — `(app)/_layout.tsx` redirects a runner with
+  `isOnboarded === false` to `/onboarding` (a root route inside the authenticated
+  stack). Submitting calls `PUT /users/onboard`, then `updateUser()` from the auth
+  context persists `isOnboarded` before navigating to the tabs, so the guard does
+  not bounce the user back. Admins and third parties skip this step.
 - **Role entry points** (`ROLE_HOME` in `src/lib/auth.tsx`):
   `runner` → `/(app)/(tabs)`, `third_party` → `/(app)/third-party-home`,
   `admin` → `/(app)/admin-home`.
@@ -447,6 +480,10 @@ Library-specific notes:
 - **Express 5** — async handlers must catch and respond themselves.
 - **i18n-js 4** — locale is assigned inside `t()` so the first render after a
   language switch is already correct.
+- **expo-camera** — `CameraView` + `useCameraPermissions`; QR scanning only works
+  on a device, so `scanner.tsx` shows a web/denied-camera fallback with a manual
+  user-id field. `react-native-qrcode-svg` (with `react-native-svg`) renders the
+  runner's own code on a white plate so it stays scannable in dark mode.
 - **expo-secure-store** has no web implementation — always go through
   `src/lib/storage.ts`.
 

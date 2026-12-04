@@ -281,6 +281,44 @@ export default function RunnerDashboardScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </PressableScale>
 
+        <View style={styles.actionRow}>
+          <PressableScale
+            scaleTo={0.95}
+            style={({ pressed }) => [
+              styles.actionTile,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+            onPress={() => router.push('/(app)/achievements')}
+            accessibilityRole="button"
+          >
+            <View style={[styles.actionIcon, { backgroundColor: colors.accentSoft }]}>
+              <Ionicons name="ribbon-outline" size={19} color={colors.accent} />
+            </View>
+            <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>
+              {t('achievements.title')}
+            </Text>
+          </PressableScale>
+
+          <PressableScale
+            scaleTo={0.95}
+            style={({ pressed }) => [
+              styles.actionTile,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+            onPress={() => router.push('/(app)/my-qr')}
+            accessibilityRole="button"
+          >
+            <View style={[styles.actionIcon, { backgroundColor: colors.accentSoft }]}>
+              <Ionicons name="qr-code-outline" size={19} color={colors.accent} />
+            </View>
+            <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>
+              {t('myQr.button')}
+            </Text>
+          </PressableScale>
+        </View>
+
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           {t('dashboard.recentRuns')}
         </Text>
@@ -569,7 +607,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  sectionTitle: {
+  actionRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 4,
+  },
+  actionTile: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+  },
+  actionIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: {
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
+  },  sectionTitle: {
     fontSize: 18,
     fontWeight: '700',
     marginTop: 28,

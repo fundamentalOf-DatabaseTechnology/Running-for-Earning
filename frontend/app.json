@@ -48,6 +48,13 @@
             "backgroundColor": "#0f1522"
           }
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Running for Earning to use the camera to scan runner QR codes.",
+          "recordAudioAndroid": false
+        }
       ]
     ]
   }

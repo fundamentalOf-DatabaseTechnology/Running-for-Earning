@@ -34,6 +34,17 @@ export type AuthUser = {
   username: string;
   email: string;
   role: Role;
+  avatarUrl?: string | null;
+  isOnboarded?: boolean;
+  healthProfile?: HealthProfile | null;
+};
+
+export type HealthProfile = {
+  age: number;
+  gender: 'male' | 'female' | 'other' | 'unspecified';
+  weightKg: number;
+  heightCm: number;
+  weeklyGoalKm: number;
 };
 
 export type AuthResponse = {
@@ -920,4 +931,67 @@ export function deleteAdminUser(
   id: string
 ): Promise<{ success: boolean }> {
   return delJson(`/api/admin/users/${id}`, token);
+}
+
+// --- onboarding, badges, organizer scanning ---------------------------------
+
+export type EarnedBadge = {
+  id: string;
+  name: string;
+  description: string;
+  iconUrl: string | null;
+  eventId: string | null;
+  awardedAt: string;
+};
+
+type RawBadge = {
+  id?: string | null;
+  name?: string;
+  description?: string;
+  iconUrl?: string | null;
+  eventId?: string | null;
+  awardedAt?: string;
+};
+
+const toEarnedBadge = (badge: RawBadge): EarnedBadge => ({
+  id: badge.id ?? '',
+  name: badge.name ?? 'Badge',
+  description: badge.description ?? '',
+  iconUrl: badge.iconUrl ?? null,
+  eventId: badge.eventId ?? null,
+  awardedAt: badge.awardedAt ?? new Date().toISOString(),
+});
+
+export async function onboardUser(
+  token: string | null | undefined,
+  profile: Omit<HealthProfile, 'gender'> & { gender: HealthProfile['gender'] }
+): Promise<AuthUser> {
+  const data = await putJson<{ success: boolean; user: AuthUser }>(
+    '/api/users/onboard',
+    profile,
+    token
+  );
+
+  return data.user;
+}
+
+export async function fetchMyBadges(token?: string | null): Promise<EarnedBadge[]> {
+  const data = await getJson<{ badges?: RawBadge[] }>('/api/users/me/badges', token);
+  return (data.badges ?? []).map(toEarnedBadge);
+}
+
+export type ScanResult = {
+  success: boolean;
+  message: string;
+  user: { id: string; username: string; avatarUrl: string | null; registeredForEvent?: boolean };
+  badge: { id: string; name: string; awardedAt: string };
+  event: { id: string; title: string; date: string };
+};
+
+export function scanUser(
+  token: string | null | undefined,
+  scannedUserId: string,
+  eventId: string
+): Promise<ScanResult> {
+  return postJson<ScanResult>('/api/organizer/scan-user', { scannedUserId, eventId }, token);
 }

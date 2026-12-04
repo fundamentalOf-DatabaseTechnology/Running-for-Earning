@@ -98,6 +98,18 @@ export default function SettingsScreen() {
               label: t('redemptions.title'),
               href: '/(app)/redemptions',
             },
+            {
+              key: 'achievements',
+              icon: 'ribbon-outline',
+              label: t('achievements.title'),
+              href: '/(app)/achievements',
+            },
+            {
+              key: 'qr',
+              icon: 'qr-code-outline',
+              label: t('myQr.button'),
+              href: '/(app)/my-qr',
+            },
           ].map((shortcut, index) => (
             <PressableScale
               key={shortcut.key}

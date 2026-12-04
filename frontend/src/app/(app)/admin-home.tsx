@@ -191,6 +191,21 @@ export default function AdminHomeScreen() {
           </PressableScale>
         </View>
 
+        <PressableScale
+          style={({ pressed }) => [
+            styles.scanButton,
+            { backgroundColor: colors.accent },
+            pressed && styles.pressed,
+          ]}
+          onPress={() => router.push('/(app)/scanner')}
+          accessibilityRole="button"
+        >
+          <Ionicons name="qr-code-outline" size={19} color={colors.onAccent} />
+          <Text style={[styles.scanButtonText, { color: colors.onAccent }]}>
+            {t('scanner.title')}
+          </Text>
+        </PressableScale>
+
         <Pressable
           style={({ pressed }) => [styles.logoutButton, pressed && styles.pressed]}
           onPress={handleLogout}
@@ -226,7 +241,19 @@ function StatCard({
 }
 
 const styles = StyleSheet.create({
-  shortcutRow: {
+  scanButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 14,
+    paddingVertical: 14,
+    marginTop: 12,
+  },
+  scanButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },  shortcutRow: {
     flexDirection: 'row',
     gap: 12,
     marginTop: 12,

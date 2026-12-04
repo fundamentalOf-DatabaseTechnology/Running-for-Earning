@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
 
 export default function AppLayout() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { colors } = useTheme();
   const { t } = useI18n();
 
@@ -13,6 +13,11 @@ export default function AppLayout() {
   // while inside the app (e.g. sign out), send the user back to login.
   if (!isAuthenticated) {
     return <Redirect href="/(auth)/login" />;
+  }
+
+  // Runners finish the health-profile step before they reach the dashboard.
+  if (user?.role === 'runner' && user.isOnboarded === false) {
+    return <Redirect href="/onboarding" />;
   }
 
   return (
@@ -60,6 +65,9 @@ export default function AppLayout() {
         options={{ title: t('track.title'), presentation: 'modal', animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="activities/[id]" options={{ title: t('activity.title') }} />
+      <Stack.Screen name="achievements" options={{ title: t('achievements.title') }} />
+      <Stack.Screen name="my-qr" options={{ title: t('myQr.title'), presentation: 'modal', animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="scanner" options={{ title: t('scanner.title') }} />
     </Stack>
   );
 }
