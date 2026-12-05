@@ -23,7 +23,8 @@
     "errorTitle": "Could not load your dashboard",
     "retry": "Try again",
     "points": "Points",
-    "logRun": "Log run"
+    "logRun": "Log run",
+    "myProfile": "My profile"
   },
   "redeem": {
     "title": "Redeem",
@@ -405,7 +406,8 @@
     "errorRange": "Enter a number between %{min} and %{max}.",
     "fixErrors": "Please check the highlighted fields.",
     "errorInvalid": "Some details were rejected. Please check the values.",
-    "errorGeneric": "Could not save your profile. Please try again."
+    "errorGeneric": "Could not save your profile. Please try again.",
+    "years": "years"
   },
   "achievements": {
     "title": "Achievements",
@@ -450,5 +452,41 @@
     "notYourEvent": "This event was not created by you.",
     "unknownUser": "No runner found with that code.",
     "error": "Could not check this runner in."
+  },
+  "profile": {
+    "title": "Profile",
+    "loading": "Loading profile…",
+    "errorTitle": "Could not load this profile",
+    "retry": "Try again",
+    "followers": "Followers",
+    "following": "Following",
+    "follow": "Follow",
+    "unfollow": "Following",
+    "followError": "Could not update your follow. Please try again.",
+    "followConflict": "Your follow list is out of date. Pull to refresh.",
+    "edit": "Edit profile",
+    "save": "Save changes",
+    "saving": "Saving…",
+    "saved": "Profile updated.",
+    "editError": "Could not save your profile. Please try again.",
+    "editErrorTitle": "Could not load your profile",
+    "editInvalid": "Some details were rejected. Please check the values.",
+    "noBio": "No bio yet.",
+    "noHealth": "No health profile shared yet.",
+    "joined": "Joined %{date}",
+    "stats": "Running stats",
+    "avgPace": "Average pace",
+    "health": "Health profile",
+    "bio": "Bio",
+    "bioPlaceholder": "Tell other runners about yourself",
+    "avatarUrl": "Avatar URL",
+    "avatarUrlPlaceholder": "https://…",
+    "optionalPlaceholder": "Optional",
+    "sectionGeneral": "About you",
+    "roles": {
+      "runner": "Runner",
+      "third_party": "Partner",
+      "admin": "Admin"
+    }
   }
 }

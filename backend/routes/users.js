@@ -132,6 +132,231 @@ router.get('/me/badges', requireAuth, async (req, res) => {
   }
 });
 
+// PUT /api/users/me/profile — edit bio, avatar and health profile.
+// Declared before "/:id/profile" so "me" is never treated as an id.
+router.put('/me/profile', requireAuth, async (req, res) => {
+  const { bio, avatarUrl, healthProfile } = req.body || {};
+  const update = {};
+
+  if (bio !== undefined) {
+    if (typeof bio !== 'string' || bio.length > 280) {
+      return res.status(400).json({ message: 'bio must be a string of at most 280 characters' });
+    }
+    update.bio = bio.trim();
+  }
+
+  if (avatarUrl !== undefined) {
+    if (avatarUrl !== null && typeof avatarUrl !== 'string') {
+      return res.status(400).json({ message: 'avatarUrl must be a string or null' });
+    }
+    update.avatarUrl = avatarUrl ? avatarUrl.trim() : null;
+  }
+
+  if (healthProfile !== undefined) {
+    if (healthProfile === null || typeof healthProfile !== 'object') {
+      return res.status(400).json({ message: 'healthProfile must be an object' });
+    }
+
+    const current = req.user.healthProfile ?? {};
+    const merged = {
+      age: healthProfile.age ?? current.age,
+      gender: healthProfile.gender ?? current.gender ?? 'unspecified',
+      weightKg: healthProfile.weightKg ?? current.weightKg,
+      heightCm: healthProfile.heightCm ?? current.heightCm,
+      weeklyGoalKm: healthProfile.weeklyGoalKm ?? current.weeklyGoalKm
+    };
+
+    if (!isNumberInRange(merged.age, 10, 100)) {
+      return res.status(400).json({ message: 'age must be a number between 10 and 100' });
+    }
+    if (!isNumberInRange(merged.weightKg, 25, 300)) {
+      return res.status(400).json({ message: 'weightKg must be a number between 25 and 300' });
+    }
+    if (!isNumberInRange(merged.heightCm, 100, 250)) {
+      return res.status(400).json({ message: 'heightCm must be a number between 100 and 250' });
+    }
+    if (!isNumberInRange(merged.weeklyGoalKm, 0, 500)) {
+      return res.status(400).json({ message: 'weeklyGoalKm must be a number between 0 and 500' });
+    }
+    if (!GENDERS.includes(merged.gender)) {
+      return res.status(400).json({ message: `gender must be one of ${GENDERS.join(', ')}` });
+    }
+
+    update.healthProfile = merged;
+  }
+
+  if (Object.keys(update).length === 0) {
+    return res.status(400).json({ message: 'Provide bio, avatarUrl or healthProfile' });
+  }
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: update },
+      { returnDocument: 'after', runValidators: true }
+    );
+
+    return res.json({ success: true, user });
+  } catch (err) {
+    console.error('Update profile error:', err);
+    return res.status(500).json({ message: 'Failed to update your profile' });
+  }
+});
+
+// GET /api/users/:id/profile — full profile with stats, badges and social counts.
+router.get('/:id/profile', requireAuth, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid user id' });
+  }
+
+  try {
+    const user = await User.findById(req.params.id);
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const isSelf = String(user._id) === String(req.user._id);
+
+    const [[aggregation], userBadges] = await Promise.all([
+      Activity.aggregate([
+        { $match: { userId: user._id } },
+        {
+          $group: {
+            _id: null,
+            totalRuns: { $sum: 1 },
+            totalDistanceKm: { $sum: '$distanceKm' },
+            totalTimeMinutes: { $sum: '$durationMinutes' }
+          }
+        }
+      ]),
+      UserBadge.find({ userId: user._id })
+        .sort({ awardedAt: -1 })
+        .populate('badgeId', 'name description iconUrl')
+    ]);
+
+    const profile = {
+      id: user._id,
+      username: user.username,
+      avatarUrl: user.avatarUrl ?? null,
+      bio: user.bio ?? '',
+      role: user.role,
+      createdAt: user.createdAt,
+      healthProfile: user.healthProfile
+        ? {
+            age: user.healthProfile.age ?? null,
+            gender: user.healthProfile.gender ?? null,
+            weightKg: user.healthProfile.weightKg ?? null,
+            heightCm: user.healthProfile.heightCm ?? null,
+            weeklyGoalKm: user.healthProfile.weeklyGoalKm ?? null
+          }
+        : null,
+      stats: {
+        totalRuns: aggregation?.totalRuns ?? 0,
+        totalDistanceKm: round(aggregation?.totalDistanceKm ?? 0),
+        totalTimeMinutes: round(aggregation?.totalTimeMinutes ?? 0)
+      },
+      badges: userBadges.map(toBadgeJson),
+      followersCount: user.followers?.length ?? 0,
+      followingCount: user.following?.length ?? 0,
+      isFollowing: (user.followers ?? []).some((id) => String(id) === String(req.user._id)),
+      isSelf
+    };
+
+    // The balance is private: only the owner sees their own points.
+    if (isSelf) {
+      profile.points = await getBalance(user._id);
+    }
+
+    return res.json({ profile });
+  } catch (err) {
+    console.error('Get user profile error:', err);
+    return res.status(500).json({ message: 'Failed to load profile' });
+  }
+});
+
+// POST /api/users/:id/follow — follow another user.
+router.post('/:id/follow', requireAuth, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid user id' });
+  }
+
+  if (String(req.params.id) === String(req.user._id)) {
+    return res.status(400).json({ message: 'You cannot follow yourself' });
+  }
+
+  try {
+    const target = await User.findById(req.params.id).select('_id username followers');
+
+    if (!target) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // The filter excludes an existing follow, so a repeat (or a parallel
+    // duplicate) matches no document and modifiedCount stays 0.
+    const result = await User.updateOne(
+      { _id: req.user._id, following: { $ne: target._id } },
+      { $addToSet: { following: target._id } }
+    );
+
+    if (result.modifiedCount === 0) {
+      return res.status(409).json({ message: 'You already follow this user' });
+    }
+
+    await User.updateOne({ _id: target._id }, { $addToSet: { followers: req.user._id } });
+
+    const refreshed = await User.findById(target._id).select('followers');
+
+    return res.status(201).json({
+      success: true,
+      isFollowing: true,
+      followersCount: refreshed?.followers?.length ?? 0
+    });
+  } catch (err) {
+    console.error('Follow user error:', err);
+    return res.status(500).json({ message: 'Failed to follow this user' });
+  }
+});
+
+// DELETE /api/users/:id/unfollow — stop following.
+router.delete('/:id/unfollow', requireAuth, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid user id' });
+  }
+
+  try {
+    const target = await User.findById(req.params.id).select('_id');
+
+    if (!target) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // Only match when the follow exists, so an unfollow of a non-follow
+    // changes nothing (timestamps would otherwise mask it in modifiedCount).
+    const result = await User.updateOne(
+      { _id: req.user._id, following: target._id },
+      { $pull: { following: target._id } }
+    );
+
+    if (result.modifiedCount === 0) {
+      return res.status(409).json({ message: 'You are not following this user' });
+    }
+
+    await User.updateOne({ _id: target._id }, { $pull: { followers: req.user._id } });
+
+    const refreshed = await User.findById(target._id).select('followers');
+
+    return res.json({
+      success: true,
+      isFollowing: false,
+      followersCount: refreshed?.followers?.length ?? 0
+    });
+  } catch (err) {
+    console.error('Unfollow user error:', err);
+    return res.status(500).json({ message: 'Failed to unfollow this user' });
+  }
+});
+
 // GET /api/users/:id/public — what an organizer sees after scanning a runner.
 router.get('/:id/public', requireAuth, async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {

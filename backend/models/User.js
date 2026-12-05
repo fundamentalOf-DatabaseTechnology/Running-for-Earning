@@ -81,6 +81,25 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
+    bio: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 280
+    },
+    // Small social graph kept as id arrays; both sides are updated together.
+    followers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      }
+    ],
+    following: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      }
+    ],
     healthProfile: {
       type: healthProfileSchema,
       default: null

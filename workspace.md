@@ -50,6 +50,8 @@ frontend/
     (app)/track-run.tsx          live GPS tracking (modal)
     (app)/activities/[id].tsx    activity detail with map + splits
     (app)/achievements.tsx       earned badge grid (pull to refresh, empty state)
+    (app)/profile/[id].tsx       public/own profile: bio, follow, stats, health, badges
+    (app)/profile/edit.tsx       edit bio, avatar URL and health profile
     (app)/my-qr.tsx              modal with the runner's QR code (encodes the user id)
     (app)/scanner.tsx            organizer QR scanner + manual id fallback
   onboarding.tsx                health-profile step shown before the dashboard
@@ -128,7 +130,8 @@ currently `http://localhost:5000`.
 **User** — `username`, `email` (unique, lowercased), `password` (bcrypt, 10 rounds),
 `role` (`admin` | `runner` | `third_party`, default `runner`), `avatarUrl`,
 `stats { totalRuns, totalDistanceKm, totalTimeMinutes }`, `isBanned`, `bannedAt`,
-`isOnboarded` (default false), `healthProfile { age, gender, weightKg, heightCm, weeklyGoalKm }`
+`isOnboarded` (default false), `bio` (max 280), `followers[]`/`following[]` (User refs),
+`healthProfile { age, gender, weightKg, heightCm, weeklyGoalKm }`
 (all optional numbers, validated 10-100 / 25-300 / 100-250 / 0-500), `badges[]` → Badge.
 `toJSON()` strips `password`. There is **no `points` field** — balances live in
 the ledger below.
@@ -221,6 +224,10 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /users/me/badges`   | any           | `{ badges }` — `{ id, name, description, iconUrl, eventId, awardedAt }`, newest first |
 | `GET /users/:id/public`  | any           | `{ user: { id, username, avatarUrl, role }, badges }` — what an organizer sees after scanning; no email or health data |
 | `POST /organizer/scan-user` | admin, third_party | body `{ scannedUserId, eventId }`; 201 `{ success, message, user, badge, event }`; 409 `User already registered for this event` when the badge is already held; 403 when a partner scans another organizer's event (admins may scan any event) |
+| `GET /users/:id/profile` | any           | `{ profile }` with public info (username, avatarUrl, bio, role, createdAt), `healthProfile`, aggregated `stats`, populated `badges`, `followersCount`, `followingCount`, `isFollowing`, `isSelf`; `points` only when the caller is that user |
+| `PUT /users/me/profile`  | any           | body `{ bio?, avatarUrl?, healthProfile? }` — only provided fields change (`healthProfile` merges field by field); 400 on out-of-range values, empty body or a bio over 280 chars |
+| `POST /users/:id/follow` | any           | 201 `{ success, isFollowing: true, followersCount }`; 400 self-follow, 404 unknown user, 409 already following |
+| `DELETE /users/:id/unfollow` | any       | `{ success, isFollowing: false, followersCount }`; 404 unknown user, 409 not following |
 | `POST /organizations`    | admin, third_party | 201 `{ organization }`; creator auto-added as approved member |
 | `GET /organizations`     | any           | `{ organizations }` with `createdBy.username` and `memberCount` (approved only) |
 | `GET /organizations/:id` | any           | `{ organization, members, myStatus }`; members are approved only |
@@ -325,6 +332,16 @@ badge inside `UserBadge` (unique per user+badge) and mirror the id onto
 and a parallel scan loses the unique-index race and returns the same 409.
 `GET /users/:id/public` is what a scanner sees: username, avatar and badges only.
 
+**Profiles & follows** — `GET /users/:id/profile` aggregates the running
+stats from `Activity` (never the cached `stats`), sorts badges newest-first, and
+only attaches the ledger balance when the caller is the profile owner. Profile
+edits are per-field: `healthProfile` is merged onto the stored values and
+validated before saving. Follows are stored on both documents; the write filters
+on the absence/presence of the id before `$addToSet`/`$pull` (timestamps make
+`modifiedCount` useless on its own), so a duplicate or parallel follow gets a
+single 201 and the rest 409. Admin user deletion also `$pull`s the id out of
+every other user's arrays.
+
 **Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`. `requireAuth` verifies the Bearer token and attaches the user;
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
 (always returned the first user) was removed — it made role checks meaningless.
@@ -372,7 +389,19 @@ rather than everyone rolling back. Cancelling is a soft status change to
   `en.json` and `de.json` currently hold 97 matching keys each.
 - **Data** — all network access goes through `src/services/api.ts`
   (`request`/`getJson`/`postJson`, `ApiError` carrying `status`).
-- **Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
+- **Profiles** — `profile/[id]` loads `GET /users/:id/profile` on focus (so the edit
+screen's changes appear on return) and follows/unfollows optimistically, reverting
+on failure and reconciling with the server's `followersCount`. The follow button is
+replaced by *Edit profile* on your own profile, and points only render there.
+`profile/edit` prefills from the same endpoint, sends the merged health profile
+(the API validates ranges) and returns to the profile after a success banner.
+
+Tappable names/avatars open a profile from the feed author row, club member rows,
+event participant rows and the dashboard avatar. The feed card keeps the activity
+link on its stats block only, so the author row is not a nested `Pressable`
+(invalid nested `<button>` on web).
+
+**Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
   used by every ScrollView screen), `FadeIn` (staggered list cards) and
   `PressableScale` (spring press). Stack transitions are `slide_from_right`,
   modals `slide_from_bottom`, tabs use `animation: 'shift'` and a bouncy active

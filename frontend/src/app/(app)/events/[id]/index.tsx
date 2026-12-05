@@ -386,7 +386,14 @@ type ParticipantRowProps = { participant: EventParticipantInfo; colors: ThemeCol
 
 function ParticipantRow({ participant, colors }: ParticipantRowProps) {
   return (
-    <View style={styles.participantRow}>
+    <PressableScale
+      scaleTo={0.98}
+      style={styles.participantRow}
+      onPress={() => router.push(`/(app)/profile/${participant.userId}`)}
+      disabled={!participant.userId}
+      accessibilityRole="button"
+      accessibilityLabel={participant.username}
+    >
       {participant.avatarUrl ? (
         <Image source={{ uri: participant.avatarUrl }} style={styles.avatar} resizeMode="cover" />
       ) : (
@@ -399,7 +406,8 @@ function ParticipantRow({ participant, colors }: ParticipantRowProps) {
       <Text style={[styles.participantName, { color: colors.text }]} numberOfLines={1}>
         {participant.username}
       </Text>
-    </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+    </PressableScale>
   );
 }
 

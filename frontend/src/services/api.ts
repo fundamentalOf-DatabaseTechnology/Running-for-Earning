@@ -35,6 +35,7 @@ export type AuthUser = {
   email: string;
   role: Role;
   avatarUrl?: string | null;
+  bio?: string;
   isOnboarded?: boolean;
   healthProfile?: HealthProfile | null;
 };
@@ -133,6 +134,7 @@ export type OrganizationSummary = {
 
 export type OrganizationMemberInfo = {
   id: string;
+  userId: string;
   status: MembershipStatus;
   joinedAt: string;
   username: string;
@@ -417,6 +419,7 @@ function toMemberInfo(member: MemberPayload): OrganizationMemberInfo {
 
   return {
     id: member._id,
+    userId: user?._id ?? '',
     status: member.status,
     joinedAt: member.joinedAt,
     username: user?.username ?? '',
@@ -523,6 +526,7 @@ export type EventSummary = {
 
 export type EventParticipantInfo = {
   id: string;
+  userId: string;
   username: string;
   avatarUrl: string | null;
 };
@@ -591,6 +595,7 @@ export async function fetchEvent(
 
   const participants = (data.participants ?? []).map((row) => ({
     id: row._id,
+    userId: row.userId?._id ?? '',
     username: row.userId?.username ?? '',
     avatarUrl: row.userId?.avatarUrl ?? null,
   }));
@@ -646,6 +651,7 @@ export type ReactionSummary = {
 
 export type FeedItem = {
   id: string;
+  userId: string;
   username: string;
   avatarUrl: string | null;
   distanceKm: number;
@@ -707,6 +713,7 @@ export async function fetchFeed(
 
   const items = (data.activities ?? []).map((activity) => ({
     id: activity._id,
+    userId: activity.user?._id ?? '',
     username: activity.user?.username ?? '',
     avatarUrl: activity.user?.avatarUrl ?? null,
     distanceKm: activity.distanceKm,
@@ -994,4 +1001,118 @@ export function scanUser(
   eventId: string
 ): Promise<ScanResult> {
   return postJson<ScanResult>('/api/organizer/scan-user', { scannedUserId, eventId }, token);
+}
+
+// --- user profiles & follows ------------------------------------------------
+
+export type UserProfile = {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+  bio: string;
+  role: Role;
+  createdAt: string;
+  healthProfile: HealthProfile | null;
+  stats: RunnerStats;
+  badges: EarnedBadge[];
+  followersCount: number;
+  followingCount: number;
+  isFollowing: boolean;
+  isSelf: boolean;
+  /** Only present on your own profile (private). */
+  points?: number;
+};
+
+export type ProfileUpdate = {
+  bio?: string;
+  avatarUrl?: string | null;
+  healthProfile?: Partial<HealthProfile>;
+};
+
+type RawProfile = {
+  id?: string;
+  username?: string;
+  avatarUrl?: string | null;
+  bio?: string;
+  role?: Role;
+  createdAt?: string;
+  healthProfile?: Partial<HealthProfile> | null;
+  stats?: Partial<RunnerStats>;
+  badges?: RawBadge[];
+  followersCount?: number;
+  followingCount?: number;
+  isFollowing?: boolean;
+  isSelf?: boolean;
+  points?: number;
+};
+
+export async function fetchUserProfile(
+  token: string | null | undefined,
+  userId: string
+): Promise<UserProfile> {
+  const data = await getJson<{ profile: RawProfile }>(`/api/users/${userId}/profile`, token);
+  const profile = data.profile ?? {};
+  const health = profile.healthProfile;
+
+  return {
+    id: profile.id ?? userId,
+    username: profile.username ?? '',
+    avatarUrl: profile.avatarUrl ?? null,
+    bio: profile.bio ?? '',
+    role: profile.role ?? 'runner',
+    createdAt: profile.createdAt ?? new Date().toISOString(),
+    healthProfile: health
+      ? {
+          age: Number(health.age) || 0,
+          gender: health.gender ?? 'unspecified',
+          weightKg: Number(health.weightKg) || 0,
+          heightCm: Number(health.heightCm) || 0,
+          weeklyGoalKm: Number(health.weeklyGoalKm) || 0,
+        }
+      : null,
+    stats: {
+      totalRuns: Number(profile.stats?.totalRuns) || 0,
+      totalDistanceKm: Number(profile.stats?.totalDistanceKm) || 0,
+      totalTimeMinutes: Number(profile.stats?.totalTimeMinutes) || 0,
+    },
+    badges: (profile.badges ?? []).map(toEarnedBadge),
+    followersCount: Number(profile.followersCount) || 0,
+    followingCount: Number(profile.followingCount) || 0,
+    isFollowing: profile.isFollowing === true,
+    isSelf: profile.isSelf === true,
+    points: typeof profile.points === 'number' ? profile.points : undefined,
+  };
+}
+
+export async function updateMyProfile(
+  token: string | null | undefined,
+  update: ProfileUpdate
+): Promise<AuthUser> {
+  const data = await putJson<{ success: boolean; user: AuthUser }>(
+    '/api/users/me/profile',
+    update,
+    token
+  );
+
+  return data.user;
+}
+
+export type FollowResult = {
+  success: boolean;
+  isFollowing: boolean;
+  followersCount: number;
+};
+
+export function followUser(
+  token: string | null | undefined,
+  userId: string
+): Promise<FollowResult> {
+  return postJson<FollowResult>(`/api/users/${userId}/follow`, {}, token);
+}
+
+export function unfollowUser(
+  token: string | null | undefined,
+  userId: string
+): Promise<FollowResult> {
+  return delJson<FollowResult>(`/api/users/${userId}/unfollow`, token);
 }

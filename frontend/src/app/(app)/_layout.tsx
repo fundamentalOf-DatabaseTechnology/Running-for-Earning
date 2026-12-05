@@ -66,6 +66,14 @@ export default function AppLayout() {
       />
       <Stack.Screen name="activities/[id]" options={{ title: t('activity.title') }} />
       <Stack.Screen name="achievements" options={{ title: t('achievements.title') }} />
+      <Stack.Screen
+        name="profile/[id]"
+        options={{ title: t('profile.title') }}
+      />
+      <Stack.Screen
+        name="profile/edit"
+        options={{ title: t('profile.edit'), animation: 'slide_from_bottom' }}
+      />
       <Stack.Screen name="my-qr" options={{ title: t('myQr.title'), presentation: 'modal', animation: 'slide_from_bottom' }} />
       <Stack.Screen name="scanner" options={{ title: t('scanner.title') }} />
     </Stack>

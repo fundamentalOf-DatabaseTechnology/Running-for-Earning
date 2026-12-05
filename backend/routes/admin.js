@@ -184,6 +184,12 @@ router.delete('/users/:id', async (req, res) => {
         UserBadge.deleteMany({ userId: user._id })
       ]);
 
+    // Drop the user from everyone else's follow graph so counts stay accurate.
+    await User.updateMany(
+      {},
+      { $pull: { followers: user._id, following: user._id } }
+    );
+
     await User.deleteOne({ _id: user._id });
 
     return res.json({

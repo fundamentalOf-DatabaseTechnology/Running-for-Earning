@@ -14,7 +14,7 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
-import { PageFadeIn } from '@/components/animations';
+import { PageFadeIn, PressableScale } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import type { ThemeColors } from '@/lib/theme';
 import {
@@ -387,7 +387,14 @@ type MemberRowProps = {
 
 function MemberRow({ member, colors }: MemberRowProps) {
   return (
-    <View style={styles.memberRow}>
+    <PressableScale
+      scaleTo={0.98}
+      style={styles.memberRow}
+      onPress={() => router.push(`/(app)/profile/${member.userId}`)}
+      disabled={!member.userId}
+      accessibilityRole="button"
+      accessibilityLabel={member.username}
+    >
       {member.avatarUrl ? (
         <Image source={{ uri: member.avatarUrl }} style={styles.avatar} resizeMode="cover" />
       ) : (
@@ -400,7 +407,8 @@ function MemberRow({ member, colors }: MemberRowProps) {
       <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>
         {member.username}
       </Text>
-    </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+    </PressableScale>
   );
 }
 

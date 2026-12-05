@@ -23,7 +23,8 @@
     "errorTitle": "Dashboard konnte nicht geladen werden",
     "retry": "Erneut versuchen",
     "points": "Punkte",
-    "logRun": "Lauf erfassen"
+    "logRun": "Lauf erfassen",
+    "myProfile": "Mein Profil"
   },
   "redeem": {
     "title": "Einlösen",
@@ -405,7 +406,8 @@
     "errorRange": "Gib eine Zahl zwischen %{min} und %{max} ein.",
     "fixErrors": "Bitte prüfe die markierten Felder.",
     "errorInvalid": "Einige Angaben wurden abgelehnt. Bitte prüfe die Werte.",
-    "errorGeneric": "Profil konnte nicht gespeichert werden. Bitte versuche es erneut."
+    "errorGeneric": "Profil konnte nicht gespeichert werden. Bitte versuche es erneut.",
+    "years": "Jahre"
   },
   "achievements": {
     "title": "Erfolge",
@@ -450,5 +452,41 @@
     "notYourEvent": "Dieses Event wurde nicht von dir erstellt.",
     "unknownUser": "Kein Läufer mit diesem Code gefunden.",
     "error": "Dieser Läufer konnte nicht eingecheckt werden."
+  },
+  "profile": {
+    "title": "Profil",
+    "loading": "Profil wird geladen…",
+    "errorTitle": "Profil konnte nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "followers": "Follower",
+    "following": "Gefolgt",
+    "follow": "Folgen",
+    "unfollow": "Gefolgt",
+    "followError": "Folgen konnte nicht aktualisiert werden. Bitte versuche es erneut.",
+    "followConflict": "Deine Follow-Liste ist veraltet. Ziehe zum Aktualisieren nach unten.",
+    "edit": "Profil bearbeiten",
+    "save": "Änderungen speichern",
+    "saving": "Wird gespeichert…",
+    "saved": "Profil aktualisiert.",
+    "editError": "Profil konnte nicht gespeichert werden. Bitte versuche es erneut.",
+    "editErrorTitle": "Dein Profil konnte nicht geladen werden",
+    "editInvalid": "Einige Angaben wurden abgelehnt. Bitte prüfe die Werte.",
+    "noBio": "Noch keine Beschreibung.",
+    "noHealth": "Noch kein Gesundheitsprofil geteilt.",
+    "joined": "Dabei seit %{date}",
+    "stats": "Laufstatistik",
+    "avgPace": "Durchschnittspace",
+    "health": "Gesundheitsprofil",
+    "bio": "Beschreibung",
+    "bioPlaceholder": "Erzähl anderen Läufern von dir",
+    "avatarUrl": "Avatar-URL",
+    "avatarUrlPlaceholder": "https://…",
+    "optionalPlaceholder": "Optional",
+    "sectionGeneral": "Über dich",
+    "roles": {
+      "runner": "Läufer",
+      "third_party": "Partner",
+      "admin": "Admin"
+    }
   }
 }

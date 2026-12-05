@@ -277,12 +277,14 @@ function FeedCard({ item, colors, onReact }: FeedCardProps) {
 
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={styles.cardHeader}>
+      {/* Tapping the author opens their profile instead of the activity. */}
       <Pressable
-        onPress={() => router.push(`/(app)/activities/${item.id}`)}
+        onPress={() => router.push(`/(app)/profile/${item.userId}`)}
         accessibilityRole="button"
-        style={({ pressed }) => [pressed && styles.pressed]}
+        accessibilityLabel={item.username}
+        style={({ pressed }) => [styles.authorRow, pressed && styles.pressed]}
       >
-        <View style={styles.cardHeader}>
         {item.avatarUrl ? (
           <Image source={{ uri: item.avatarUrl }} style={styles.avatar} resizeMode="cover" />
         ) : (
@@ -298,21 +300,27 @@ function FeedCard({ item, colors, onReact }: FeedCardProps) {
           </Text>
           <Text style={[styles.timeAgo, { color: colors.muted }]}>{timeAgo}</Text>
         </View>
-      </View>
+      </Pressable>
+    </View>
 
-      <View style={styles.statsRow}>
-        <Text style={[styles.statValue, { color: colors.text }]}>
-          {formatDistance(item.distanceKm)} {t('dashboard.units.km')}
-        </Text>
-        <Text style={[styles.statDot, { color: colors.muted }]}>·</Text>
-        <Text style={[styles.statText, { color: colors.muted }]}>
-          {formatDuration(item.durationMinutes * 60)}
-        </Text>
-        <Text style={[styles.statDot, { color: colors.muted }]}>·</Text>
-        <Text style={[styles.statText, { color: colors.muted }]}>
-          {pace} {t('dashboard.units.minPerKm')}
-        </Text>
-      </View>
+      <Pressable
+        onPress={() => router.push(`/(app)/activities/${item.id}`)}
+        accessibilityRole="button"
+        style={({ pressed }) => [pressed && styles.pressed]}
+      >
+        <View style={styles.statsRow}>
+          <Text style={[styles.statValue, { color: colors.text }]}>
+            {formatDistance(item.distanceKm)} {t('dashboard.units.km')}
+          </Text>
+          <Text style={[styles.statDot, { color: colors.muted }]}>·</Text>
+          <Text style={[styles.statText, { color: colors.muted }]}>
+            {formatDuration(item.durationMinutes * 60)}
+          </Text>
+          <Text style={[styles.statDot, { color: colors.muted }]}>·</Text>
+          <Text style={[styles.statText, { color: colors.muted }]}>
+            {pace} {t('dashboard.units.minPerKm')}
+          </Text>
+        </View>
       </Pressable>
 
       <View style={[styles.actions, { borderTopColor: colors.border }]}>
@@ -371,7 +379,12 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32 },
   screenTitle: { fontSize: 26, fontWeight: '700', letterSpacing: -0.3, marginBottom: 16 },
   card: { borderRadius: 18, borderWidth: 1, padding: 14, marginBottom: 12 },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  authorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatar: { width: 40, height: 40, borderRadius: 20 },
   avatarPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   avatarInitial: { fontSize: 16, fontWeight: '700' },

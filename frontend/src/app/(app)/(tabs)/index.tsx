@@ -3,6 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -202,6 +203,24 @@ export default function RunnerDashboardScreen() {
           <Text style={[styles.greeting, styles.greetingFlex, { color: colors.text }]} numberOfLines={1}>
             {t('dashboard.greeting', { name: user?.username ?? '' })}
           </Text>
+          <PressableScale
+            scaleTo={0.92}
+            style={[
+              styles.avatarButton,
+              { backgroundColor: colors.accentSoft, borderColor: colors.border },
+            ]}
+            onPress={() => router.push(`/(app)/profile/${user?.id ?? user?._id ?? ''}`)}
+            accessibilityRole="button"
+            accessibilityLabel={t('dashboard.myProfile')}
+          >
+            {user?.avatarUrl ? (
+              <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
+            ) : (
+              <Text style={[styles.avatarInitial, { color: colors.accent }]}>
+                {(user?.username ?? '?').slice(0, 1).toUpperCase()}
+              </Text>
+            )}
+          </PressableScale>
           <View
             style={[styles.pointsBadge, { backgroundColor: colors.accentSoft }]}
             accessibilityLabel={`${points} ${t('dashboard.points')}`}
@@ -475,7 +494,23 @@ const styles = StyleSheet.create({
   greetingFlex: {
     flex: 1,
   },
-  pointsBadge: {
+  avatarButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarInitial: {
+    fontSize: 16,
+    fontWeight: '800',
+  },  pointsBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
