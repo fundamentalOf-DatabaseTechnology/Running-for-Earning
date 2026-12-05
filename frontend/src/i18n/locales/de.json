@@ -243,7 +243,14 @@
     "commentAdded": "Kommentar veröffentlicht.",
     "commentError": "Kommentar konnte nicht veröffentlicht werden.",
     "reactError": "Reaktion konnte nicht aktualisiert werden.",
-    "sessionExpired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an."
+    "sessionExpired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
+    "filter": {
+      "following": "Gefolgt",
+      "global": "Global"
+    },
+    "emptyFollowing": "Dein Feed ist ruhig",
+    "emptyFollowingHint": "Du folgst noch niemandem. Wechsle zu Global, um Läufer zu finden, denen du folgen kannst!",
+    "switchGlobal": "Globalen Feed ansehen"
   },
   "track": {
     "title": "Lauf aufzeichnen",
@@ -487,6 +494,17 @@
       "runner": "Läufer",
       "third_party": "Partner",
       "admin": "Admin"
+    }
+  },
+  "connections": {
+    "you": "Du",
+    "empty": {
+      "followers": "Noch keine Follower",
+      "following": "Du folgst noch niemandem"
+    },
+    "emptyHint": {
+      "followers": "Wenn andere Läufer diesem Konto folgen, erscheinen sie hier.",
+      "following": "Folge Läufern im Feed oder in der globalen Liste, um sie hier zu sehen."
     }
   }
 }

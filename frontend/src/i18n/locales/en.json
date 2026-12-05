@@ -243,7 +243,14 @@
     "commentAdded": "Comment posted.",
     "commentError": "Could not post your comment.",
     "reactError": "Could not update your reaction.",
-    "sessionExpired": "Your session expired. Please log in again."
+    "sessionExpired": "Your session expired. Please log in again.",
+    "filter": {
+      "following": "Following",
+      "global": "Global"
+    },
+    "emptyFollowing": "Your feed is quiet",
+    "emptyFollowingHint": "You aren't following anyone yet. Switch to Global to find runners to follow!",
+    "switchGlobal": "Browse Global feed"
   },
   "track": {
     "title": "Track run",
@@ -487,6 +494,17 @@
       "runner": "Runner",
       "third_party": "Partner",
       "admin": "Admin"
+    }
+  },
+  "connections": {
+    "you": "You",
+    "empty": {
+      "followers": "No followers yet",
+      "following": "Not following anyone yet"
+    },
+    "emptyHint": {
+      "followers": "When other runners follow this account, they show up here.",
+      "following": "Follow runners from the feed or the global list to see them here."
     }
   }
 }

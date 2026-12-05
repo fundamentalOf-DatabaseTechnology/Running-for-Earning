@@ -15,13 +15,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
-import { PageFadeIn } from '@/components/animations';
+import { PageFadeIn, PressableScale } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
 import { formatDistance, formatDuration, formatPace, getTimeAgo } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import {
   fetchFeed,
   reactToActivity,
+  type FeedFilter,
   type FeedItem,
   type ReactionType,
 } from '@/services/api';
@@ -39,6 +40,7 @@ export default function FeedScreen() {
   const { colors } = useTheme();
   const { t } = useI18n();
 
+  const [filter, setFilter] = useState<FeedFilter>('following');
   const [items, setItems] = useState<FeedItem[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -49,7 +51,7 @@ export default function FeedScreen() {
 
   const loadFirstPage = useCallback(async () => {
     try {
-      const result = await fetchFeed(1, PAGE_SIZE, token);
+      const result = await fetchFeed(1, PAGE_SIZE, token, filter);
       setItems(result.items);
       setPage(result.page);
       setHasMore(result.hasMore);
@@ -60,13 +62,13 @@ export default function FeedScreen() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [token]);
+  }, [filter, token]);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
-      fetchFeed(1, PAGE_SIZE, token)
+      fetchFeed(1, PAGE_SIZE, token, filter)
         .then((result) => {
           if (!active) return;
           setItems(result.items);
@@ -86,7 +88,7 @@ export default function FeedScreen() {
       return () => {
         active = false;
       };
-    }, [token])
+    }, [filter, token])
   );
 
   const loadMore = async () => {
@@ -95,7 +97,7 @@ export default function FeedScreen() {
     setIsLoadingMore(true);
 
     try {
-      const next = await fetchFeed(page + 1, PAGE_SIZE, token);
+      const next = await fetchFeed(page + 1, PAGE_SIZE, token, filter);
       setItems((previous) => {
         const seen = new Set(previous.map((item) => item.id));
         return [...previous, ...next.items.filter((item) => !seen.has(item.id))];
@@ -212,11 +214,74 @@ export default function FeedScreen() {
       >
         <Text style={[styles.screenTitle, { color: colors.text }]}>{t('feed.title')}</Text>
 
+        <View style={[styles.segment, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
+          {(['following', 'global'] as FeedFilter[]).map((option) => {
+            const active = filter === option;
+
+            return (
+              <PressableScale
+                key={option}
+                scaleTo={0.97}
+                style={[
+                  styles.segmentItem,
+                  active && { backgroundColor: colors.card, borderColor: colors.border },
+                ]}
+                onPress={() => {
+                  if (active) return;
+                  setFilter(option);
+                  setIsLoading(true);
+                  setItems([]);
+                }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Ionicons
+                  name={option === 'following' ? 'people-outline' : 'globe-outline'}
+                  size={15}
+                  color={active ? colors.accent : colors.muted}
+                />
+                <Text
+                  style={[
+                    styles.segmentText,
+                    { color: active ? colors.accent : colors.muted },
+                  ]}
+                >
+                  {t(`feed.filter.${option}`)}
+                </Text>
+              </PressableScale>
+            );
+          })}
+        </View>
+
         {items.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Ionicons name="people-outline" size={26} color={colors.muted} />
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>{t('feed.empty')}</Text>
-            <Text style={[styles.emptyBody, { color: colors.muted }]}>{t('feed.emptyHint')}</Text>
+            <Ionicons
+              name={filter === 'following' ? 'people-outline' : 'globe-outline'}
+              size={26}
+              color={colors.muted}
+            />
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              {filter === 'following' ? t('feed.emptyFollowing') : t('feed.empty')}
+            </Text>
+            <Text style={[styles.emptyBody, { color: colors.muted }]}>
+              {filter === 'following' ? t('feed.emptyFollowingHint') : t('feed.emptyHint')}
+            </Text>
+            {filter === 'following' ? (
+              <PressableScale
+                scaleTo={0.96}
+                style={[styles.emptyCta, { backgroundColor: colors.accent }]}
+                onPress={() => {
+                  setFilter('global');
+                  setIsLoading(true);
+                  setItems([]);
+                }}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.emptyCtaText, { color: colors.onAccent }]}>
+                  {t('feed.switchGlobal')}
+                </Text>
+              </PressableScale>
+            ) : null}
           </View>
         ) : (
           items.map((item) => (
@@ -434,6 +499,39 @@ const styles = StyleSheet.create({
   },
   loadMoreText: { fontSize: 14, fontWeight: '700' },
   noMore: { fontSize: 12, textAlign: 'center', marginTop: 8 },
+  segment: {
+    flexDirection: 'row',
+    gap: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    padding: 4,
+    marginBottom: 16,
+  },
+  segmentItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    paddingVertical: 9,
+  },
+  segmentText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  emptyCta: {
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 20,
+    marginTop: 6,
+  },
+  emptyCtaText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
   emptyCard: { borderRadius: 16, borderWidth: 1, padding: 28, alignItems: 'center', gap: 8 },
   emptyTitle: { fontSize: 16, fontWeight: '600' },
   emptyBody: { fontSize: 13, textAlign: 'center' },

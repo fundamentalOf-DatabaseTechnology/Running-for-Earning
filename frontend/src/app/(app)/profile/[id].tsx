@@ -218,23 +218,45 @@ export default function ProfileScreen() {
           </Text>
 
           <View style={styles.socialRow}>
-            <View style={styles.socialItem}>
+            <PressableScale
+              scaleTo={0.94}
+              style={styles.socialItem}
+              onPress={() =>
+                router.push({
+                  pathname: '/(app)/profile/connections',
+                  params: { userId: profile.id, type: 'followers' },
+                })
+              }
+              accessibilityRole="button"
+              accessibilityLabel={`${profile.followersCount} ${t('profile.followers')}`}
+            >
               <Text style={[styles.socialValue, { color: colors.text }]}>
                 {profile.followersCount}
               </Text>
               <Text style={[styles.socialLabel, { color: colors.muted }]}>
                 {t('profile.followers')}
               </Text>
-            </View>
+            </PressableScale>
             <View style={[styles.socialDivider, { backgroundColor: colors.border }]} />
-            <View style={styles.socialItem}>
+            <PressableScale
+              scaleTo={0.94}
+              style={styles.socialItem}
+              onPress={() =>
+                router.push({
+                  pathname: '/(app)/profile/connections',
+                  params: { userId: profile.id, type: 'following' },
+                })
+              }
+              accessibilityRole="button"
+              accessibilityLabel={`${profile.followingCount} ${t('profile.following')}`}
+            >
               <Text style={[styles.socialValue, { color: colors.text }]}>
                 {profile.followingCount}
               </Text>
               <Text style={[styles.socialLabel, { color: colors.muted }]}>
                 {t('profile.following')}
               </Text>
-            </View>
+            </PressableScale>
             {isSelf && typeof profile.points === 'number' ? (
               <>
                 <View style={[styles.socialDivider, { backgroundColor: colors.border }]} />

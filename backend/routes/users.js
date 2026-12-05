@@ -32,6 +32,16 @@ const toBadgeJson = (userBadge) => {
   };
 };
 
+/** Follow lists only ever expose id, username and avatar. */
+const toPublicUserList = (users) =>
+  (users ?? [])
+    .filter((user) => user && typeof user === 'object' && user.username !== undefined)
+    .map((user) => ({
+      id: user._id,
+      username: user.username,
+      avatarUrl: user.avatarUrl ?? null
+    }));
+
 // GET /api/users/me/stats
 router.get('/me/stats', requireAuth, async (req, res) => {
   try {
@@ -200,6 +210,50 @@ router.put('/me/profile', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Update profile error:', err);
     return res.status(500).json({ message: 'Failed to update your profile' });
+  }
+});
+
+// GET /api/users/:id/followers — who follows this user.
+router.get('/:id/followers', requireAuth, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid user id' });
+  }
+
+  try {
+    const user = await User.findById(req.params.id)
+      .select('followers')
+      .populate('followers', 'username avatarUrl');
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    return res.json({ users: toPublicUserList(user.followers) });
+  } catch (err) {
+    console.error('List followers error:', err);
+    return res.status(500).json({ message: 'Failed to load followers' });
+  }
+});
+
+// GET /api/users/:id/following — who this user follows.
+router.get('/:id/following', requireAuth, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid user id' });
+  }
+
+  try {
+    const user = await User.findById(req.params.id)
+      .select('following')
+      .populate('following', 'username avatarUrl');
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    return res.json({ users: toPublicUserList(user.following) });
+  } catch (err) {
+    console.error('List following error:', err);
+    return res.status(500).json({ message: 'Failed to load following' });
   }
 });
 

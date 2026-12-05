@@ -2,6 +2,7 @@ const express = require('express');
 const Activity = require('../models/Activity');
 const Reaction = require('../models/Reaction');
 const Comment = require('../models/Comment');
+const User = require('../models/User');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -14,14 +15,21 @@ const toPositiveInt = (value, fallback) => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 };
 
-// GET /api/feed — public activities from every user, newest first.
+// GET /api/feed — activities from the people you follow plus your own runs.
+// `?filter=global` shows the whole platform instead (default: following).
 router.get('/', requireAuth, async (req, res) => {
   const page = toPositiveInt(req.query.page, 1);
   const limit = Math.min(toPositiveInt(req.query.limit, DEFAULT_LIMIT), MAX_LIMIT);
   const skip = (page - 1) * limit;
+  const scope = req.query.filter === 'global' ? 'global' : 'following';
 
   try {
     const filter = { visibility: 'public' };
+
+    if (scope === 'following') {
+      // A runner always sees their own activities, even before following anyone.
+      filter.userId = { $in: [...(req.user.following ?? []), req.user._id] };
+    }
 
     const [activities, total] = await Promise.all([
       // routeGeoJSON is intentionally projected out: it is the largest field
@@ -95,7 +103,8 @@ router.get('/', requireAuth, async (req, res) => {
       page,
       limit,
       total,
-      totalPages: Math.max(1, Math.ceil(total / limit))
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      filter: scope
     });
   } catch (err) {
     console.error('Get feed error:', err);

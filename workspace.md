@@ -52,6 +52,7 @@ frontend/
     (app)/achievements.tsx       earned badge grid (pull to refresh, empty state)
     (app)/profile/[id].tsx       public/own profile: bio, follow, stats, health, badges
     (app)/profile/edit.tsx       edit bio, avatar URL and health profile
+    (app)/profile/connections.tsx followers/following lists (?userId=&type=)
     (app)/my-qr.tsx              modal with the runner's QR code (encodes the user id)
     (app)/scanner.tsx            organizer QR scanner + manual id fallback
   onboarding.tsx                health-profile step shown before the dashboard
@@ -227,6 +228,8 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /users/:id/profile` | any           | `{ profile }` with public info (username, avatarUrl, bio, role, createdAt), `healthProfile`, aggregated `stats`, populated `badges`, `followersCount`, `followingCount`, `isFollowing`, `isSelf`; `points` only when the caller is that user |
 | `PUT /users/me/profile`  | any           | body `{ bio?, avatarUrl?, healthProfile? }` — only provided fields change (`healthProfile` merges field by field); 400 on out-of-range values, empty body or a bio over 280 chars |
 | `POST /users/:id/follow` | any           | 201 `{ success, isFollowing: true, followersCount }`; 400 self-follow, 404 unknown user, 409 already following |
+| `GET /users/:id/followers` | any         | `{ users: [{ id, username, avatarUrl }] }` — who follows this user (only those three fields); 400 bad id, 404 unknown user |
+| `GET /users/:id/following` | any         | `{ users: [{ id, username, avatarUrl }] }` — who this user follows; 400 bad id, 404 unknown user |
 | `DELETE /users/:id/unfollow` | any       | `{ success, isFollowing: false, followersCount }`; 404 unknown user, 409 not following |
 | `POST /organizations`    | admin, third_party | 201 `{ organization }`; creator auto-added as approved member |
 | `GET /organizations`     | any           | `{ organizations }` with `createdBy.username` and `memberCount` (approved only) |
@@ -241,7 +244,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /events/:id`        | any           | `{ event, participants, participantCount, myStatus }` |
 | `POST /events/:id/register` | runner     | 201 `{ registration }`; 400 past event; 409 already registered / full |
 | `DELETE /events/:id/register` | runner  | soft cancel → `{ success, message }`; 404 when not registered |
-| `GET /feed?page&limit`   | any           | public activities only, newest first; `page` default 1, `limit` default 10 (max 50); `routeGeoJSON` projected out; each item has `user`, `reactions {like,clap,fire}`, `reactionCount`, `commentCount`, `myReaction` |
+| `GET /feed`             | any           | `{ activities, page, limit, total, totalPages, filter }`; **`filter=following` by default** (activities from people you follow plus your own), `?filter=global` for the whole platform; newest first, route data projected out |
 | `POST /activities/:id/react` | any       | `{ type }` → summary; same type toggles off, different type switches, none creates |
 | `GET /activities/:id/comments` | any     | `{ comments }`, oldest first, commenter info |
 | `POST /activities/:id/comments` | any    | `{ text }` ≤ 500 chars → 201 `{ comment }` |
@@ -342,6 +345,14 @@ on the absence/presence of the id before `$addToSet`/`$pull` (timestamps make
 single 201 and the rest 409. Admin user deletion also `$pull`s the id out of
 every other user's arrays.
 
+**Social graph** — follower/following lists are populated from the id arrays and
+trimmed to `{ id, username, avatarUrl }`. `GET /feed` is scoped by default: the
+query filters `userId` to the caller's `following` array plus their own id (so a
+runner always sees their own runs, even with zero follows); `?filter=global` drops
+that constraint. Any other `filter` value falls back to `following`, and the scope
+is echoed back in the response. Pagination, reaction/comment counts and the
+`routeGeoJSON` projection are unchanged.
+
 **Auth** — `jwt.sign({ id, role }, JWT_SECRET, { expiresIn: '7d' })`. `requireAuth` verifies the Bearer token and attaches the user;
 `requireRole(...roles)` returns 403 on mismatch. The old `mockAuth`
 (always returned the first user) was removed — it made role checks meaningless.
@@ -400,6 +411,16 @@ Tappable names/avatars open a profile from the feed author row, club member rows
 event participant rows and the dashboard avatar. The feed card keeps the activity
 link on its stats block only, so the author row is not a nested `Pressable`
 (invalid nested `<button>` on web).
+
+**Social UI** ? the follower/following counts on a profile are buttons that open
+`profile/connections?userId=&type=followers|following`. That screen renders
+avatar + username rows with a Follow/Unfollow button per row (optimistic, reverted
+on failure) and marks your own row "You"; tapping a name opens their profile.
+Which rows already read "Following" comes from the viewer's own following list.
+
+`fetchFeed(page, limit, token, filter)` sends `filter=following|global`. The Feed
+tab has a segmented control (default **Following**); switching clears the list and
+refetches. An empty Following feed offers a one-tap "Browse Global feed" button.
 
 **Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
   used by every ScrollView screen), `FadeIn` (staggered list cards) and

@@ -20,7 +20,8 @@ clubs, events, a social feed, and an admin back office.
 - Health-profile onboarding on first login (age, gender, weight, height, weekly km goal)
 - Achievements screen with earned badges; personal QR code for organizer check-in
 - Public runner profiles (bio, avatar, stats, health profile, badges) with a follow/unfollow graph,
-  reachable from the feed, club members and event participants; edit your own bio and health data
+  tappable follower/following lists, and editable bio/health data
+- Feed with a Following / Global toggle (Following by default)
 - Social feed: reactions (👍 / 👏 / 🔥) and comments, with optimistic updates
 
 **Third party (partner)**
@@ -143,10 +144,10 @@ Base URL `http://localhost:5000`. All routes below require
 | --- | --- |
 | Auth | `POST /api/auth/register` (public), `POST /api/auth/login` (public) |
 | Profile | `GET /api/users/me/stats`, `PUT /api/users/onboard`, `PUT /api/users/me/profile`, `GET /api/users/:id/profile`, `GET /api/users/me/badges`, `GET /api/users/:id/public` |
-| Social | `POST /api/users/:id/follow`, `DELETE /api/users/:id/unfollow` |
+| Social | `POST /api/users/:id/follow`, `DELETE /api/users/:id/unfollow`, `GET /api/users/:id/followers`, `GET /api/users/:id/following` |
 | Organizer | `POST /api/organizer/scan-user` (event check-in + badge) |
 | Activities | `POST /api/activities`, `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
-| Feed | `GET /api/feed?page=1&limit=10` |
+| Feed | `GET /api/feed?page=1&limit=10&filter=following\|global` (default `following`: people you follow + your own runs) |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
 | Ledger | `GET /api/ledger/verify` (admins may add `?userId=`) |
 | Clubs | `GET|POST /api/organizations`, `GET /api/organizations/:id`, `POST /api/organizations/:id/join`, `GET /api/organizations/:id/requests`, `PUT /api/organizations/:id/requests/:memberId`, `DELETE /api/organizations/:id/leave` |
@@ -179,7 +180,7 @@ frontend/
     onboarding.tsx     health-profile step before the dashboard
     (app)/             clubs, events, activities, comments, track-run, log-run,
                        redemptions, achievements, my-qr, scanner, profile/[id],
-                       profile/edit, admin, third-party
+                       profile/edit, profile/connections, admin, third-party
   src/components/      AuthShell, BrandSplash, RouteMap, animations
   src/services/api.ts  the only network layer (typed fetchers, ApiError)
   src/lib/             auth context, storage, theme, formatters, validation, geo

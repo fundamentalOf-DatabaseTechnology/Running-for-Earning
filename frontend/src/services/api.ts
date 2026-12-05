@@ -669,6 +669,7 @@ export type FeedPage = {
   page: number;
   totalPages: number;
   hasMore: boolean;
+  filter: FeedFilter;
 };
 
 export type FeedComment = {
@@ -700,16 +701,20 @@ type CommentPayload = {
   user?: { _id?: string; username?: string; avatarUrl?: string | null } | null;
 };
 
+export type FeedFilter = 'following' | 'global';
+
 export async function fetchFeed(
   page: number,
   limit: number,
-  token?: string | null
+  token?: string | null,
+  filter: FeedFilter = 'following'
 ): Promise<FeedPage> {
   const data = await getJson<{
     activities?: FeedActivityPayload[];
     page?: number;
     totalPages?: number;
-  }>(`/api/feed?page=${page}&limit=${limit}`, token);
+    filter?: FeedFilter;
+  }>(`/api/feed?page=${page}&limit=${limit}&filter=${filter}`, token);
 
   const items = (data.activities ?? []).map((activity) => ({
     id: activity._id,
@@ -733,7 +738,13 @@ export async function fetchFeed(
   const totalPages = data.totalPages ?? 1;
   const currentPage = data.page ?? page;
 
-  return { items, page: currentPage, totalPages, hasMore: currentPage < totalPages };
+  return {
+    items,
+    page: currentPage,
+    totalPages,
+    hasMore: currentPage < totalPages,
+    filter: data.filter ?? filter,
+  };
 }
 
 export function reactToActivity(
@@ -1115,4 +1126,43 @@ export function unfollowUser(
   userId: string
 ): Promise<FollowResult> {
   return delJson<FollowResult>(`/api/users/${userId}/unfollow`, token);
+}
+
+export type ConnectionUser = {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+};
+
+async function fetchConnections(
+  token: string | null | undefined,
+  userId: string,
+  type: 'followers' | 'following'
+): Promise<ConnectionUser[]> {
+  const data = await getJson<{ users?: { id?: string; username?: string; avatarUrl?: string | null }[] }>(
+    `/api/users/${userId}/${type}`,
+    token
+  );
+
+  return (data.users ?? [])
+    .filter((user) => Boolean(user.id))
+    .map((user) => ({
+      id: user.id ?? '',
+      username: user.username ?? '',
+      avatarUrl: user.avatarUrl ?? null,
+    }));
+}
+
+export function fetchFollowers(
+  token: string | null | undefined,
+  userId: string
+): Promise<ConnectionUser[]> {
+  return fetchConnections(token, userId, 'followers');
+}
+
+export function fetchFollowing(
+  token: string | null | undefined,
+  userId: string
+): Promise<ConnectionUser[]> {
+  return fetchConnections(token, userId, 'following');
 }
