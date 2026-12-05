@@ -17,7 +17,11 @@ clubs, events, a social feed, and an admin back office.
 - Dashboard with totals, recent runs, and activity detail with map + splits
 - Earn 20 points per kilometre; redeem rewards with voucher codes
 - Discover clubs (request to join), browse and register for events, view "my events"
-- Direct-message other runners and organisers 1-on-1
+- Direct-message other runners and organisers 1-on-1 from their profile, in a
+  Messages tab that polls every few seconds and sends optimistically
+- **End-to-end encrypted chat**: keys are generated on the device, the server only
+  ever stores ciphertext, and a 60-digit safety number lets two people verify the
+  channel out of band
 - Health-profile onboarding on first login (age, gender, weight, height, weekly km goal)
 - Achievements screen with earned badges; personal QR code for organizer check-in
 - Public runner profiles (bio, avatar, stats, health profile, badges) with a follow/unfollow graph,
@@ -44,6 +48,7 @@ clubs, events, a social feed, and an admin back office.
 - JWT auth with roles (`admin` / `runner` / `third_party`) and ban enforcement
 - Append-only **hash-chained point ledger** (tamper-evident, `GET /api/ledger/verify`)
 - Redemptions run in a **MongoDB transaction** and are **idempotent** (client retry key)
+- End-to-end encrypted direct messages (X25519 + XSalsa20-Poly1305, keys on device)
 - Dark/light theme and English/German localisation
 
 ---
@@ -163,7 +168,7 @@ Base URL `http://localhost:5000`. All routes below require
 | Organizer | `POST /api/organizer/scan-user` (event check-in + badge) |
 | Activities | `POST /api/activities`, `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
 | Feed | `GET /api/feed?page=1&limit=10&filter=following\|global` (default `following`: people you follow + your own runs) |
-| Chat | `POST /api/chats`, `GET /api/chats`, `GET|POST /api/chats/:chatId/messages` (1-on-1 direct messages) |
+| Chat | `PUT /api/users/me/chat-key`, `POST /api/chats`, `GET /api/chats`, `GET|POST /api/chats/:chatId/messages` (1-on-1, ciphertext only) |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
 | Ledger | `GET /api/ledger/verify` (admins may add `?userId=`) |
 | Clubs | `GET|POST /api/organizations`, `GET /api/organizations/:id`, `POST /api/organizations/:id/join`, `GET /api/organizations/:id/requests`, `PUT /api/organizations/:id/requests/:memberId`, `PUT /api/organizations/:id/members/:memberId/role`, `DELETE /api/organizations/:id/leave` |
@@ -231,15 +236,18 @@ backend/
 frontend/
   src/app/             Expo Router routes (every file is a screen)
     (auth)/            login, register
-    (app)/(tabs)/      dashboard, feed, redeem, settings
+    (app)/(tabs)/      dashboard, feed, chats, redeem, settings
     onboarding.tsx     health-profile step before the dashboard
     (app)/             clubs, events, activities, comments, track-run, log-run,
                        redemptions, achievements, my-qr, scanner, profile/[id],
-                       profile/edit, profile/connections, admin, third-party
-  src/components/      AuthShell, BrandSplash, RouteMap, EventMap, animations
+                       profile/edit, profile/connections, chats/[chatId],
+                       messages/index (inbox for roles without the tab bar),
+                       admin, third-party
+  src/components/      AuthShell, BrandSplash, RouteMap, EventMap, ChatListScreen,
+                       animations
   src/services/api.ts  the only network layer (typed fetchers, ApiError)
   src/lib/             auth context, storage, theme, formatters, validation, geo,
-                       eventPhotos (pick + presign/upload/confirm)
+                       eventPhotos, e2ee (chat keys, encrypt/decrypt, safety number)
   src/i18n/            provider + en.json / de.json
   assets/              bolt icon, light/dark splash marks, favicon
 ```

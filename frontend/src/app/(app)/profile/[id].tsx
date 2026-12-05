@@ -22,6 +22,7 @@ import {
   ApiError,
   fetchUserProfile,
   followUser,
+  openChat,
   unfollowUser,
   type UserProfile,
 } from '@/services/api';
@@ -38,6 +39,7 @@ export default function ProfileScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isFollowBusy, setIsFollowBusy] = useState(false);
+  const [isChatBusy, setIsChatBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -117,6 +119,24 @@ export default function ProfileScreen() {
       );
     } finally {
       setIsFollowBusy(false);
+    }
+  };
+
+  const handleMessage = async () => {
+    if (isChatBusy || !profile) return;
+
+    setIsChatBusy(true);
+    setError(null);
+
+    try {
+      const chat = await openChat(token, profile.id);
+      router.push(`/(app)/chats/${chat.id}?name=${encodeURIComponent(profile.username)}`);
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message ? err.message : t('chats.openError')
+      );
+    } finally {
+      setIsChatBusy(false);
     }
   };
 
@@ -321,6 +341,29 @@ export default function ProfileScreen() {
                 ]}
               >
                 {profile.isFollowing ? t('profile.unfollow') : t('profile.follow')}
+              </Text>
+            </PressableScale>
+          )}
+
+          {isSelf ? null : (
+            <PressableScale
+              scaleTo={0.97}
+              style={[
+                styles.secondaryButton,
+                { backgroundColor: colors.cardMuted, borderColor: colors.border },
+                isChatBusy && styles.disabled,
+              ]}
+              onPress={handleMessage}
+              disabled={isChatBusy}
+              accessibilityRole="button"
+            >
+              {isChatBusy ? (
+                <ActivityIndicator size="small" color={colors.text} />
+              ) : (
+                <Ionicons name="chatbubble-ellipses-outline" size={17} color={colors.text} />
+              )}
+              <Text style={[styles.secondaryButtonText, { color: colors.text }]}>
+                {t('chats.message')}
               </Text>
             </PressableScale>
           )}

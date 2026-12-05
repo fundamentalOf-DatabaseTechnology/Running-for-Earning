@@ -13,7 +13,8 @@ const {
 
 const router = express.Router();
 
-const MAX_MESSAGE_LENGTH = 2000;
+const MAX_ENVELOPE_FIELD_LENGTH = 12000;
+const SUPPORTED_SCHEME = 'x25519-v1';
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
 
@@ -61,8 +62,11 @@ router.post('/', requireAuth, async (req, res) => {
     const { chat, created } = await findOrCreateChat(req.user._id, recipient._id);
 
     await chat.populate([
-      { path: 'participants', select: 'username avatarUrl' },
-      { path: 'lastMessage', select: 'text createdAt senderId' }
+      { path: 'participants', select: 'username avatarUrl chatPublicKey' },
+      {
+        path: 'lastMessage',
+        select: 'scheme ciphertext nonce senderKey wrappedKey keyNonce createdAt senderId'
+      }
     ]);
 
     return res.status(created ? 201 : 200).json({
@@ -80,8 +84,11 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const chats = await Chat.find({ participants: req.user._id })
       .sort({ updatedAt: -1 })
-      .populate('participants', 'username avatarUrl')
-      .populate('lastMessage', 'text createdAt senderId');
+      .populate('participants', 'username avatarUrl chatPublicKey')
+      .populate(
+        'lastMessage',
+        'scheme ciphertext nonce senderKey wrappedKey keyNonce createdAt senderId'
+      );
 
     return res.json({ chats: chats.map((chat) => toChatSummary(chat, req.user._id)) });
   } catch (err) {
@@ -98,7 +105,7 @@ router.get('/:chatId/messages', requireAuth, async (req, res) => {
 
     const messages = await Message.find({ chatId: chat._id })
       .sort({ createdAt: 1, _id: 1 })
-      .populate('senderId', 'username avatarUrl');
+      .populate('senderId', 'username avatarUrl chatPublicKey');
 
     return res.json({ messages: messages.map(toMessagePayload) });
   } catch (err) {
@@ -107,18 +114,34 @@ router.get('/:chatId/messages', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/chats/:chatId/messages — send a message.
+// POST /api/chats/:chatId/messages — store an encrypted message envelope.
 router.post('/:chatId/messages', requireAuth, async (req, res) => {
-  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  const envelope = req.body || {};
+  const { scheme, ciphertext, nonce, senderKey, wrappedKey, keyNonce } = envelope;
 
-  if (!text) {
-    return res.status(400).json({ message: 'text is required' });
+  if (scheme !== undefined && scheme !== SUPPORTED_SCHEME) {
+    return res.status(400).json({ message: `scheme must be "${SUPPORTED_SCHEME}"` });
   }
 
-  if (text.length > MAX_MESSAGE_LENGTH) {
-    return res
-      .status(400)
-      .json({ message: `text must be ${MAX_MESSAGE_LENGTH} characters or fewer` });
+  const fields = { ciphertext, nonce, senderKey, wrappedKey, keyNonce };
+  const missing = Object.keys(fields).filter(
+    (key) => typeof fields[key] !== 'string' || fields[key].trim() === ''
+  );
+
+  if (missing.length > 0) {
+    return res.status(400).json({
+      message: `Encrypted message envelope incomplete: ${missing.join(', ')}`
+    });
+  }
+
+  const tooLong = Object.keys(fields).filter(
+    (key) => fields[key].length > MAX_ENVELOPE_FIELD_LENGTH
+  );
+
+  if (tooLong.length > 0) {
+    return res.status(400).json({
+      message: `Encrypted message envelope too large: ${tooLong.join(', ')}`
+    });
   }
 
   try {
@@ -128,7 +151,12 @@ router.post('/:chatId/messages', requireAuth, async (req, res) => {
     const message = await Message.create({
       chatId: chat._id,
       senderId: req.user._id,
-      text,
+      scheme: SUPPORTED_SCHEME,
+      ciphertext: ciphertext.trim(),
+      nonce: nonce.trim(),
+      senderKey: senderKey.trim(),
+      wrappedKey: wrappedKey.trim(),
+      keyNonce: keyNonce.trim(),
       // The sender has obviously seen their own message.
       readBy: [req.user._id]
     });
@@ -136,7 +164,7 @@ router.post('/:chatId/messages', requireAuth, async (req, res) => {
     chat.lastMessage = message._id;
     await chat.save();
 
-    await message.populate('senderId', 'username avatarUrl');
+    await message.populate('senderId', 'username avatarUrl chatPublicKey');
 
     return res.status(201).json({ message: toMessagePayload(message) });
   } catch (err) {

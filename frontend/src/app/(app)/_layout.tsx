@@ -75,6 +75,8 @@ export default function AppLayout() {
         options={{ title: t('profile.edit'), animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="profile/connections" options={{ title: t('profile.followers') }} />
+      <Stack.Screen name="messages/index" options={{ title: t('chats.title') }} />
+      <Stack.Screen name="chats/[chatId]" options={{ title: t('chats.title') }} />
       <Stack.Screen name="my-qr" options={{ title: t('myQr.title'), presentation: 'modal', animation: 'slide_from_bottom' }} />
       <Stack.Screen name="scanner" options={{ title: t('scanner.title') }} />
     </Stack>

@@ -68,7 +68,9 @@ frontend/
                                PrimaryButton, FormBanner, FooterLink — shared by auth screens
   components/BrandSplash.tsx    branded splash while the stored session is restored
   assets/                       bolt icon, light/dark splash marks, favicon, adaptive icon (app.json)
-  src/lib/                      auth context, storage, theme palette, formatters, validation, geo, location
+  src/lib/                      auth context, storage, theme palette, formatters,
+                                validation, geo, location, e2ee (chat keys,
+                                encrypt/decrypt, safety number)
   src/context/ThemeContext.tsx  dark/light mode
   src/i18n/                     provider + en.json / de.json
 ```
@@ -147,7 +149,8 @@ currently `http://localhost:5000`.
 `healthProfile { age, gender, weightKg, heightCm, weeklyGoalKm }`
 (all optional numbers, validated 10-100 / 25-300 / 100-250 / 0-500), `badges[]` → Badge.
 `toJSON()` strips `password`. There is **no `points` field** — balances live in
-the ledger below.
+the ledger below. `chatPublicKey` holds the device's X25519 public key (see the
+encryption notes below) and is `null` until that device registers one.
 
 **PointLedger** — append-only balance history: `userId` → User, `delta`
 (signed number), `reason` (`welcome_bonus`, `run_earned`, `redemption`,
@@ -227,9 +230,12 @@ once. A unique multikey index on `participants` cannot do this — each id appea
 many rooms, so it would allow only one chat per user. Index
 `{ participants: 1, updatedAt: -1 }` serves the inbox.
 
-**Message** — `chatId` → Chat, `senderId` → User, `text` (trimmed, ≤ 2000),
-`readBy` (User refs; the sender is added on create, nothing else writes it yet).
+**Message** — `chatId` → Chat, `senderId` → User, `scheme` (`x25519-v1`),
+`ciphertext`, `nonce`, `senderKey` (per-message ephemeral public key),
+`wrappedKey` + `keyNonce` (the message key sealed for the sender), `readBy`.
 Index `{ chatId: 1, createdAt: 1 }` for the oldest-first thread.
+**There is no plaintext column** — the server can neither read nor search
+messages, and a `text` payload is rejected by the API.
 
 All schemas use `timestamps: true` and `module.exports`.
 
@@ -285,6 +291,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /activities/:id/comments` | any     | `{ comments }`, oldest first, commenter info |
 | `POST /activities/:id/comments` | any    | `{ text }` ≤ 500 chars → 201 `{ comment }` |
 | `DELETE /comments/:id`   | owner or admin | `{ success, message }`; 403 for other users |
+| `PUT /users/me/chat-key` | any          | body `{ chatPublicKey }` (base64 X25519, 44 chars); 200 on set or idempotent re-send, **409 when a different key is already registered** (replacing it would orphan existing history), 400 malformed |
 | `POST /chats`           | any           | body `{ recipientId }` → 201 when a room is created, 200 when it already existed (same `chat` shape: `{ id, participants, otherUser, lastMessage, createdAt, updatedAt }`); 400 self/invalid id, 404 unknown recipient |
 | `GET /chats`            | any           | `{ chats }` for the caller, **newest `updatedAt` first**, each with the populated `otherUser` (`username`, `avatarUrl`) and a `lastMessage` preview (`text`, `createdAt`, `senderId`) |
 | `GET /chats/:chatId/messages` | participant | `{ messages }` oldest first, sender populated; 403 for a non-participant, 404 unknown chat |
@@ -418,7 +425,9 @@ or `manager` (checked by `utils/organizationRoles.js`), so a plain `member` gets
 **Chats** — a room is created the first time either side opens it and reused after
 that (`POST /chats` answers 200 with the existing room, 201 when it creates one);
 only the two participants can read or post, and each message bumps the chat's
-`updatedAt` so the inbox sorts by recent activity.
+`updatedAt` so the inbox sorts by recent activity. Everything on the wire is an
+envelope: the server stores, transports and orders ciphertext, and even the inbox
+preview is decrypted on the device.
 
 **Events** — admins, third parties and the club's owners/managers publish events;
 only runners register.
@@ -444,7 +453,7 @@ rather than everyone rolling back. Cancelling is a soft status change to
 - **Role entry points** (`ROLE_HOME` in `src/lib/auth.tsx`):
   `runner` → `/(app)/(tabs)`, `third_party` → `/(app)/third-party-home`,
   `admin` → `/(app)/admin-home`.
-- **Tabs** — Dashboard, Feed, Redeem, Settings. Runner-only: the tabs layout
+- **Tabs** — Dashboard, Feed, Messages, Redeem, Settings. Runner-only: the tabs layout
   redirects any other role to its own home, so a typed `/feed` cannot open the
   runner experience for an admin or partner.
 - **Auth** — `AuthProvider` persists token + user via `expo-secure-store`,
@@ -452,7 +461,7 @@ rather than everyone rolling back. Cancelling is a soft status change to
 - **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a
   mode; the override is persisted. Palette in `src/lib/theme.ts`.
 - **i18n** — `expo-localization` detects the device language, `i18n-js` renders;
-  `en.json` and `de.json` currently hold 491 matching keys each.
+  `en.json` and `de.json` currently hold 523 matching keys each.
 - **Data** — all network access goes through `src/services/api.ts`
   (`request`/`getJson`/`postJson`, `ApiError` carrying `status`). The base URL is
   `process.env.EXPO_PUBLIC_API_URL` when set, otherwise the dev host on port
@@ -511,6 +520,36 @@ rule). The API rejects a club the runner does not own or manage, which surfaces 
 *“You don't have permission to create events for this club.” — every form error
 goes through `showError`, which scrolls the form back to the top so the banner is
 never left off-screen.
+
+**Messaging (end-to-end encrypted)** — `lib/e2ee.ts` owns all crypto with
+`tweetnacl` (pure JS, so it runs unchanged in Expo Go and in the browser). Each
+user gets an X25519 identity key pair on the device; the secret lives in secure
+storage under `chat_identity_key_<userId>` and the public half is published once
+through `PUT /users/me/chat-key`. A message is sealed with
+`K = SHA512(DH(IK_sender, IK_recipient) || DH(ephemeral, IK_recipient))[0..32]`
+and XSalsa20-Poly1305, plus a second box wrapping `K` under a key derived from the
+sender's own identity pair, so the sender can re-read their history after a page
+reload. The recipient needs no extra request: `sender.chatPublicKey` travels with
+every message. The header lock opens the 60-digit safety number
+(`SHA512(sorted(keys))`) that both sides compare out of band — that step is what
+turns encrypted into verified. When this device has no matching key the thread
+renders `Encrypted message — can't be read on this device` instead of failing, and
+sending is blocked until the recipient has published a key.
+
+**Messaging (UI)** — `components/ChatListScreen.tsx` is the inbox both roles share:
+the runner tab at `(tabs)/chats.tsx` (route `/chats`) and, because the tabs layout
+redirects non-runners, a stack twin at `(app)/messages/index.tsx` (route
+`/messages`) that the third-party home links to. It refetches on focus, so a
+returning conversation updates the preview. The room at
+`(app)/chats/[chatId].tsx` (route `/chats/:chatId`) renders plain `FlatList`
+bubbles — accent/onAccent on the right, cardMuted/text on the left — and keeps
+the thread live by polling `GET /chats/:chatId/messages` every 5 s and merging by
+id, so a send in flight is never clobbered. Sending is optimistic: the bubble is
+appended immediately, replaced by the server message on success and marked
+*Not sent — tap to retry* on failure (the API being offline leaves the text in
+place for one tap). The header title comes from the `name` query param when a
+profile opens the chat, otherwise from the inbox. *Message* on another user's
+profile calls `POST /chats` and pushes the room.
 
 **Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
   used by every ScrollView screen), `FadeIn` (staggered list cards) and

@@ -89,6 +89,21 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="chats"
+        options={{
+          title: t('chats.title'),
+          tabBarIcon: ({ color, size, focused }) => (
+            <TabIcon
+              filled="chatbubbles"
+              outline="chatbubbles-outline"
+              focused={focused}
+              color={color}
+              size={size}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="redeem"
         options={{
           title: t('tabs.redeem'),

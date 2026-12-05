@@ -222,6 +222,26 @@ export default function ThirdPartyHomeScreen() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </PressableScale>
+        <PressableScale
+          style={({ pressed }) => [
+            styles.clubsCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
+          onPress={() => router.push('/(app)/messages')}
+          accessibilityRole="button"
+        >
+          <View style={[styles.clubsIcon, { backgroundColor: colors.accentSoft }]}>
+            <Ionicons name="chatbubbles-outline" size={20} color={colors.accent} />
+          </View>
+          <View style={styles.clubsText}>
+            <Text style={[styles.clubsTitle, { color: colors.text }]}>{t('chats.title')}</Text>
+            <Text style={[styles.clubsSubtitle, { color: colors.muted }]}>
+              {t('chats.subtitle')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </PressableScale>
         {banner ? (
           <View
             style={[

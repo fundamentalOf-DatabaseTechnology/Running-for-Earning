@@ -76,6 +76,14 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null
     },
+    // X25519 public key for end-to-end encrypted chat. The private key never
+    // leaves the device; it is registered once and cannot be silently replaced
+    // (that would orphan the history encrypted for the old key).
+    chatPublicKey: {
+      type: String,
+      default: null,
+      trim: true
+    },
     // Set once the runner finishes the health-profile onboarding step.
     isOnboarded: {
       type: Boolean,

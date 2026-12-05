@@ -42,6 +42,8 @@ export type AuthUser = {
   bio?: string;
   isOnboarded?: boolean;
   healthProfile?: HealthProfile | null;
+  /** X25519 public key for encrypted chat (null until this device registers one). */
+  chatPublicKey?: string | null;
 };
 
 export type HealthProfile = {
@@ -1340,4 +1342,140 @@ export function fetchFollowing(
   userId: string
 ): Promise<ConnectionUser[]> {
   return fetchConnections(token, userId, 'following');
+}
+
+export type ChatUser = {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+  chatPublicKey: string | null;
+};
+
+/** Opaque encrypted message; only the participants' devices can open it. */
+export type ChatEnvelope = {
+  scheme: string;
+  ciphertext: string;
+  nonce: string;
+  senderKey: string;
+  wrappedKey: string;
+  keyNonce: string;
+};
+
+export type ChatLastMessage = ChatEnvelope & {
+  id: string;
+  senderId: string | null;
+  createdAt: string | null;
+};
+
+export type ChatSummary = {
+  id: string;
+  participants: ChatUser[];
+  otherUser: ChatUser | null;
+  lastMessage: ChatLastMessage | null;
+  updatedAt: string | null;
+};
+
+export type ChatMessage = ChatEnvelope & {
+  id: string;
+  chatId: string;
+  senderId: string | null;
+  sender: ChatUser | null;
+  readBy: string[];
+  createdAt: string | null;
+};
+
+type ChatPayload = {
+  id?: string;
+  participants?: ChatUser[];
+  otherUser?: ChatUser | null;
+  lastMessage?: ChatLastMessage | null;
+  updatedAt?: string | null;
+};
+
+type MessagePayload = {
+  id?: string;
+  chatId?: string;
+  senderId?: string | null;
+  sender?: ChatUser | null;
+  scheme?: string;
+  ciphertext?: string;
+  nonce?: string;
+  senderKey?: string;
+  wrappedKey?: string;
+  keyNonce?: string;
+  readBy?: string[];
+  createdAt?: string | null;
+};
+
+function toChatSummary(chat: ChatPayload): ChatSummary {
+  return {
+    id: chat.id ?? '',
+    participants: chat.participants ?? [],
+    otherUser: chat.otherUser ?? null,
+    lastMessage: chat.lastMessage ?? null,
+    updatedAt: chat.updatedAt ?? null,
+  };
+}
+
+function toChatMessage(message: MessagePayload): ChatMessage {
+  return {
+    id: message.id ?? '',
+    chatId: message.chatId ?? '',
+    senderId: message.senderId ?? message.sender?.id ?? null,
+    sender: message.sender ?? null,
+    scheme: message.scheme ?? 'x25519-v1',
+    ciphertext: message.ciphertext ?? '',
+    nonce: message.nonce ?? '',
+    senderKey: message.senderKey ?? '',
+    wrappedKey: message.wrappedKey ?? '',
+    keyNonce: message.keyNonce ?? '',
+    readBy: message.readBy ?? [],
+    createdAt: message.createdAt ?? null,
+  };
+}
+
+export async function fetchChats(token?: string | null): Promise<ChatSummary[]> {
+  const data = await getJson<{ chats?: ChatPayload[] }>('/api/chats', token);
+  return (data.chats ?? []).map(toChatSummary);
+}
+
+/** Opens the 1-on-1 room with a user; the API reuses it when it exists. */
+export async function openChat(
+  token: string | null | undefined,
+  recipientId: string
+): Promise<ChatSummary> {
+  const data = await postJson<{ chat: ChatPayload }>('/api/chats', { recipientId }, token);
+  return toChatSummary(data.chat);
+}
+
+export async function fetchChatMessages(
+  token: string | null | undefined,
+  chatId: string
+): Promise<ChatMessage[]> {
+  const data = await getJson<{ messages?: MessagePayload[] }>(
+    `/api/chats/${chatId}/messages`,
+    token
+  );
+  return (data.messages ?? []).map(toChatMessage);
+}
+
+export async function sendChatMessage(
+  token: string | null | undefined,
+  chatId: string,
+  envelope: ChatEnvelope
+): Promise<ChatMessage> {
+  const data = await postJson<{ message: MessagePayload }>(
+    `/api/chats/${chatId}/messages`,
+    envelope,
+    token
+  );
+  return toChatMessage(data.message);
+}
+
+/** Publishes this device's X25519 public key (once per account). */
+export function registerChatKey(
+  token: string | null | undefined,
+  chatPublicKey: string
+): Promise<{ success: boolean; chatPublicKey: string }> {
+  return putJson('/api/users/me/chat-key', { chatPublicKey }, token);
 }

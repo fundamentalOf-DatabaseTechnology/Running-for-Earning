@@ -7,16 +7,18 @@ const toUserRef = (user) => {
   if (!user) return null;
   const isPopulated = typeof user === 'object' && user.username !== undefined;
 
-  if (!isPopulated) return { id: String(user), username: '', avatarUrl: null };
+  if (!isPopulated) return { id: String(user), username: '', avatarUrl: null, chatPublicKey: null };
 
   return {
     id: String(user._id),
     username: user.username,
-    avatarUrl: user.avatarUrl ?? null
+    avatarUrl: user.avatarUrl ?? null,
+    // Needed by the client to derive the pairwise key and the safety number.
+    chatPublicKey: user.chatPublicKey ?? null
   };
 };
 
-/** One row of the inbox: the other person plus a preview of the last message. */
+/** One row of the inbox: the other person plus the last message envelope. */
 function toChatSummary(chat, viewerId) {
   const participants = (chat.participants ?? []).map(toUserRef);
   const otherUser =
@@ -28,10 +30,15 @@ function toChatSummary(chat, viewerId) {
     participants,
     otherUser,
     lastMessage:
-      lastMessage && typeof lastMessage === 'object' && lastMessage.text !== undefined
+      lastMessage && typeof lastMessage === 'object' && lastMessage.ciphertext !== undefined
         ? {
             id: String(lastMessage._id),
-            text: lastMessage.text,
+            scheme: lastMessage.scheme ?? 'x25519-v1',
+            ciphertext: lastMessage.ciphertext,
+            nonce: lastMessage.nonce,
+            senderKey: lastMessage.senderKey,
+            wrappedKey: lastMessage.wrappedKey,
+            keyNonce: lastMessage.keyNonce,
             senderId: lastMessage.senderId ? String(lastMessage.senderId) : null,
             createdAt: lastMessage.createdAt ?? null
           }
@@ -49,7 +56,12 @@ function toMessagePayload(message) {
     chatId: String(message.chatId),
     senderId: sender?.id ?? null,
     sender,
-    text: message.text,
+    scheme: message.scheme ?? 'x25519-v1',
+    ciphertext: message.ciphertext,
+    nonce: message.nonce,
+    senderKey: message.senderKey,
+    wrappedKey: message.wrappedKey,
+    keyNonce: message.keyNonce,
     readBy: (message.readBy ?? []).map(String),
     createdAt: message.createdAt ?? null
   };
