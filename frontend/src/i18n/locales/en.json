@@ -63,7 +63,13 @@
     "success": "Run logged! You earned %{points} points.",
     "errorDistance": "Enter a distance greater than 0.",
     "errorDuration": "Enter a duration greater than 0.",
-    "genericError": "Could not save your run. Please try again."
+    "genericError": "Could not save your run. Please try again.",
+    "antiCheat": {
+      "title": "Anti-Cheat Triggered",
+      "pace": "Run rejected: Pace is physically impossible. Anti-cheat triggered.",
+      "invalid": "Invalid run data.",
+      "dismiss": "OK"
+    }
   },
   "redemptions": {
     "title": "Redemption history",
@@ -585,5 +591,25 @@
     "timeNow": "now",
     "title": "Messages",
     "unknownUser": "Unknown user"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "bellWithCount": {
+      "one": "%{count} unread notification",
+      "other": "%{count} unread notifications"
+    },
+    "loading": "Loading notifications…",
+    "errorBody": "Could not load your notifications.",
+    "retry": "Retry",
+    "emptyTitle": "No notifications yet",
+    "emptyBody": "Comments, badges and vouchers will show up here.",
+    "markAllRead": "Mark all read",
+    "timeNow": "now",
+    "timeMinutes": {
+      "one": "%{count}m ago",
+      "other": "%{count}m ago"
+    },
+    "timeHours": "%{count}h ago",
+    "timeDays": "%{count}d ago"
   }
 }

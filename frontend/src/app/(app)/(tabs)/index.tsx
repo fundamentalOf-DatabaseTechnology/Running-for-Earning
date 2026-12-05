@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { useNotifications } from '@/context/NotificationContext';
 import { PageFadeIn, PressableScale } from '@/components/animations';
 import { formatDistance, formatDuration, formatPace, formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
@@ -38,6 +39,7 @@ export default function RunnerDashboardScreen() {
   const { user, token } = useAuth();
   const { colors } = useTheme();
   const { t } = useI18n();
+  const { unreadCount } = useNotifications();
 
   const [stats, setStats] = useState<RunnerStats | null>(null);
   const [points, setPoints] = useState(0);
@@ -203,6 +205,27 @@ export default function RunnerDashboardScreen() {
           <Text style={[styles.greeting, styles.greetingFlex, { color: colors.text }]} numberOfLines={1}>
             {t('dashboard.greeting', { name: user?.username ?? '' })}
           </Text>
+          <PressableScale
+            scaleTo={0.92}
+            style={[
+              styles.bellButton,
+              { backgroundColor: colors.accentSoft, borderColor: colors.border },
+            ]}
+            onPress={() => router.push('/(app)/notifications')}
+            accessibilityRole="button"
+            accessibilityLabel={
+              unreadCount > 0
+                ? t('notifications.bellWithCount', { count: unreadCount })
+                : t('notifications.title')
+            }
+          >
+            <Ionicons name="notifications-outline" size={19} color={colors.accent} />
+            {unreadCount > 0 ? (
+              <View style={[styles.bellBadge, { backgroundColor: colors.danger }]}>
+                <Text style={styles.bellBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+              </View>
+            ) : null}
+          </PressableScale>
           <PressableScale
             scaleTo={0.92}
             style={[
@@ -502,6 +525,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  bellButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 999,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#ffffff',
   },
   avatarImage: {
     width: '100%',

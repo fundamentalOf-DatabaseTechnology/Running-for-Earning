@@ -1,6 +1,7 @@
 import { Redirect, Stack } from 'expo-router';
 
 import { useTheme } from '@/context/ThemeContext';
+import { NotificationProvider } from '@/context/NotificationContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
 
@@ -21,19 +22,20 @@ export default function AppLayout() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.card },
-        headerTintColor: colors.text,
-        headerTitleStyle: { fontWeight: '700' },
-        headerShadowVisible: false,
-        headerBackButtonDisplayMode: 'minimal',
-        animation: 'slide_from_right',
-        animationDuration: 260,
-        contentStyle: { backgroundColor: colors.background },
-      }}
-    >
-      <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('tabs.dashboard') }} />
+    <NotificationProvider>
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.card },
+          headerTintColor: colors.text,
+          headerTitleStyle: { fontWeight: '700' },
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: 'minimal',
+          animation: 'slide_from_right',
+          animationDuration: 260,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: t('tabs.dashboard') }} />
       <Stack.Screen name="admin-home" options={{ title: 'Admin' }} />
       <Stack.Screen name="admin/users" options={{ title: t('admin.usersTitle') }} />
       <Stack.Screen name="third-party-home" options={{ title: t('products.title') }} />
@@ -79,6 +81,8 @@ export default function AppLayout() {
       <Stack.Screen name="chats/[chatId]" options={{ title: t('chats.title') }} />
       <Stack.Screen name="my-qr" options={{ title: t('myQr.title'), presentation: 'modal', animation: 'slide_from_bottom' }} />
       <Stack.Screen name="scanner" options={{ title: t('scanner.title') }} />
-    </Stack>
+      <Stack.Screen name="notifications" options={{ title: t('notifications.title') }} />
+      </Stack>
+    </NotificationProvider>
   );
 }

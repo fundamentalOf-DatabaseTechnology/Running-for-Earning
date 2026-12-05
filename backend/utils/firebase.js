@@ -62,6 +62,37 @@ const toDataStrings = (data) => {
   return Object.keys(out).length > 0 ? out : undefined;
 };
 
+// `getExpoPushTokenAsync()` produces these; they must go through Expo's push
+// service, which relays to FCM/APNs. Native FCM tokens go straight to Firebase.
+const EXPO_PUSH_ENDPOINT = 'https://exp.host/--/api/v2/push/send';
+const EXPO_TOKEN_PATTERN = /^(Exponent|Expo)PushToken\[.+\]$/;
+
+const isExpoPushToken = (deviceToken) => EXPO_TOKEN_PATTERN.test(deviceToken ?? '');
+
+/** Sends through Expo's push API (no service account required). */
+async function sendExpoPush(deviceToken, title, body, data) {
+  const res = await fetch(EXPO_PUSH_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      to: deviceToken,
+      title,
+      body,
+      data: toDataStrings(data),
+      sound: 'default'
+    })
+  });
+
+  const payload = await res.json().catch(() => null);
+  const ticket = Array.isArray(payload?.data) ? payload.data[0] : payload?.data;
+
+  if (res.ok && ticket?.status === 'ok') {
+    return { sent: true, provider: 'expo', messageId: ticket.id };
+  }
+
+  return { sent: false, provider: 'expo', reason: ticket?.message ?? `http-${res.status}` };
+}
+
 /**
  * Sends one push notification to a device token.
  * Never throws: returns `{ sent, reason }` so callers can log and move on.
@@ -72,6 +103,10 @@ async function sendPushNotification(deviceToken, title, body, data) {
   }
 
   try {
+    if (isExpoPushToken(deviceToken)) {
+      return await sendExpoPush(deviceToken, title, body, data);
+    }
+
     const firebaseApp = getFirebaseApp();
 
     if (!firebaseApp) {
@@ -86,10 +121,10 @@ async function sendPushNotification(deviceToken, title, body, data) {
       apns: { payload: { aps: { sound: 'default' } } }
     });
 
-    return { sent: true, messageId };
+    return { sent: true, provider: 'fcm', messageId };
   } catch (err) {
     // Unknown/expired tokens are expected: the client will re-register.
-    console.error('FCM send error:', err.code || err.message);
+    console.error('Push send error:', err.code || err.message);
     return { sent: false, reason: err.code || err.message };
   }
 }

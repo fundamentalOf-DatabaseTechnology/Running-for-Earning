@@ -170,15 +170,18 @@ export type RecentActivity = {
   createdAt: string;
 };
 
-type ErrorBody = { message?: string };
+type ErrorBody = { message?: string; code?: string };
 
 export class ApiError extends Error {
   status: number;
+  /** Machine-readable rejection reason (`code` in the API's error body), if any. */
+  code: string | null;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code: string | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -221,11 +224,13 @@ async function request<TResponse>(
   const data: unknown = text ? safeParse(text) : null;
 
   if (!response.ok) {
+    const body = data && typeof data === 'object' ? (data as ErrorBody) : null;
     const message =
-      data && typeof data === 'object' && 'message' in data
-        ? String((data as ErrorBody).message)
+      body && body.message !== undefined
+        ? String(body.message)
         : `Request failed with status ${response.status}`;
-    throw new ApiError(message, response.status);
+    const code = body && typeof body.code === 'string' ? body.code : null;
+    throw new ApiError(message, response.status, code);
   }
 
   return data as TResponse;
@@ -1478,4 +1483,85 @@ export function registerChatKey(
   chatPublicKey: string
 ): Promise<{ success: boolean; chatPublicKey: string }> {
   return putJson('/api/users/me/chat-key', { chatPublicKey }, token);
+}
+
+export type NotificationType = 'comment' | 'badge' | 'redemption' | 'system';
+
+export type AppNotification = {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  data: Record<string, string>;
+  readAt: string | null;
+  createdAt: string | null;
+};
+
+export type NotificationInbox = {
+  notifications: AppNotification[];
+  unreadCount: number;
+};
+
+type NotificationPayload = {
+  id?: string;
+  type?: NotificationType;
+  title?: string;
+  body?: string;
+  data?: Record<string, string>;
+  readAt?: string | null;
+  createdAt?: string | null;
+};
+
+function toNotification(payload: NotificationPayload): AppNotification {
+  return {
+    id: payload.id ?? '',
+    type: payload.type ?? 'system',
+    title: payload.title ?? '',
+    body: payload.body ?? '',
+    data: payload.data ?? {},
+    readAt: payload.readAt ?? null,
+    createdAt: payload.createdAt ?? null,
+  };
+}
+
+export async function fetchNotifications(
+  token: string | null | undefined
+): Promise<NotificationInbox> {
+  const data = await getJson<{ notifications?: NotificationPayload[]; unreadCount?: number }>(
+    '/api/notifications',
+    token
+  );
+
+  return {
+    notifications: (data.notifications ?? []).map(toNotification),
+    unreadCount: data.unreadCount ?? 0,
+  };
+}
+
+export async function markNotificationRead(
+  token: string | null | undefined,
+  id: string
+): Promise<AppNotification> {
+  const data = await putJson<{ notification: NotificationPayload }>(
+    `/api/notifications/${id}/read`,
+    {},
+    token
+  );
+
+  return toNotification(data.notification);
+}
+
+export async function markAllNotificationsRead(
+  token: string | null | undefined
+): Promise<number> {
+  const data = await putJson<{ updated?: number }>('/api/notifications/read-all', {}, token);
+  return data.updated ?? 0;
+}
+
+/** Stores (or clears, with null) this device's push token on the account. */
+export function registerDeviceToken(
+  token: string | null | undefined,
+  deviceToken: string | null
+): Promise<{ success: boolean; deviceToken: string | null }> {
+  return postJson('/api/users/device-token', { deviceToken }, token);
 }

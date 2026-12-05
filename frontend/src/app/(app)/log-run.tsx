@@ -15,8 +15,29 @@ import {
 
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
+import { AlertModal } from '@/components/AlertModal';
 import { useAuth } from '@/lib/auth';
 import { ApiError, logActivity } from '@/services/api';
+
+type Translate = (key: string, options?: Record<string, string | number>) => string;
+
+/** Prefers the translated reason for codes we know, otherwise the API's own text. */
+function describeRejection(err: ApiError, t: Translate): string {
+  if (err.code === 'impossible_pace') {
+    return t('logRun.antiCheat.pace');
+  }
+
+  if (err.code === 'invalid_data') {
+    return t('logRun.antiCheat.invalid');
+  }
+
+  return err.message || t('logRun.genericError');
+}
+
+type RejectionAlert = {
+  title: string;
+  message: string;
+};
 
 export default function LogRunScreen() {
   const { token } = useAuth();
@@ -30,6 +51,7 @@ export default function LogRunScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [rejection, setRejection] = useState<RejectionAlert | null>(null);
 
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -58,6 +80,7 @@ export default function LogRunScreen() {
 
     setIsSubmitting(true);
     setError(null);
+    setRejection(null);
 
     try {
       const result = await logActivity(token, {
@@ -74,6 +97,17 @@ export default function LogRunScreen() {
       closeTimer.current = setTimeout(() => router.back(), 1400);
     } catch (err) {
       setIsSubmitting(false);
+
+      // A rejected run is a 400 with the reason in the body: show it in a modal
+      // and keep the entered values so the runner can correct them.
+      if (err instanceof ApiError && err.status === 400) {
+        setRejection({
+          title: t('logRun.antiCheat.title'),
+          message: describeRejection(err, t),
+        });
+        return;
+      }
+
       setError(
         err instanceof ApiError && err.status === 401
           ? t('redeem.sessionExpired')
@@ -195,6 +229,14 @@ export default function LogRunScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      <AlertModal
+        visible={rejection !== null}
+        title={rejection?.title ?? ''}
+        message={rejection?.message ?? ''}
+        dismissLabel={t('logRun.antiCheat.dismiss')}
+        onClose={() => setRejection(null)}
+      />
     </KeyboardAvoidingView>
   );
 }

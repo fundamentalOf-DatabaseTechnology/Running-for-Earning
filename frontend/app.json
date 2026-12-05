@@ -71,6 +71,12 @@
         {
           "photosPermission": "Allow Running for Earning to open your photos so you can add event pictures."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#4f7df9"
+        }
       ]
     ],
     "extra": {

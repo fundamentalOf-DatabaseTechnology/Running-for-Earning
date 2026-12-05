@@ -38,6 +38,7 @@ backend/
   scripts/backfill-org-owners.js     one-off: make each club creator its owner
   scripts/check-redemption-flow.js  redemption + hash-chain E2E check (dev server)
   utils/ledger.js               getBalance / getBalances (+ re-exports addLedgerEntry)
+  utils/antiCheat.js            pace/no-data validation for submitted runs
   utils/hashChain.js            generateHash, addLedgerEntry, verifyLedgerChain,
                                 per-user write lock
   utils/r2Client.js             Cloudflare R2 S3 client + presigned PUT URLs
@@ -64,6 +65,12 @@ frontend/
     (app)/profile/connections.tsx followers/following lists (?userId=&type=)
     (app)/my-qr.tsx              modal with the runner's QR code (encodes the user id)
     (app)/scanner.tsx            organizer QR scanner + manual id fallback
+    (app)/notifications.tsx      notification inbox (unread styling, mark read / mark all)
+    (app)/chats/[chatId].tsx     E2EE chat room (optimistic send, 5s polling)
+  src/context/NotificationContext.tsx
+                               inbox state + Socket.io subscription + push listener
+  src/lib/socket.ts            Socket.io client (JWT authenticate, reconnect, auth errors)
+  src/lib/pushNotifications.ts Expo push token registration (no-op on web/simulator)
   onboarding.tsx                health-profile step shown before the dashboard
     (app)/admin-home.tsx         admin dashboard (stats + Manage users)
     (app)/admin/users.tsx        user management (search, filters, role, ban, delete)
@@ -73,6 +80,7 @@ frontend/
   components/AuthShell.tsx      gradient header, Field (with show/hide + inline error),
                                PrimaryButton, FormBanner, FooterLink — shared by auth screens
   components/BrandSplash.tsx    branded splash while the stored session is restored
+  components/AlertModal.tsx     themed blocking alert (tone + icon + one dismiss button)
   assets/                       bolt icon, light/dark splash marks, favicon, adaptive icon (app.json)
   src/lib/                      auth context, storage, theme palette, formatters,
                                 validation, geo, location, e2ee (chat keys,
@@ -264,7 +272,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `POST /auth/login`       | public        | 200 `{ token, role, user }` |
 | `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt }, points, balance }` — balance is computed from the ledger |
 | `GET /activities/recent` | any           | `{ activities }`, newest 5 |
-| `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points, balance }`; optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
+| `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points, balance }`; 400 `{ message, code }` for `Invalid run data.` (`code: invalid_data`) or a pace under 2.8 min/km (`code: impossible_pace`); optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
 | `GET /activities/:id/route` | owner or admin | `{ routeGeoJSON, splits }` only; 403 for anyone else |
 | `POST /products`         | third_party   | 201 `{ product }` |
 | `GET /products`          | runner        | `{ products }` — active, `stock > 0`, sorted by `pointsCost` |
@@ -334,6 +342,18 @@ writes `+floor(km*20) run_earned` alongside the stats `$inc`, redemption writes
 `-pointsCost redemption`.
 `GET /users/me/stats`, `POST /activities`, the redemption response and the admin
 user list all report the computed balance.
+
+**Anti-cheat** — `POST /activities` validates the submitted run with
+`utils/antiCheat.js` **before** anything is written, so a rejected run stores no
+activity, no ledger row and no stats change. `distanceKm`/`durationMinutes` must be
+finite and positive (`Invalid run data.`); beyond that the only rule is pace —
+`durationMinutes / distanceKm` must be at least **2.8 min/km**, faster than any
+human has sustained, otherwise the request fails with `Run rejected: Pace is
+physically impossible. Anti-cheat triggered.` Total distance is deliberately
+uncapped (an 80 km ultra is a valid run), and both rejections return JSON
+`{ message, code }` so the app can show the exact sentence. The threshold compares
+with a 1e-9 tolerance because `11.62 / 4.15` is `2.7999999999999994` in floating
+point.
 
 **Hash chain** — every ledger row commits to the row before it, so a tampered or
 deleted entry is detectable. `addLedgerEntry(userId, delta, reason)` reads the
@@ -463,6 +483,23 @@ events). Success emits `authenticated` with the resolved id, failure `auth_error
 The registry is a `Map<userId, Set<socketId>>` so several tabs or devices all
 receive `new_notification`.
 
+**Notifications UI** — `NotificationProvider` (mounted inside the authenticated
+`(app)/_layout.tsx`) owns the inbox: it fetches `GET /api/notifications` once, keeps
+`notifications` + `unreadCount`, prepends socket events (deduped by id) so the
+dashboard bell badge increments without a refresh, and refreshes when a push is
+delivered to a foregrounded app (`addNotificationReceivedListener`, native only).
+`markAsRead`/`markAllAsRead` update optimistically and roll back on failure.
+`src/lib/socket.ts` re-emits `authenticate` on every `connect` (so reconnects
+re-authenticate) and surfaces `auth_error` instead of silently dropping events.
+
+**Push tokens** — the app registers an **Expo** token (`ExponentPushToken[...]`), so
+`backend/utils/firebase.js` inspects the prefix: Expo tokens go to
+`https://exp.host/--/api/v2/push/send`, native FCM/APNs tokens go through
+firebase-admin. Registration degrades quietly to `Push not registered (web)` when
+there is no `extra.eas.projectId`, no permission, a simulator, or web — none of
+which can receive push. Real push also needs a development build (Expo Go SDK 53+
+cannot) and, for the native-token path, `FIREBASE_SERVICE_ACCOUNT_PATH`.
+
 **Events** — admins, third parties and the club's owners/managers publish events;
 only runners register.
 Registration requires a future date, a free slot (`maxParticipants === 0` means
@@ -495,11 +532,19 @@ rather than everyone rolling back. Cancelling is a soft status change to
 - **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a
   mode; the override is persisted. Palette in `src/lib/theme.ts`.
 - **i18n** — `expo-localization` detects the device language, `i18n-js` renders;
-  `en.json` and `de.json` currently hold 523 matching keys each.
+  `en.json` and `de.json` currently hold 541 matching keys each (14 of them for the
+  notification inbox, 4 for the anti-cheat alert).
 - **Data** — all network access goes through `src/services/api.ts`
-  (`request`/`getJson`/`postJson`, `ApiError` carrying `status`). The base URL is
-  `process.env.EXPO_PUBLIC_API_URL` when set, otherwise the dev host on port
-  5000 (page hostname on web, Expo `hostUri` on a device).
+  (`request`/`getJson`/`postJson`, `ApiError` carrying `status` **and the API's
+  `code`**). The base URL is `process.env.EXPO_PUBLIC_API_URL` when set, otherwise
+  the dev host on port 5000 (page hostname on web, Expo `hostUri` on a device).
+- **Run logging** — `log-run` validates the numbers locally, then treats a 400 from
+  `POST /activities` as an anti-cheat rejection: the API's reason is shown in
+  `components/AlertModal.tsx` (title *Anti-Cheat Triggered*, `code` mapped to a
+  translated sentence, unknown codes fall back to the server's own message) and the
+  entered distance/duration stay in the fields so the runner can fix them. Every
+  other failure (401, network, 5xx) still uses the inline danger banner. The modal is
+  a real `Modal` because `Alert.alert` is a no-op on React Native Web.
 - **Profiles** — `profile/[id]` loads `GET /users/:id/profile` on focus (so the edit
 screen's changes appear on return) and follows/unfollows optimistically, reverting
 on failure and reconciling with the server's `followersCount`. The follow button is

@@ -46,6 +46,9 @@ clubs, events, a social feed, and an admin back office.
 
 **Cross-cutting**
 - JWT auth with roles (`admin` / `runner` / `third_party`) and ban enforcement
+- **Anti-cheat run ingestion**: a pace under 2.8 min/km is rejected server-side before
+  anything is stored (no distance cap, so ultras are fine); the app surfaces the reason
+  in a themed alert modal and keeps the entered values so it can be corrected
 - Append-only **hash-chained point ledger** (tamper-evident, `GET /api/ledger/verify`)
 - Redemptions run in a **MongoDB transaction** and are **idempotent** (client retry key)
 - End-to-end encrypted direct messages (X25519 + XSalsa20-Poly1305, keys on device)
@@ -245,6 +248,16 @@ push is skipped with a single warning and realtime + the stored inbox keep worki
 Triggers wired today: a comment on your run, an event badge from an organizer scan, and
 a voucher from a successful redemption.
 
+On the app side `NotificationProvider` fetches the inbox once, prepends
+`new_notification` events (bell badge updates without a refresh) and calls
+mark-read/mark-all with optimistic updates; `src/lib/pushNotifications.ts` registers an
+**Expo** push token after login. Because the client holds an `ExponentPushToken[...]`,
+the backend routes Expo tokens to Expo's push service and native FCM/APNs tokens to
+firebase-admin, so Expo push does not need the service account. Registration is a
+silent no-op on web, simulators, denied permission, or a missing
+`extra.eas.projectId` (`eas init`), and push needs a development build — Expo Go on
+SDK 53+ cannot receive it.
+
 ---
 
 ## Layout
@@ -262,6 +275,7 @@ backend/
                        organizer, admin, chats, notifications
   socket.js            Socket.io server + userId -> sockets registry
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
+  utils/antiCheat.js   validateRun: pace floor + invalid-data guard (no distance cap)
   utils/ledger.js      getBalance / getBalances
   utils/badges.js      default badge catalogue helper (Event Participant)
   utils/firebase.js    lazy firebase-admin init + FCM send (no-op when unconfigured)
@@ -275,15 +289,17 @@ frontend/
     (app)/(tabs)/      dashboard, feed, chats, redeem, settings
     onboarding.tsx     health-profile step before the dashboard
     (app)/             clubs, events, activities, comments, track-run, log-run,
-                       redemptions, achievements, my-qr, scanner, profile/[id],
-                       profile/edit, profile/connections, chats/[chatId],
-                       messages/index (inbox for roles without the tab bar),
-                       admin, third-party
-  src/components/      AuthShell, BrandSplash, RouteMap, EventMap, ChatListScreen,
-                       animations
-  src/services/api.ts  the only network layer (typed fetchers, ApiError)
+                       redemptions, achievements, my-qr, scanner, notifications,
+                       profile/[id], profile/edit, profile/connections,
+                       chats/[chatId], messages/index (inbox for roles without the
+                       tab bar), admin, third-party
+  src/components/      AuthShell, AlertModal, BrandSplash, RouteMap, EventMap,
+                       ChatListScreen, animations
+  src/context/         ThemeContext, NotificationContext (inbox + socket + push)
+  src/services/api.ts  the only network layer (typed fetchers, ApiError w/ status + code)
   src/lib/             auth context, storage, theme, formatters, validation, geo,
-                       eventPhotos, e2ee (chat keys, encrypt/decrypt, safety number)
+                       eventPhotos, e2ee (chat keys, encrypt/decrypt, safety number),
+                       socket (Socket.io client), pushNotifications (Expo token)
   src/i18n/            provider + en.json / de.json
   assets/              bolt icon, light/dark splash marks, favicon
 ```

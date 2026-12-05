@@ -6,6 +6,7 @@ const Reaction = require('../models/Reaction');
 const User = require('../models/User');
 const { getBalance } = require('../utils/ledger');
 const { addLedgerEntry } = require('../utils/hashChain');
+const { validateRun } = require('../utils/antiCheat');
 const { sendNotification } = require('../utils/notifications');
 const { requireAuth } = require('../middleware/auth');
 
@@ -134,16 +135,14 @@ const validateSplits = (splits) => {
 // POST /api/activities
 router.post('/', requireAuth, async (req, res) => {
   const { distanceKm, durationMinutes, averagePace, routeGeoJSON, splits, images } = req.body || {};
-  const distance = Number(distanceKm);
-  const duration = Number(durationMinutes);
 
-  if (!Number.isFinite(distance) || distance <= 0) {
-    return res.status(400).json({ message: 'distanceKm must be a number greater than 0' });
+  const verdict = validateRun({ distanceKm, durationMinutes });
+
+  if (!verdict.ok) {
+    return res.status(400).json({ message: verdict.message, code: verdict.code });
   }
 
-  if (!Number.isFinite(duration) || duration <= 0) {
-    return res.status(400).json({ message: 'durationMinutes must be a number greater than 0' });
-  }
+  const { distanceKm: distance, durationMinutes: duration } = verdict;
 
   if (images !== undefined && (!Array.isArray(images) || images.some((url) => typeof url !== 'string'))) {
     return res.status(400).json({ message: 'images must be an array of URLs' });

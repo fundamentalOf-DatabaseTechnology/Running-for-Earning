@@ -63,7 +63,13 @@
     "success": "Lauf gespeichert! Du hast %{points} Punkte erhalten.",
     "errorDistance": "Gib eine Distanz größer als 0 ein.",
     "errorDuration": "Gib eine Dauer größer als 0 ein.",
-    "genericError": "Lauf konnte nicht gespeichert werden. Bitte versuche es erneut."
+    "genericError": "Lauf konnte nicht gespeichert werden. Bitte versuche es erneut.",
+    "antiCheat": {
+      "title": "Anti-Cheat ausgelöst",
+      "pace": "Lauf abgelehnt: Das Tempo ist physisch unmöglich. Anti-Cheat ausgelöst.",
+      "invalid": "Ungültige Laufdaten.",
+      "dismiss": "OK"
+    }
   },
   "redemptions": {
     "title": "Einlöseverlauf",
@@ -585,5 +591,25 @@
     "timeNow": "jetzt",
     "title": "Nachrichten",
     "unknownUser": "Unbekannter Nutzer"
+  },
+  "notifications": {
+    "title": "Benachrichtigungen",
+    "bellWithCount": {
+      "one": "%{count} ungelesene Benachrichtigung",
+      "other": "%{count} ungelesene Benachrichtigungen"
+    },
+    "loading": "Benachrichtigungen werden geladen…",
+    "errorBody": "Deine Benachrichtigungen konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "emptyTitle": "Noch keine Benachrichtigungen",
+    "emptyBody": "Kommentare, Abzeichen und Gutscheine erscheinen hier.",
+    "markAllRead": "Alle als gelesen",
+    "timeNow": "jetzt",
+    "timeMinutes": {
+      "one": "vor %{count} Min.",
+      "other": "vor %{count} Min."
+    },
+    "timeHours": "vor %{count} Std.",
+    "timeDays": "vor %{count} T."
   }
 }

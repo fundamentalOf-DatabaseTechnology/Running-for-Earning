@@ -110,6 +110,12 @@ export default function SettingsScreen() {
               label: t('myQr.button'),
               href: '/(app)/my-qr',
             },
+            {
+              key: 'notifications',
+              icon: 'notifications-outline',
+              label: t('notifications.title'),
+              href: '/(app)/notifications',
+            },
           ].map((shortcut, index) => (
             <PressableScale
               key={shortcut.key}
