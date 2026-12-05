@@ -84,6 +84,13 @@ const userSchema = new mongoose.Schema(
       default: null,
       trim: true
     },
+    // FCM registration token for this user's current device, set by
+    // POST /api/users/device-token. Null when push is unavailable/logged out.
+    deviceToken: {
+      type: String,
+      default: null,
+      trim: true
+    },
     // Set once the runner finishes the health-profile onboarding step.
     isOnboarded: {
       type: Boolean,

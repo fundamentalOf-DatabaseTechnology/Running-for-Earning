@@ -5,6 +5,7 @@ const EventParticipant = require('../models/EventParticipant');
 const User = require('../models/User');
 const UserBadge = require('../models/UserBadge');
 const { getOrCreateEventParticipantBadge } = require('../utils/badges');
+const { sendNotification } = require('../utils/notifications');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -79,6 +80,19 @@ router.post('/scan-user', requireAuth, requireRole('admin', 'third_party'), asyn
 
     // Keep the denormalised copy on the user in sync (idempotent add).
     await User.updateOne({ _id: user._id }, { $addToSet: { badges: badge._id } });
+
+    await sendNotification({
+      recipientId: user._id,
+      type: 'badge',
+      title: `New badge: ${badge.name}`,
+      body: `${req.user.username} checked you in at ${event.title}`,
+      data: {
+        badgeId: String(badge._id),
+        badgeName: badge.name,
+        eventId: String(event._id),
+        eventTitle: event.title
+      }
+    });
 
     const registration = await EventParticipant.findOne({
       eventId: event._id,

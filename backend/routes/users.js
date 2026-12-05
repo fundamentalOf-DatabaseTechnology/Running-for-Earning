@@ -216,6 +216,39 @@ router.put('/me/profile', requireAuth, async (req, res) => {
   }
 });
 
+// POST /api/users/device-token — register (or clear) this device's FCM token.
+router.post('/device-token', requireAuth, async (req, res) => {
+  const { deviceToken } = req.body || {};
+
+  const clears = deviceToken === null || deviceToken === '';
+  if (!clears && typeof deviceToken !== 'string') {
+    return res.status(400).json({ message: 'deviceToken must be a string or null' });
+  }
+
+  const token = clears ? null : deviceToken.trim();
+
+  if (token !== null && (token.length < 10 || token.length > 4096)) {
+    return res.status(400).json({ message: 'deviceToken must be between 10 and 4096 characters' });
+  }
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: { deviceToken: token } },
+      { returnDocument: 'after' }
+    ).select('deviceToken');
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    return res.json({ success: true, deviceToken: user.deviceToken });
+  } catch (err) {
+    console.error('Register device token error:', err);
+    return res.status(500).json({ message: 'Failed to register the device token' });
+  }
+});
+
 // PUT /api/users/me/chat-key — publish the device's X25519 public key once.
 router.put('/me/chat-key', requireAuth, async (req, res) => {
   const { chatPublicKey } = req.body || {};

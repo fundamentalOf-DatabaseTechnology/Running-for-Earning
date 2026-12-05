@@ -6,6 +6,7 @@ const Reaction = require('../models/Reaction');
 const User = require('../models/User');
 const { getBalance } = require('../utils/ledger');
 const { addLedgerEntry } = require('../utils/hashChain');
+const { sendNotification } = require('../utils/notifications');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -343,7 +344,7 @@ router.post('/:id/comments', requireAuth, async (req, res) => {
   }
 
   try {
-    const activity = await Activity.findById(req.params.id).select('_id');
+    const activity = await Activity.findById(req.params.id).select('_id userId');
     if (!activity) {
       return res.status(404).json({ message: 'Activity not found' });
     }
@@ -354,6 +355,21 @@ router.post('/:id/comments', requireAuth, async (req, res) => {
       text: trimmed
     });
     await comment.populate('userId', 'username avatarUrl');
+
+    // Notify the run's owner, unless they are commenting on their own run.
+    if (String(activity.userId) !== String(req.user._id)) {
+      await sendNotification({
+        recipientId: activity.userId,
+        type: 'comment',
+        title: `${req.user.username} commented on your run`,
+        body: trimmed.length > 140 ? `${trimmed.slice(0, 137)}...` : trimmed,
+        data: {
+          activityId: String(activity._id),
+          commentId: String(comment._id),
+          actorUsername: req.user.username
+        }
+      });
+    }
 
     return res.status(201).json({ comment: toCommentPayload(comment) });
   } catch (err) {

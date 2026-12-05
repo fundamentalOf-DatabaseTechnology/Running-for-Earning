@@ -5,6 +5,7 @@ const Product = require('../models/Product');
 const Redemption = require('../models/Redemption');
 const { appendLedgerEntry, withUserLedgerLock } = require('../utils/hashChain');
 const { getBalance } = require('../utils/ledger');
+const { sendNotification } = require('../utils/notifications');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -142,6 +143,20 @@ router.post('/', requireAuth, requireRole('runner'), async (req, res) => {
           );
 
           await session.commitTransaction();
+
+          // Voucher is live: tell the runner (replays skip this below).
+          await sendNotification({
+            recipientId: req.user._id,
+            type: 'redemption',
+            title: 'Voucher ready',
+            body: `${product.name} — code ${redemption.voucherCode}`,
+            data: {
+              redemptionId: String(redemption._id),
+              productId: String(product._id),
+              productName: product.name,
+              voucherCode: redemption.voucherCode
+            }
+          });
 
           return res.status(201).json({
             success: true,

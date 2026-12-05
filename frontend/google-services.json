@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "133742863789",
+    "project_id": "running-for-earning",
+    "storage_bucket": "running-for-earning.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:133742863789:android:119f3e3acef862b2ad2d24",
+        "android_client_info": {
+          "package_name": "com.prabesh.runningforearning"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCuonPlCvk6BLa7UuLfHLmDoiKf6P2SEvo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

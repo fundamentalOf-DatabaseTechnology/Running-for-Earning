@@ -1,4 +1,5 @@
 const express = require('express');
+const http = require('http');
 const mongoose = require('mongoose');
 const cors = require('cors');
 require('dotenv').config();
@@ -16,6 +17,8 @@ const ledgerRoutes = require('./routes/ledger');
 const organizerRoutes = require('./routes/organizer');
 const adminRoutes = require('./routes/admin');
 const chatRoutes = require('./routes/chats');
+const notificationRoutes = require('./routes/notifications');
+const { initSockets } = require('./socket');
 
 const app = express();
 app.use(cors());
@@ -34,6 +37,7 @@ app.use('/api/ledger', ledgerRoutes);
 app.use('/api/organizer', organizerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/chats', chatRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 
@@ -62,4 +66,9 @@ app.get('/health', (req, res) => {
 
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server on port ${PORT}`));
+
+// Socket.io needs the raw HTTP server, not the Express app.
+const server = http.createServer(app);
+initSockets(server);
+
+server.listen(PORT, () => console.log(`Server on port ${PORT}`));

@@ -49,6 +49,8 @@ clubs, events, a social feed, and an admin back office.
 - Append-only **hash-chained point ledger** (tamper-evident, `GET /api/ledger/verify`)
 - Redemptions run in a **MongoDB transaction** and are **idempotent** (client retry key)
 - End-to-end encrypted direct messages (X25519 + XSalsa20-Poly1305, keys on device)
+- Notifications persisted per user and delivered over **Socket.io** when the user is
+  online, falling back to **FCM** push when they are not
 - Dark/light theme and English/German localisation
 
 ---
@@ -83,6 +85,9 @@ R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=
 R2_BUCKET_NAME=
 R2_PUBLIC_URL=
+
+# optional: FCM push for offline users (see "Notifications" below)
+FIREBASE_SERVICE_ACCOUNT_PATH=
 ```
 
 ```powershell
@@ -169,6 +174,7 @@ Base URL `http://localhost:5000`. All routes below require
 | Activities | `POST /api/activities`, `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
 | Feed | `GET /api/feed?page=1&limit=10&filter=following\|global` (default `following`: people you follow + your own runs) |
 | Chat | `PUT /api/users/me/chat-key`, `POST /api/chats`, `GET /api/chats`, `GET|POST /api/chats/:chatId/messages` (1-on-1, ciphertext only) |
+| Notifications | `POST /api/users/device-token`, `GET /api/notifications`, `PUT /api/notifications/:id/read`, `PUT /api/notifications/read-all` |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
 | Ledger | `GET /api/ledger/verify` (admins may add `?userId=`) |
 | Clubs | `GET|POST /api/organizations`, `GET /api/organizations/:id`, `POST /api/organizations/:id/join`, `GET /api/organizations/:id/requests`, `PUT /api/organizations/:id/requests/:memberId`, `PUT /api/organizations/:id/members/:memberId/role`, `DELETE /api/organizations/:id/leave` |
@@ -215,6 +221,32 @@ tap-to-enlarge gallery.
 
 ---
 
+## Notifications (Socket.io + FCM)
+
+Every notification is written to Mongo first, then delivered **once**:
+
+| User state | Channel |
+| --- | --- |
+| Connected socket | `new_notification` event over Socket.io (no push, so no duplicate) |
+| Offline with a device token | FCM push via `firebase-admin` |
+| Offline with no token / FCM off | stored only, readable from `GET /api/notifications` |
+
+Socket contract: connect, then emit `authenticate` with `{ userId, token }`; the server
+verifies the JWT and answers `authenticated` (or `auth_error`). `POST
+/api/users/device-token` registers the FCM token for the current device (`null` clears
+it on logout).
+
+To enable real push, download a service account key (Firebase console ? Project
+settings ? Service accounts ? *Generate new private key*), keep it out of git
+(`*service-account*.json` is already ignored) and set
+`FIREBASE_SERVICE_ACCOUNT_PATH` in `backend/.env`. With it empty the API still works:
+push is skipped with a single warning and realtime + the stored inbox keep working.
+
+Triggers wired today: a comment on your run, an event badge from an organizer scan, and
+a voucher from a successful redemption.
+
+---
+
 ## Layout
 
 ```
@@ -223,13 +255,17 @@ backend/
   middleware/auth.js   requireAuth + requireRole (JWT, ban enforcement)
   models/              User, Activity, PointLedger, Product, Redemption,
                        Organization, OrganizationMember, Event, EventParticipant,
-                       Reaction, Comment, Badge, UserBadge, Chat, Message
+                       Reaction, Comment, Badge, UserBadge, Chat, Message,
+                       Notification
   routes/              auth, users, activities, products, redemptions,
                        organizations, events, feed, comments, ledger,
-                       organizer, admin, chats
+                       organizer, admin, chats, notifications
+  socket.js            Socket.io server + userId -> sockets registry
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
   utils/ledger.js      getBalance / getBalances
   utils/badges.js      default badge catalogue helper (Event Participant)
+  utils/firebase.js    lazy firebase-admin init + FCM send (no-op when unconfigured)
+  utils/notifications.js  persist -> socket -> push
   utils/r2Client.js    Cloudflare R2 client + presigned PUT URLs
   scripts/             seeds, one-off migrations, redemption/ledger check
 

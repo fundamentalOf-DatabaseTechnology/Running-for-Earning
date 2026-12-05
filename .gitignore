@@ -17,6 +17,9 @@ node_modules/
 *.p12
 *.jks
 *.mobileprovision
+# Firebase service-account keys (FCM) - point FIREBASE_SERVICE_ACCOUNT_PATH here
+*service-account*.json
+*firebase-adminsdk*.json
 
 # ---------------------------------------------------------------------------
 # Logs and caches

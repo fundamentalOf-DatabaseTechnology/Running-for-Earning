@@ -24,8 +24,11 @@ Runners log runs, earn points, and redeem them for products created by third-par
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment, PointLedger, Badge, UserBadge, Chat, Message
-  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, ledger, organizer, admin, chats
+  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember,
+                                Event, EventParticipant, Reaction, Comment, PointLedger, Badge,
+                                UserBadge, Chat, Message, Notification
+  routes/                       auth, users, activities, products, redemptions, organizations, events,
+                                feed, comments, ledger, organizer, admin, chats, notifications
   scripts/seed-products.js      demo partner + runner + product catalogue
   scripts/seed-user-data.js     fills one account with runs, routes, splits,
                                 reactions, comments, a club and an event
@@ -38,6 +41,9 @@ backend/
   utils/hashChain.js            generateHash, addLedgerEntry, verifyLedgerChain,
                                 per-user write lock
   utils/r2Client.js             Cloudflare R2 S3 client + presigned PUT URLs
+  utils/firebase.js             lazy firebase-admin init + sendPushNotification (FCM)
+  utils/notifications.js        sendNotification: persist -> socket -> push
+  socket.js                     Socket.io server, userId -> sockets registry
   init.cors.json                CORS rule to apply to the R2 bucket
 frontend/
   src/app/                      Expo Router screens (every file is a route)
@@ -128,6 +134,7 @@ npx expo lint
 | `R2_SECRET_ACCESS_KEY` | R2 API token secret |
 | `R2_BUCKET_NAME` | bucket that stores event photos |
 | `R2_PUBLIC_URL` | public bucket URL (`r2.dev` or custom domain) |
+| `FIREBASE_SERVICE_ACCOUNT_PATH` | path to the FCM service-account JSON; empty = push disabled (notifications are still stored and emitted over Socket.io) |
 
 `server.js` accepts `MONGO_URI` as a fallback for `MONGODB_URI`.
 `R2_ENDPOINT` is derived from `R2_ACCOUNT_ID`, so the code never reads it.
@@ -237,6 +244,12 @@ Index `{ chatId: 1, createdAt: 1 }` for the oldest-first thread.
 **There is no plaintext column** — the server can neither read nor search
 messages, and a `text` payload is rejected by the API.
 
+**Notification** — `recipientId` → User, `type` (`comment` | `badge` |
+`redemption` | `system`), `title`, `body`, `data` (Map of strings, reused verbatim
+as the FCM payload), `readAt` (null until read). Index
+`{ recipientId: 1, createdAt: -1 }` for the inbox. Written by
+`utils/notifications.js`, which then delivers it over Socket.io or FCM.
+
 All schemas use `timestamps: true` and `module.exports`.
 
 ---
@@ -294,8 +307,12 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `PUT /users/me/chat-key` | any          | body `{ chatPublicKey }` (base64 X25519, 44 chars); 200 on set or idempotent re-send, **409 when a different key is already registered** (replacing it would orphan existing history), 400 malformed |
 | `POST /chats`           | any           | body `{ recipientId }` → 201 when a room is created, 200 when it already existed (same `chat` shape: `{ id, participants, otherUser, lastMessage, createdAt, updatedAt }`); 400 self/invalid id, 404 unknown recipient |
 | `GET /chats`            | any           | `{ chats }` for the caller, **newest `updatedAt` first**, each with the populated `otherUser` (`username`, `avatarUrl`) and a `lastMessage` preview (`text`, `createdAt`, `senderId`) |
-| `GET /chats/:chatId/messages` | participant | `{ messages }` oldest first, sender populated; 403 for a non-participant, 404 unknown chat |
-| `POST /chats/:chatId/messages` | participant | body `{ text }` → 201 `{ message }`; also sets the chat's `lastMessage` and bumps `updatedAt`; 400 blank/over-long text, 403 non-participant |
+| `GET /chats/:chatId/messages` | participant | `{ messages }` oldest first with the envelope and `sender.chatPublicKey`; 403 for a non-participant, 404 unknown chat |
+| `POST /chats/:chatId/messages` | participant | body `{ ciphertext, nonce, senderKey, wrappedKey, keyNonce, scheme? }` → 201 `{ message }`; stores the envelope, sets the chat's `lastMessage` and bumps `updatedAt`; **400 for a `text` payload** or an incomplete/oversized envelope, 403 non-participant |
+| `POST /users/device-token` | any        | body `{ deviceToken }` → `{ success, deviceToken }`; `null`/`""` clears it, 400 when shorter than 10 or longer than 4096 chars. Used for FCM push |
+| `GET /notifications`    | any           | `{ notifications, unreadCount, limit }`, newest first (`?unread=true`, `?limit=` max 100) |
+| `PUT /notifications/:id/read` | recipient | `{ notification }` with `readAt` set; 404 for someone else's notification |
+| `PUT /notifications/read-all` | any      | `{ success, updated }` — clears the unread badge in one call |
 | `GET /admin/users?page&limit&role&search` | admin | `{ users, page, limit, total, totalPages }`; `limit` default 20 (max 100), `search` matches username or email |
 | `PUT /admin/users/:id/role` | admin | `{ role }` → `{ user }`; 400 when changing your own role |
 | `PUT /admin/users/:id/ban` | admin | `{ isBanned }` → `{ user }` with `bannedAt` maintained; 400 when banning yourself |
@@ -428,6 +445,23 @@ only the two participants can read or post, and each message bumps the chat's
 `updatedAt` so the inbox sorts by recent activity. Everything on the wire is an
 envelope: the server stores, transports and orders ciphertext, and even the inbox
 preview is decrypted on the device.
+
+**Notifications** — `sendNotification({ recipientId, type, title, body, data })`
+always writes the row first, then delivers **exactly once**: over Socket.io when the
+user has a live connection (`isUserOnline`), otherwise over FCM using the user's
+`deviceToken`. Failures never reach the caller — the helper returns
+`delivered: socket | push | stored | failed` and the action that triggered it still
+succeeds. Triggers today: a comment on your run (not your own comment), an event
+badge from an organizer scan, and a voucher from a successful redemption (idempotent
+replays skip it).
+
+**Socket.io** — attached to the HTTP server in `socket.js` with CORS `*`. The client
+connects and emits `authenticate` with `{ userId, token }`; when `JWT_SECRET` is set
+the token is verified and `userId` is taken from it (the bare `userId` is only
+honoured with no secret configured, so one user cannot subscribe to another's
+events). Success emits `authenticated` with the resolved id, failure `auth_error`.
+The registry is a `Map<userId, Set<socketId>>` so several tabs or devices all
+receive `new_notification`.
 
 **Events** — admins, third parties and the club's owners/managers publish events;
 only runners register.
@@ -653,6 +687,17 @@ runs shown.
     with `PutBucketCors`) allows `PUT` from the Expo web origins; the
     `Content-Type` is part of the signature, so the client must send the same
     one it asked to sign.
+13. **Push needs a service-account JSON, but the API must not need it.**
+    `utils/firebase.js` initialises `firebase-admin` lazily: with
+    `FIREBASE_SERVICE_ACCOUNT_PATH` empty (or pointing at a missing file) it logs one
+    warning and `sendPushNotification` returns `{ sent: false, reason: 'not-configured' }`,
+    so notifications are still stored and delivered over Socket.io. FCM `data` values
+    must be strings, and expired/unknown tokens surface as an error code — the client
+    re-registers on next launch.
+14. **Socket subscriptions are authenticated with the JWT, not the userId.** Because
+    `JWT_SECRET` is set, emitting `authenticate` with only `{ userId }` is rejected
+    (`auth_error`); otherwise anyone could listen to another user's notifications. The
+    client sends `{ userId, token }` and the server trusts only the token's `id`.
 
 ---
 
