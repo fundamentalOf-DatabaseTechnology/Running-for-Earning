@@ -14,6 +14,23 @@ export async function requestLocationPermission(): Promise<boolean> {
   return status === 'granted';
 }
 
+/** One-shot position fix (used to prefill a coordinate field). */
+export async function getCurrentPosition(): Promise<{
+  latitude: number;
+  longitude: number;
+} | null> {
+  if (!(await requestLocationPermission())) return null;
+
+  const position = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.Balanced,
+  });
+
+  return {
+    latitude: position.coords.latitude,
+    longitude: position.coords.longitude,
+  };
+}
+
 /** Streams GPS samples. Native implementation backed by expo-location. */
 export async function watchPosition(
   onSample: (sample: PositionSample) => void

@@ -75,7 +75,9 @@ export default function EventsScreen() {
     }, [token])
   );
 
-  const canCreate = user?.role === 'admin' || user?.role === 'third_party';
+  // Anyone signed in may open the form; a runner then has to pick a club they
+  // own or manage (the API enforces this and the screen explains a 403).
+  const canCreate = Boolean(user);
   const isRunner = user?.role === 'runner';
 
   if (isLoading) {

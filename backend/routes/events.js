@@ -3,11 +3,21 @@ const mongoose = require('mongoose');
 const Event = require('../models/Event');
 const EventParticipant = require('../models/EventParticipant');
 const Organization = require('../models/Organization');
+const {
+  buildEventPhotoKey,
+  createPresignedPutUrl,
+  isR2Configured
+} = require('../utils/r2Client');
+const { canCreateOrganizationEvent } = require('../utils/organizationRoles');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
+
+// Photo keys may only ever point into the public bucket prefix.
+const MAX_PHOTOS_PER_EVENT = 50;
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 
 const startOfToday = () => {
   const now = new Date();
@@ -36,8 +46,167 @@ const toParticipant = (participant) => {
 const countRegistered = (eventId) =>
   EventParticipant.countDocuments({ eventId, status: 'registered' });
 
-// POST /api/events — admins and third parties publish events.
-router.post('/', requireAuth, requireRole('admin', 'third_party'), async (req, res) => {
+/** Event JSON with the map/media fields always present (null when unset). */
+const toEventPayload = (event) => {
+  const payload = event.toObject();
+  return {
+    ...payload,
+    coverPhotoUrl: payload.coverPhotoUrl ?? null,
+    locationCoordinates: payload.locationCoordinates ?? null,
+    photos: (payload.photos ?? []).map((photo) => ({ ...photo, createdAt: photo.createdAt ?? null }))
+  };
+};
+
+/** Uploads may only be filed under the public bucket URL we control. */
+const isOwnedFileUrl = (fileUrl) => {
+  if (!process.env.R2_PUBLIC_URL || typeof fileUrl !== 'string') return false;
+
+  const base = process.env.R2_PUBLIC_URL.replace(/\/$/, '');
+  return fileUrl.startsWith(`${base}/`) && !fileUrl.includes('..');
+};
+
+// POST /api/events/:id/photos/presign — hand the client a direct upload URL.
+router.post('/:id/photos/presign', requireAuth, async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid event id' });
+  }
+
+  const { fileName, contentType } = req.body || {};
+
+  if (typeof fileName !== 'string' || fileName.trim().length === 0) {
+    return res.status(400).json({ message: 'fileName is required' });
+  }
+
+  if (!ALLOWED_IMAGE_TYPES.includes(contentType)) {
+    return res.status(400).json({
+      message: `contentType must be one of ${ALLOWED_IMAGE_TYPES.join(', ')}`
+    });
+  }
+
+  if (!isR2Configured()) {
+    console.error('R2 presign requested but R2 is not configured');
+    return res.status(503).json({ message: 'Photo uploads are not configured on this server' });
+  }
+
+  try {
+    const event = await Event.findById(req.params.id).select('_id photos');
+
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+
+    if ((event.photos?.length ?? 0) >= MAX_PHOTOS_PER_EVENT) {
+      return res.status(409).json({ message: 'This event already has the maximum number of photos' });
+    }
+
+    const key = buildEventPhotoKey(event._id, fileName, req.user._id);
+    const { uploadUrl, fileUrl } = await createPresignedPutUrl(key, contentType);
+
+    return res.json({
+      uploadUrl,
+      fileUrl,
+      key,
+      expiresIn: 15 * 60
+    });
+  } catch (err) {
+    console.error('Presign event photo error:', err);
+    return res.status(500).json({ message: 'Failed to create an upload URL' });
+  }
+});
+
+// POST /api/events/:id/photos/confirm — record a photo the client uploaded.
+router.post('/:id/photos/confirm', requireAuth, async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid event id' });
+  }
+
+  const { fileUrl } = req.body || {};
+
+  if (!isOwnedFileUrl(fileUrl)) {
+    return res.status(400).json({ message: 'fileUrl must be a URL from this app\u2019s bucket' });
+  }
+
+  try {
+    const event = await Event.findById(req.params.id);
+
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+
+    const alreadySaved = (event.photos ?? []).some((photo) => photo.url === fileUrl);
+    if (alreadySaved) {
+      return res.status(409).json({ message: 'This photo was already added to the event' });
+    }
+
+    if ((event.photos?.length ?? 0) >= MAX_PHOTOS_PER_EVENT) {
+      return res.status(409).json({ message: 'This event already has the maximum number of photos' });
+    }
+
+    event.photos.push({ url: fileUrl, uploadedBy: req.user._id, createdAt: new Date() });
+
+    // The first photo doubles as the cover unless one was chosen explicitly.
+    if (!event.coverPhotoUrl) {
+      event.coverPhotoUrl = fileUrl;
+    }
+
+    await event.save();
+
+    return res.status(201).json({
+      success: true,
+      photo: event.photos[event.photos.length - 1],
+      coverPhotoUrl: event.coverPhotoUrl,
+      photoCount: event.photos.length
+    });
+  } catch (err) {
+    console.error('Confirm event photo error:', err);
+    return res.status(500).json({ message: 'Failed to save this photo' });
+  }
+});
+
+// PUT /api/events/:id/location — creator or admin places the event on the map.
+router.put('/:id/location', requireAuth, async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid event id' });
+  }
+
+  const latitude = Number(req.body?.latitude);
+  const longitude = Number(req.body?.longitude);
+
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+    return res.status(400).json({ message: 'latitude must be a number between -90 and 90' });
+  }
+
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    return res.status(400).json({ message: 'longitude must be a number between -180 and 180' });
+  }
+
+  try {
+    const event = await Event.findById(req.params.id);
+
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+
+    const isOwner = String(event.createdBy) === String(req.user._id);
+    if (!isOwner && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Only the event creator or an admin can set the location' });
+    }
+
+    event.locationCoordinates = { type: 'Point', coordinates: [longitude, latitude] };
+    await event.save();
+
+    return res.json({
+      success: true,
+      locationCoordinates: event.locationCoordinates
+    });
+  } catch (err) {
+    console.error('Update event location error:', err);
+    return res.status(500).json({ message: 'Failed to update the event location' });
+  }
+});
+
+// POST /api/events — admins/third parties, plus runners who own or manage a club.
+router.post('/', requireAuth, async (req, res) => {
   const { title, description, date, location, distanceKm, organizationId, maxParticipants } =
     req.body || {};
 
@@ -89,6 +258,18 @@ router.post('/', requireAuth, requireRole('admin', 'third_party'), async (req, r
       if (!organization) {
         return res.status(404).json({ message: 'Organization not found' });
       }
+    }
+
+    const canCreate = await canCreateOrganizationEvent(
+      req.user,
+      organization ? organization._id : null
+    );
+
+    if (!canCreate) {
+      return res.status(403).json({
+        message:
+          'Runners can only create events for an organization they own or manage'
+      });
     }
 
     const event = await Event.create({
@@ -202,7 +383,7 @@ router.get('/:id', requireAuth, async (req, res) => {
     ]);
 
     return res.json({
-      event,
+      event: toEventPayload(event),
       participants: participants.map(toParticipant),
       participantCount: participants.length,
       myStatus: myRegistration?.status ?? null

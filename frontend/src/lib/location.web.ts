@@ -27,8 +27,28 @@ export async function requestLocationPermission(): Promise<boolean> {
   });
 }
 
-export async function watchPosition(
-  onSample: (sample: PositionSample) => void
+/** One-shot position fix (used to prefill a coordinate field). */
+export async function getCurrentPosition(): Promise<{
+  latitude: number;
+  longitude: number;
+} | null> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
+  if (!(await requestLocationPermission())) return null;
+
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) =>
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  });
+}
+
+export async function watchPosition(  onSample: (sample: PositionSample) => void
 ): Promise<PositionWatcher> {
   const watchId = navigator.geolocation.watchPosition(
     (position) => {

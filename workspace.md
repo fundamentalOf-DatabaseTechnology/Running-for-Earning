@@ -24,18 +24,21 @@ Runners log runs, earn points, and redeem them for products created by third-par
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment, PointLedger, Badge, UserBadge
-  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, ledger, organizer, admin
+  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember, Event, EventParticipant, Reaction, Comment, PointLedger, Badge, UserBadge, Chat, Message
+  routes/                       auth, users, activities, products, redemptions, organizations, events, feed, comments, ledger, organizer, admin, chats
   scripts/seed-products.js      demo partner + runner + product catalogue
   scripts/seed-user-data.js     fills one account with runs, routes, splits,
                                 reactions, comments, a club and an event
   scripts/migrate-legacy-points.js  one-off: legacy User.points → PointLedger
   scripts/backfill-redemptions.js   one-off: vouchers + idempotency for old rows
   scripts/backfill-ledger-chain.js  one-off: hash prevHash/currentHash onto old rows
+  scripts/backfill-org-owners.js     one-off: make each club creator its owner
   scripts/check-redemption-flow.js  redemption + hash-chain E2E check (dev server)
   utils/ledger.js               getBalance / getBalances (+ re-exports addLedgerEntry)
   utils/hashChain.js            generateHash, addLedgerEntry, verifyLedgerChain,
                                 per-user write lock
+  utils/r2Client.js             Cloudflare R2 S3 client + presigned PUT URLs
+  init.cors.json                CORS rule to apply to the R2 bucket
 frontend/
   src/app/                      Expo Router screens (every file is a route)
     _layout.tsx                 Theme > I18n > Auth providers, Stack.Protected
@@ -118,8 +121,17 @@ npx expo lint
 | `MONGODB_URI` | Atlas connection string              |
 | `PORT`        | API port (default 5000)              |
 | `JWT_SECRET`  | signing key for auth tokens          |
+| `R2_ACCOUNT_ID` | Cloudflare R2 account id (S3 endpoint host) |
+| `R2_ACCESS_KEY_ID` | R2 API token access key (Object Read & Write) |
+| `R2_SECRET_ACCESS_KEY` | R2 API token secret |
+| `R2_BUCKET_NAME` | bucket that stores event photos |
+| `R2_PUBLIC_URL` | public bucket URL (`r2.dev` or custom domain) |
 
 `server.js` accepts `MONGO_URI` as a fallback for `MONGODB_URI`.
+`R2_ENDPOINT` is derived from `R2_ACCOUNT_ID`, so the code never reads it.
+All five R2 values must be present or `POST /events/:id/photos/presign`
+answers 503 (`isR2Configured()` in `utils/r2Client.js`). Bucket CORS must
+allow `PUT` from the web origin — see `backend/init.cors.json`.
 
 Frontend API origin is the constant `API_BASE_URL` in `src/services/api.ts`,
 currently `http://localhost:5000`.
@@ -168,14 +180,23 @@ token), unique `{ voucherCode: 1 }`, and `{ userId: 1, createdAt: -1 }`.
 third_party). Created together with an approved membership for its creator.
 
 **OrganizationMember** — `organizationId`, `userId`, `status`
-(`pending` | `approved` | `rejected`, default `pending`), `joinedAt`.
+(`pending` | `approved` | `rejected`, default `pending`), `orgRole`
+(`member` | `manager` | `owner`, default `member`), `joinedAt`.
 Unique compound index `{ organizationId: 1, userId: 1 }` — one record per
 user per organization, so a rejected member re-applies by flipping the existing
-record back to `pending` rather than inserting a new one.
+record back to `pending` rather than inserting a new one. `orgRole` is separate
+from the global `User.role`: the same runner can own one club and be a plain
+member of another. Organizations created before roles existed are migrated by
+`scripts/backfill-org-owners.js`, which promotes each creator's membership.
 
 **Event** — `title`, `description`, `date`, `location`, `distanceKm`,
 `organizationId` → Organization (optional), `createdBy` → User (admin or
-third_party), `maxParticipants` (0 = unlimited).
+third_party), `maxParticipants` (0 = unlimited), `locationCoordinates`
+(GeoJSON `{ type: 'Point', coordinates: [lng, lat] }`, absent until set),
+`coverPhotoUrl` (the first confirmed photo becomes the default cover),
+`photos[]` (`{ url, uploadedBy, createdAt }`, `_id: false`, capped at 50).
+Index `{ date: 1 }` for the upcoming list and a **sparse** `2dsphere` index
+on `locationCoordinates` for "near me" queries.
 
 **EventParticipant** — `eventId`, `userId`, `status`
 (`registered` | `cancelled`), `registeredAt`. Unique compound index
@@ -198,6 +219,17 @@ earned at an event check-in), `awardedAt`. Unique `{ userId: 1, badgeId: 1 }` so
 badge can only be earned once; index `{ userId: 1, awardedAt: -1 }` for the profile
 list. `User.badges` mirrors the awarded badge ids so a profile reads in one query,
 while `UserBadge` stays the source of truth for award time and event.
+
+**Chat** — `participants` (exactly two User refs), `pairKey`, `lastMessage` →
+Message. `pairKey` is the two user ids sorted and joined with `:`, with a **unique**
+index; it is derived in a `pre('validate')` hook, so a room per pair exists exactly
+once. A unique multikey index on `participants` cannot do this — each id appears in
+many rooms, so it would allow only one chat per user. Index
+`{ participants: 1, updatedAt: -1 }` serves the inbox.
+
+**Message** — `chatId` → Chat, `senderId` → User, `text` (trimmed, ≤ 2000),
+`readBy` (User refs; the sender is added on create, nothing else writes it yet).
+Index `{ chatId: 1, createdAt: 1 }` for the oldest-first thread.
 
 All schemas use `timestamps: true` and `module.exports`.
 
@@ -233,15 +265,19 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `DELETE /users/:id/unfollow` | any       | `{ success, isFollowing: false, followersCount }`; 404 unknown user, 409 not following |
 | `POST /organizations`    | admin, third_party | 201 `{ organization }`; creator auto-added as approved member |
 | `GET /organizations`     | any           | `{ organizations }` with `createdBy.username` and `memberCount` (approved only) |
-| `GET /organizations/:id` | any           | `{ organization, members, myStatus }`; members are approved only |
+| `GET /organizations/:id` | any           | `{ organization, members, myStatus, myOrgRole }`; members are approved only and each carries `orgRole` |
+| `PUT /organizations/:id/members/:memberId/role` | owner or admin | body `{ orgRole: "member" \| "manager" }` → `{ member }`; 400 for a bad/unknown role or when the target is the owner, 403 not the owner, 404 unknown org/member |
 | `POST /organizations/:id/join` | runner   | 201 `{ member }` pending; 409 if already member or pending; a rejected member re-applies by flipping to pending |
 | `GET /organizations/:id/requests` | admin or creator | `{ requests }` — pending only, user populated with username/email |
 | `PUT /organizations/:id/requests/:memberId` | admin or creator | body `{ status: "approved" \| "rejected" }` → `{ member }` |
 | `DELETE /organizations/:id/leave` | any member | `{ success, message }`; 404 when not a member |
-| `POST /events`           | admin, third_party | 201 `{ event }`; 400 non-future date, bad distance/capacity; 404 unknown `organizationId` |
+| `POST /events`           | admin, third_party, club owner/manager | 201 `{ event }`; 400 non-future date, bad distance/capacity; 403 runner without an organization role, or a plain member; 404 unknown `organizationId` |
 | `GET /events`            | any           | `{ events }` — `date >= today`, ascending, with `participantCount` and `isRegistered` |
 | `GET /events/my`         | runner        | `{ events }` the caller is registered for, ascending by event date. **Declared before `/:id`** |
-| `GET /events/:id`        | any           | `{ event, participants, participantCount, myStatus }` |
+| `GET /events/:id`        | any           | `{ event, participants, participantCount, myStatus }` — `event` always carries `locationCoordinates`, `coverPhotoUrl` (null when unset) and `photos` |
+| `POST /events/:id/photos/presign` | any  | body `{ fileName, contentType }` → `{ uploadUrl, fileUrl, key, expiresIn: 900 }`; 400 bad/missing fileName or non-image type, 404 unknown event, 409 photo cap, **503 when R2 is not configured** |
+| `POST /events/:id/photos/confirm` | any  | body `{ fileUrl }` → 201 `{ success, photo, coverPhotoUrl, photoCount }`; 400 URL outside `R2_PUBLIC_URL` or containing `..`, 409 duplicate URL or photo cap; first photo becomes the cover |
+| `PUT /events/:id/location` | creator, admin | body `{ latitude, longitude }` → `{ success, locationCoordinates }` stored as `[lng, lat]`; 400 out-of-range/non-numeric, 403 not owner |
 | `POST /events/:id/register` | runner     | 201 `{ registration }`; 400 past event; 409 already registered / full |
 | `DELETE /events/:id/register` | runner  | soft cancel → `{ success, message }`; 404 when not registered |
 | `GET /feed`             | any           | `{ activities, page, limit, total, totalPages, filter }`; **`filter=following` by default** (activities from people you follow plus your own), `?filter=global` for the whole platform; newest first, route data projected out |
@@ -249,6 +285,10 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /activities/:id/comments` | any     | `{ comments }`, oldest first, commenter info |
 | `POST /activities/:id/comments` | any    | `{ text }` ≤ 500 chars → 201 `{ comment }` |
 | `DELETE /comments/:id`   | owner or admin | `{ success, message }`; 403 for other users |
+| `POST /chats`           | any           | body `{ recipientId }` → 201 when a room is created, 200 when it already existed (same `chat` shape: `{ id, participants, otherUser, lastMessage, createdAt, updatedAt }`); 400 self/invalid id, 404 unknown recipient |
+| `GET /chats`            | any           | `{ chats }` for the caller, **newest `updatedAt` first**, each with the populated `otherUser` (`username`, `avatarUrl`) and a `lastMessage` preview (`text`, `createdAt`, `senderId`) |
+| `GET /chats/:chatId/messages` | participant | `{ messages }` oldest first, sender populated; 403 for a non-participant, 404 unknown chat |
+| `POST /chats/:chatId/messages` | participant | body `{ text }` → 201 `{ message }`; also sets the chat's `lastMessage` and bumps `updatedAt`; 400 blank/over-long text, 403 non-participant |
 | `GET /admin/users?page&limit&role&search` | admin | `{ users, page, limit, total, totalPages }`; `limit` default 20 (max 100), `search` matches username or email |
 | `PUT /admin/users/:id/role` | admin | `{ role }` → `{ user }`; 400 when changing your own role |
 | `PUT /admin/users/:id/ban` | admin | `{ isBanned }` → `{ user }` with `bannedAt` maintained; 400 when banning yourself |
@@ -366,7 +406,22 @@ index the same record is flipped back to `pending`. Creating an organization
 inserts the creator's approved membership, and the organization is deleted
 again if that insert fails.
 
-**Events** — only admins and third parties publish events; only runners register.
+**Organization roles** — the creator's membership is `owner`; owners (or a global
+admin) move other members between `member` and `manager` through
+`PUT /organizations/:id/members/:memberId/role`. The owner row itself can never be
+reassigned, which also stops self-demotion, and this endpoint never hands out
+`owner`. Global `admin` and `third_party` users may publish events for any club;
+a runner may publish only for a club where their approved membership is `owner`
+or `manager` (checked by `utils/organizationRoles.js`), so a plain `member` gets
+403 and a runner must pass `organizationId`.
+
+**Chats** — a room is created the first time either side opens it and reused after
+that (`POST /chats` answers 200 with the existing room, 201 when it creates one);
+only the two participants can read or post, and each message bumps the chat's
+`updatedAt` so the inbox sorts by recent activity.
+
+**Events** — admins, third parties and the club's owners/managers publish events;
+only runners register.
 Registration requires a future date, a free slot (`maxParticipants === 0` means
 unlimited) and no existing `registered` record. Capacity is enforced with a
 deterministic resolution: after inserting, every request sorts the registered
@@ -397,9 +452,11 @@ rather than everyone rolling back. Cancelling is a soft status change to
 - **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a
   mode; the override is persisted. Palette in `src/lib/theme.ts`.
 - **i18n** — `expo-localization` detects the device language, `i18n-js` renders;
-  `en.json` and `de.json` currently hold 97 matching keys each.
+  `en.json` and `de.json` currently hold 491 matching keys each.
 - **Data** — all network access goes through `src/services/api.ts`
-  (`request`/`getJson`/`postJson`, `ApiError` carrying `status`).
+  (`request`/`getJson`/`postJson`, `ApiError` carrying `status`). The base URL is
+  `process.env.EXPO_PUBLIC_API_URL` when set, otherwise the dev host on port
+  5000 (page hostname on web, Expo `hostUri` on a device).
 - **Profiles** — `profile/[id]` loads `GET /users/:id/profile` on focus (so the edit
 screen's changes appear on return) and follows/unfollows optimistically, reverting
 on failure and reconciling with the server's `followersCount`. The follow button is
@@ -421,6 +478,39 @@ Which rows already read "Following" comes from the viewer's own following list.
 `fetchFeed(page, limit, token, filter)` sends `filter=following|global`. The Feed
 tab has a segmented control (default **Following**); switching clears the list and
 refetches. An empty Following feed offers a one-tap "Browse Global feed" button.
+
+**Event media** — `components/EventMap.tsx` renders the pin on native and
+`EventMap.web.tsx` (same props) replaces it in the browser, since
+`react-native-maps` has no web build; the web card shows the coordinates and
+opens OpenStreetMap. `lib/eventPhotos.ts` owns the whole upload:
+`pickImageFromLibrary()` normalises the picker asset (allowed MIME type and a
+file name with the matching extension), then `uploadEventPhoto()` runs
+presign → XHR `PUT` → confirm. `uploadToPresignedUrl` in `api.ts` sends the
+native file URI directly (no base64 round-trip) and a `Blob` on web, reporting
+progress for the button label. The event detail screen shows the map, a
+horizontal gallery with a full-screen viewer, and *Add Photo*; the create form
+takes latitude/longitude (plus *Use my location*, `lib/location.ts`
+`getCurrentPosition`) and a cover photo. Because a photo needs an event id,
+creation posts the event first, then sets the pin and uploads the cover, and
+lands on the new event page (with a banner if a media step failed).
+
+**Club roles** — the club screen renders each member with a role badge
+(`clubs.roles.*`: *Member* quiet, *Manager* tinted, *Owner* solid accent) and,
+for the owner or a global admin, a shield button on every other row. That opens a
+themed sheet (`Modal` + translucent scrim, no nested `Pressable`) offering exactly
+one action — *Promote to Manager* for a member, *Demote to Member* for a manager
+— which calls `PUT /organizations/:id/members/:memberId/role`, reloads the list
+and shows a banner like "prabesh is now Manager.". The owner row never gets the
+button, matching the API rule. `myOrgRole` from `GET /organizations/:id` decides
+who sees it.
+
+**Creating events for a club** — `/events/new` is no longer admin-only: any
+signed-in user opens it, and for runners the club picker becomes required (the
+"No club" chip disappears, the label loses "optional" and a hint explains the
+rule). The API rejects a club the runner does not own or manage, which surfaces as
+*“You don't have permission to create events for this club.” — every form error
+goes through `showError`, which scrolls the form back to the top so the banner is
+never left off-screen.
 
 **Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
   used by every ScrollView screen), `FadeIn` (staggered list cards) and
@@ -504,6 +594,26 @@ runs shown.
    was verified with throwaway scripts and browser checks.
 9. **Web tab behaviour** — inactive tab screens stay mounted in the DOM; in the
    browser only the active route should receive taps.
+10. **Never give a GeoJSON subdocument a `default` on `type` alone.** An event
+    created without a location stored `locationCoordinates: { type: 'Point' }`,
+    which the sparse `2dsphere` index rejects on insert
+    (`MongoServerError 16755: Point must be an array or object`), failing every
+    `POST /events`. The path is now its own `coordinatesSchema` with
+    `default: undefined`, so it stays absent until `PUT /events/:id/location`
+    sets both values. Also note `$near` cannot be used inside `countDocuments`
+    (it becomes an aggregation) — use `find(...).limit(n)`.
+11. **Mongoose 9 pre hooks take no `next` callback.** `schema.pre('validate',
+    function (next) { ...; next(); })` throws `TypeError: next is not a function`
+    at save time; declare the hook with no parameters and let it return (or return a
+    promise). `Chat.pairKey` is filled that way.
+12. **R2 presign answers 503 until every R2 variable is set.** The image never
+    passes through Express: the API signs a 15-minute `PUT` URL and
+    `photos/confirm` only stores the returned `fileUrl`, so a URL is accepted
+    only when it starts with `R2_PUBLIC_URL` and contains no `..`. The bucket
+    serves public reads (r2.dev) and its CORS rule (`init.cors.json`, applied
+    with `PutBucketCors`) allows `PUT` from the Expo web origins; the
+    `Content-Type` is part of the signature, so the client must send the same
+    one it asked to sign.
 
 ---
 

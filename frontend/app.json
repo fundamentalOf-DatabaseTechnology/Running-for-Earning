@@ -55,6 +55,12 @@
           "cameraPermission": "Allow Running for Earning to use the camera to scan runner QR codes.",
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Running for Earning to open your photos so you can add event pictures."
+        }
       ]
     ]
   }

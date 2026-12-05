@@ -3,10 +3,13 @@ const mongoose = require('mongoose');
 const Organization = require('../models/Organization');
 const OrganizationMember = require('../models/OrganizationMember');
 const { requireAuth, requireRole } = require('../middleware/auth');
+const { isOrganizationOwner } = require('../utils/organizationRoles');
 
 const router = express.Router();
 
 const DECISION_STATUSES = ['approved', 'rejected'];
+// Owners cannot hand out ownership; the role endpoint only moves members between these.
+const ASSIGNABLE_ORG_ROLES = ['member', 'manager'];
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
 
@@ -25,6 +28,7 @@ const toMemberPayload = (member) => {
     return {
       _id: member._id,
       status: member.status,
+      orgRole: member.orgRole ?? 'member',
       joinedAt: member.joinedAt,
       userId: user
     };
@@ -33,6 +37,7 @@ const toMemberPayload = (member) => {
   return {
     _id: member._id,
     status: member.status,
+    orgRole: member.orgRole ?? 'member',
     joinedAt: member.joinedAt,
     userId: {
       _id: user._id,
@@ -98,7 +103,8 @@ router.post('/', requireAuth, requireRole('admin', 'third_party'), async (req, r
     await OrganizationMember.create({
       organizationId: organization._id,
       userId: req.user._id,
-      status: 'approved'
+      status: 'approved',
+      orgRole: 'owner'
     });
 
     return res.status(201).json({ organization });
@@ -141,7 +147,8 @@ router.get('/:id', requireAuth, async (req, res) => {
     return res.json({
       organization,
       members: members.map(toMemberPayload),
-      myStatus: myMembership?.status ?? null
+      myStatus: myMembership?.status ?? null,
+      myOrgRole: myMembership?.orgRole ?? null
     });
   } catch (err) {
     console.error('Get organization error:', err);
@@ -272,6 +279,57 @@ router.put('/:id/requests/:memberId', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Review join request error:', err);
     return res.status(500).json({ message: 'Failed to update membership request' });
+  }
+});
+
+// PUT /api/organizations/:id/members/:memberId/role — owner (or global admin) promotes/demotes.
+router.put('/:id/members/:memberId/role', requireAuth, async (req, res) => {
+  const { orgRole } = req.body || {};
+
+  if (!isValidId(req.params.id) || !isValidId(req.params.memberId)) {
+    return res.status(400).json({ message: 'Invalid organization or member id' });
+  }
+
+  if (!ASSIGNABLE_ORG_ROLES.includes(orgRole)) {
+    return res.status(400).json({ message: 'orgRole must be "member" or "manager"' });
+  }
+
+  try {
+    const organization = await Organization.findById(req.params.id).select('_id');
+
+    if (!organization) {
+      return res.status(404).json({ message: 'Organization not found' });
+    }
+
+    const isGlobalAdmin = req.user.role === 'admin';
+    if (!isGlobalAdmin && !(await isOrganizationOwner(organization._id, req.user._id))) {
+      return res
+        .status(403)
+        .json({ message: 'Only the organization owner or an admin can change member roles' });
+    }
+
+    const member = await OrganizationMember.findOne({
+      _id: req.params.memberId,
+      organizationId: organization._id
+    });
+
+    if (!member) {
+      return res.status(404).json({ message: 'Member not found in this organization' });
+    }
+
+    // The owner keeps the club administrable: their role can never be reassigned.
+    if (member.orgRole === 'owner') {
+      return res.status(400).json({ message: 'The organization owner role cannot be changed' });
+    }
+
+    member.orgRole = orgRole;
+    await member.save();
+    await member.populate('userId', 'username email avatarUrl');
+
+    return res.json({ member: toMemberPayload(member) });
+  } catch (err) {
+    console.error('Update member role error:', err);
+    return res.status(500).json({ message: 'Failed to update the member role' });
   }
 });
 

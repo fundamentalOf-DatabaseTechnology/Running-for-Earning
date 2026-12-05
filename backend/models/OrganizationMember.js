@@ -19,6 +19,12 @@ const organizationMemberSchema = new mongoose.Schema(
       enum: ['pending', 'approved', 'rejected'],
       default: 'pending'
     },
+    // Role inside this organization (independent of the global User.role).
+    orgRole: {
+      type: String,
+      enum: ['member', 'manager', 'owner'],
+      default: 'member'
+    },
     joinedAt: {
       type: Date,
       default: Date.now

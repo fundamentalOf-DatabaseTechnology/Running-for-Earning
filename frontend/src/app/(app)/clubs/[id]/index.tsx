@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -22,8 +23,10 @@ import {
   fetchOrganization,
   joinOrganization,
   leaveOrganization,
+  updateOrganizationMemberRole,
   type OrganizationDetail,
   type OrganizationMemberInfo,
+  type OrgRole,
 } from '@/services/api';
 
 type Banner = { type: 'success' | 'error'; message: string };
@@ -43,6 +46,9 @@ export default function ClubDetailScreen() {
   const [isActing, setIsActing] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [manageTarget, setManageTarget] = useState<OrganizationMemberInfo | null>(null);
+  const [isUpdatingRole, setIsUpdatingRole] = useState(false);
+  const [roleError, setRoleError] = useState<string | null>(null);
 
   const reload = useCallback(
     async (mode: 'initial' | 'refresh' | 'silent' = 'silent') => {
@@ -135,6 +141,48 @@ export default function ClubDetailScreen() {
     }
   };
 
+  const closeManageRoles = () => {
+    if (isUpdatingRole) return;
+    setManageTarget(null);
+    setRoleError(null);
+  };
+
+  const handleChangeRole = async (
+    member: OrganizationMemberInfo,
+    orgRole: Extract<OrgRole, 'member' | 'manager'>
+  ) => {
+    if (isUpdatingRole) return;
+
+    setIsUpdatingRole(true);
+    setRoleError(null);
+    setBanner(null);
+
+    try {
+      const updated = await updateOrganizationMemberRole(token, orgId, member.id, orgRole);
+      await reload();
+      setManageTarget(null);
+      setBanner({
+        type: 'success',
+        message: t('clubs.roleUpdated', {
+          name: updated.username || member.username,
+          role: t(`clubs.roles.${updated.orgRole}`),
+        }),
+      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError && err.status === 403
+          ? t('clubs.roleForbidden')
+          : err instanceof ApiError && err.status === 400
+            ? t('clubs.roleOwnerLocked')
+            : err instanceof Error && err.message
+              ? err.message
+              : t('clubs.roleUpdateFailed');
+      setRoleError(message);
+    } finally {
+      setIsUpdatingRole(false);
+    }
+  };
+
   const myId = user?._id ?? user?.id ?? '';
 
   if (isLoading) {
@@ -176,6 +224,7 @@ export default function ClubDetailScreen() {
   const isCreator = Boolean(myId && organization.creatorId === myId);
   const canManage = user?.role === 'admin' || isCreator;
   const canRequest = user?.role === 'runner' && !isMember && !isPending;
+  const canManageRoles = detail.myOrgRole === 'owner' || user?.role === 'admin';
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -371,11 +420,124 @@ export default function ClubDetailScreen() {
           </View>
         ) : (
           detail.members.map((member) => (
-            <MemberRow key={member.id} member={member} colors={colors} />
+            <MemberRow
+              key={member.id}
+              member={member}
+              colors={colors}
+              roleLabel={t(`clubs.roles.${member.orgRole}`)}
+              canManageRole={
+                canManageRoles && member.userId !== myId && member.orgRole !== 'owner'
+              }
+              manageLabel={t('clubs.manageRoles')}
+              onManage={() => {
+                setRoleError(null);
+                setManageTarget(member);
+              }}
+            />
           ))
         )}
       </ScrollView>
       </PageFadeIn>
+
+      <Modal
+        visible={manageTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeManageRoles}
+      >
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            style={styles.sheetDismiss}
+            onPress={closeManageRoles}
+            accessibilityRole="button"
+            accessibilityLabel={t('clubs.cancel')}
+          />
+          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>
+              {t('clubs.manageRolesTitle')}
+            </Text>
+
+            {manageTarget ? (
+              <>
+                <View style={styles.sheetMember}>
+                  <Text style={[styles.sheetMemberName, { color: colors.text }]} numberOfLines={1}>
+                    {manageTarget.username}
+                  </Text>
+                  <RoleBadge
+                    role={manageTarget.orgRole}
+                    label={t(`clubs.roles.${manageTarget.orgRole}`)}
+                    colors={colors}
+                  />
+                </View>
+
+                <Text style={[styles.sheetBody, { color: colors.muted }]}>
+                  {manageTarget.orgRole === 'manager'
+                    ? t('clubs.demoteHint')
+                    : t('clubs.promoteHint')}
+                </Text>
+
+                {roleError ? (
+                  <View style={[styles.sheetError, { backgroundColor: colors.dangerSoft }]}>
+                    <Ionicons name="alert-circle" size={16} color={colors.danger} />
+                    <Text style={[styles.sheetErrorText, { color: colors.danger }]}>{roleError}</Text>
+                  </View>
+                ) : null}
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.sheetPrimary,
+                    { backgroundColor: colors.accent },
+                    (pressed || isUpdatingRole) && styles.pressed,
+                    isUpdatingRole && styles.disabled,
+                  ]}
+                  onPress={() =>
+                    handleChangeRole(
+                      manageTarget,
+                      manageTarget.orgRole === 'manager' ? 'member' : 'manager'
+                    )
+                  }
+                  disabled={isUpdatingRole}
+                  accessibilityRole="button"
+                >
+                  {isUpdatingRole ? (
+                    <ActivityIndicator size="small" color={colors.onAccent} />
+                  ) : (
+                    <Ionicons
+                      name={
+                        manageTarget.orgRole === 'manager'
+                          ? 'arrow-down-circle-outline'
+                          : 'arrow-up-circle-outline'
+                      }
+                      size={18}
+                      color={colors.onAccent}
+                    />
+                  )}
+                  <Text style={[styles.sheetPrimaryText, { color: colors.onAccent }]}>
+                    {manageTarget.orgRole === 'manager'
+                      ? t('clubs.demoteToMember')
+                      : t('clubs.promoteToManager')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.sheetCancel,
+                    { borderColor: colors.border },
+                    (pressed || isUpdatingRole) && styles.pressed,
+                  ]}
+                  onPress={closeManageRoles}
+                  disabled={isUpdatingRole}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.sheetCancelText, { color: colors.text }]}>
+                    {t('clubs.cancel')}
+                  </Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -383,32 +545,86 @@ export default function ClubDetailScreen() {
 type MemberRowProps = {
   member: OrganizationMemberInfo;
   colors: ThemeColors;
+  roleLabel: string;
+  canManageRole: boolean;
+  manageLabel: string;
+  onManage: () => void;
 };
 
-function MemberRow({ member, colors }: MemberRowProps) {
+function MemberRow({
+  member,
+  colors,
+  roleLabel,
+  canManageRole,
+  manageLabel,
+  onManage,
+}: MemberRowProps) {
   return (
-    <PressableScale
-      scaleTo={0.98}
-      style={styles.memberRow}
-      onPress={() => router.push(`/(app)/profile/${member.userId}`)}
-      disabled={!member.userId}
-      accessibilityRole="button"
-      accessibilityLabel={member.username}
-    >
-      {member.avatarUrl ? (
-        <Image source={{ uri: member.avatarUrl }} style={styles.avatar} resizeMode="cover" />
+    <View style={styles.memberRow}>
+      <PressableScale
+        scaleTo={0.98}
+        style={styles.memberMain}
+        onPress={() => router.push(`/(app)/profile/${member.userId}`)}
+        disabled={!member.userId}
+        accessibilityRole="button"
+        accessibilityLabel={member.username}
+      >
+        {member.avatarUrl ? (
+          <Image source={{ uri: member.avatarUrl }} style={styles.avatar} resizeMode="cover" />
+        ) : (
+          <View style={[styles.avatar, styles.avatarPlaceholder, { backgroundColor: colors.accentSoft }]}>
+            <Text style={[styles.avatarInitial, { color: colors.accent }]}>
+              {member.username.slice(0, 1).toUpperCase()}
+            </Text>
+          </View>
+        )}
+        <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>
+          {member.username}
+        </Text>
+      </PressableScale>
+
+      <RoleBadge role={member.orgRole} label={roleLabel} colors={colors} />
+
+      {canManageRole ? (
+        <Pressable
+          style={({ pressed }) => [
+            styles.manageButton,
+            { backgroundColor: colors.cardMuted, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
+          onPress={onManage}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`${manageLabel}: ${member.username}`}
+        >
+          <Ionicons name="shield-outline" size={16} color={colors.accent} />
+        </Pressable>
       ) : (
-        <View style={[styles.avatar, styles.avatarPlaceholder, { backgroundColor: colors.accentSoft }]}>
-          <Text style={[styles.avatarInitial, { color: colors.accent }]}>
-            {member.username.slice(0, 1).toUpperCase()}
-          </Text>
-        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.muted} />
       )}
-      <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>
-        {member.username}
-      </Text>
-      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
-    </PressableScale>
+    </View>
+  );
+}
+
+type RoleBadgeProps = {
+  role: OrgRole;
+  label: string;
+  colors: ThemeColors;
+};
+
+/** Owner is solid, manager tinted, member quiet — all from theme tokens. */
+function RoleBadge({ role, label, colors }: RoleBadgeProps) {
+  const palette =
+    role === 'owner'
+      ? { backgroundColor: colors.accent, borderColor: colors.accent, color: colors.onAccent }
+      : role === 'manager'
+        ? { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft, color: colors.accent }
+        : { backgroundColor: colors.cardMuted, borderColor: colors.border, color: colors.muted };
+
+  return (
+    <View style={[styles.roleBadge, { backgroundColor: palette.backgroundColor, borderColor: palette.borderColor }]}>
+      <Text style={[styles.roleBadgeText, { color: palette.color }]}>{label}</Text>
+    </View>
   );
 }
 
@@ -634,9 +850,86 @@ const styles = StyleSheet.create({
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     paddingVertical: 8,
   },
+  memberMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 44,
+  },
+  roleBadge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+  },
+  roleBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  manageButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  sheetDismiss: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 18,
+    gap: 12,
+  },
+  sheetTitle: { fontSize: 17, fontWeight: '700' },
+  sheetMember: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sheetMemberName: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
+  sheetBody: { fontSize: 13, lineHeight: 18 },
+  sheetError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 10,
+    padding: 10,
+  },
+  sheetErrorText: { flex: 1, fontSize: 12, lineHeight: 17 },
+  sheetPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 13,
+    paddingVertical: 13,
+  },
+  sheetPrimaryText: { fontSize: 15, fontWeight: '700' },
+  sheetCancel: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 11,
+  },
+  sheetCancelText: { fontSize: 14, fontWeight: '600' },
   avatar: {
     width: 38,
     height: 38,

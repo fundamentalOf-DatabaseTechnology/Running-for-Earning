@@ -17,6 +17,7 @@ clubs, events, a social feed, and an admin back office.
 - Dashboard with totals, recent runs, and activity detail with map + splits
 - Earn 20 points per kilometre; redeem rewards with voucher codes
 - Discover clubs (request to join), browse and register for events, view "my events"
+- Direct-message other runners and organisers 1-on-1
 - Health-profile onboarding on first login (age, gender, weight, height, weekly km goal)
 - Achievements screen with earned badges; personal QR code for organizer check-in
 - Public runner profiles (bio, avatar, stats, health profile, badges) with a follow/unfollow graph,
@@ -26,7 +27,9 @@ clubs, events, a social feed, and an admin back office.
 
 **Third party (partner)**
 - Product management (create rewards, stock, points cost)
-- Host clubs and events
+- Host clubs and events — club owners and managers can publish events for their
+  club; the club page badges every member Owner / Manager / Member and lets the
+  owner promote or demote them
 
 **Admin**
 - Platform statistics dashboard
@@ -68,6 +71,13 @@ Create `backend/.env` (gitignored — never commit it):
 MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/<db>?retryWrites=true&w=majority
 JWT_SECRET=replace-with-a-long-random-string
 PORT=5000
+
+# optional: event photo uploads (see "Event photos" below)
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_BUCKET_NAME=
+R2_PUBLIC_URL=
 ```
 
 ```powershell
@@ -83,6 +93,10 @@ npm install
 npx expo start          # Expo Go / device
 npx expo start --web    # browser on http://localhost:8081
 ```
+
+Set `EXPO_PUBLIC_API_URL` in `frontend/.env` to pin the API origin (staging,
+tunnel, production); see `frontend/.env.example`. Leave it unset and the app
+derives the host automatically.
 
 The API origin resolves automatically (`frontend/src/services/api.ts`): the page
 hostname on web, Expo's `hostUri` on a device, with `LAN_IP_FALLBACK` as a last
@@ -124,6 +138,7 @@ rebuilds their ledger, so the balance always matches the runs shown.
 | `node scripts/migrate-legacy-points.js` | One-off: legacy `User.points` → `PointLedger` |
 | `node scripts/backfill-redemptions.js` | One-off: voucher codes + idempotency keys on old redemptions |
 | `node scripts/backfill-ledger-chain.js` | One-off: hash existing ledger rows |
+| `node scripts/backfill-org-owners.js` | One-off: make each club's creator its `owner` |
 
 Quality gates (frontend):
 
@@ -148,11 +163,50 @@ Base URL `http://localhost:5000`. All routes below require
 | Organizer | `POST /api/organizer/scan-user` (event check-in + badge) |
 | Activities | `POST /api/activities`, `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
 | Feed | `GET /api/feed?page=1&limit=10&filter=following\|global` (default `following`: people you follow + your own runs) |
+| Chat | `POST /api/chats`, `GET /api/chats`, `GET|POST /api/chats/:chatId/messages` (1-on-1 direct messages) |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
 | Ledger | `GET /api/ledger/verify` (admins may add `?userId=`) |
-| Clubs | `GET|POST /api/organizations`, `GET /api/organizations/:id`, `POST /api/organizations/:id/join`, `GET /api/organizations/:id/requests`, `PUT /api/organizations/:id/requests/:memberId`, `DELETE /api/organizations/:id/leave` |
+| Clubs | `GET|POST /api/organizations`, `GET /api/organizations/:id`, `POST /api/organizations/:id/join`, `GET /api/organizations/:id/requests`, `PUT /api/organizations/:id/requests/:memberId`, `PUT /api/organizations/:id/members/:memberId/role`, `DELETE /api/organizations/:id/leave` |
 | Events | `GET|POST /api/events`, `GET /api/events/my`, `GET /api/events/:id`, `POST|DELETE /api/events/:id/register` |
+| Event media | `POST /api/events/:id/photos/presign`, `POST /api/events/:id/photos/confirm`, `PUT /api/events/:id/location` |
 | Admin | `GET /api/admin/users`, `PUT /api/admin/users/:id/role`, `PUT /api/admin/users/:id/ban`, `DELETE /api/admin/users/:id`, `GET /api/admin/stats` |
+
+---
+
+## Event photos (Cloudflare R2)
+
+Uploads go **direct to R2**: the API only signs a short-lived `PUT` URL, so no
+image ever passes through Express.
+
+1. `POST /api/events/:id/photos/presign` `{ fileName, contentType }` ?
+   `{ uploadUrl, fileUrl, key, expiresIn: 900 }` (image types only)
+2. the client `PUT`s the file to `uploadUrl` with the same `Content-Type`
+3. `POST /api/events/:id/photos/confirm` `{ fileUrl }` stores the reference; the
+   first photo becomes `coverPhotoUrl` until one is chosen explicitly
+
+What the server needs (all five are required, otherwise presign answers `503`):
+
+| Variable | Where to get it |
+| --- | --- |
+| `R2_ACCOUNT_ID` | R2 overview page ? the S3 endpoint is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `R2_ACCESS_KEY_ID` | R2 ? *Manage API tokens* ? create a token with **Object Read & Write**, scoped to the bucket |
+| `R2_SECRET_ACCESS_KEY` | same token (shown once) |
+| `R2_BUCKET_NAME` | the bucket name |
+| `R2_PUBLIC_URL` | public access URL: the `r2.dev` subdomain or a custom domain (**public access must be enabled**) |
+
+The bucket also needs a CORS rule allowing `PUT` (plus `GET`/`HEAD`) from the
+Expo web origin ? `init.cors.json` in the backend is a ready-to-upload example.
+
+Event coordinates are stored as GeoJSON (`[longitude, latitude]`) behind a
+sparse `2dsphere` index, so `PUT /api/events/:id/location` (creator or admin)
+enables "events near me" queries.
+
+In the app, `src/lib/eventPhotos.ts` runs that three-step flow from the event
+detail screen (*Add Photo*) and from the create form (cover photo). The upload
+is a plain `XMLHttpRequest`, so the native file URI is streamed without a
+base64 round-trip and progress can be shown. The detail screen renders the pin
+with `EventMap` (native map; coordinate card + OpenStreetMap link on web) and a
+tap-to-enlarge gallery.
 
 ---
 
@@ -164,13 +218,14 @@ backend/
   middleware/auth.js   requireAuth + requireRole (JWT, ban enforcement)
   models/              User, Activity, PointLedger, Product, Redemption,
                        Organization, OrganizationMember, Event, EventParticipant,
-                       Reaction, Comment, Badge, UserBadge
+                       Reaction, Comment, Badge, UserBadge, Chat, Message
   routes/              auth, users, activities, products, redemptions,
                        organizations, events, feed, comments, ledger,
-                       organizer, admin
+                       organizer, admin, chats
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
   utils/ledger.js      getBalance / getBalances
   utils/badges.js      default badge catalogue helper (Event Participant)
+  utils/r2Client.js    Cloudflare R2 client + presigned PUT URLs
   scripts/             seeds, one-off migrations, redemption/ledger check
 
 frontend/
@@ -181,9 +236,10 @@ frontend/
     (app)/             clubs, events, activities, comments, track-run, log-run,
                        redemptions, achievements, my-qr, scanner, profile/[id],
                        profile/edit, profile/connections, admin, third-party
-  src/components/      AuthShell, BrandSplash, RouteMap, animations
+  src/components/      AuthShell, BrandSplash, RouteMap, EventMap, animations
   src/services/api.ts  the only network layer (typed fetchers, ApiError)
-  src/lib/             auth context, storage, theme, formatters, validation, geo
+  src/lib/             auth context, storage, theme, formatters, validation, geo,
+                       eventPhotos (pick + presign/upload/confirm)
   src/i18n/            provider + en.json / de.json
   assets/              bolt icon, light/dark splash marks, favicon
 ```

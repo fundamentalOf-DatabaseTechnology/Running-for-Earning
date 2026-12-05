@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
 /**
  * Host of the machine running the backend.
@@ -24,7 +25,10 @@ function resolveApiHost(): string {
   return LAN_IP_FALLBACK;
 }
 
-export const API_BASE_URL = `http://${resolveApiHost()}:5000`;
+/** Set `EXPO_PUBLIC_API_URL` to pin the API origin (staging, tunnels, prod). */
+const ENV_API_URL = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+
+export const API_BASE_URL = ENV_API_URL || `http://${resolveApiHost()}:5000`;
 
 export type Role = 'admin' | 'runner' | 'third_party';
 
@@ -121,6 +125,7 @@ export type LogActivityResult = {
 };
 
 export type MembershipStatus = 'pending' | 'approved' | 'rejected';
+export type OrgRole = 'member' | 'manager' | 'owner';
 
 export type OrganizationSummary = {
   id: string;
@@ -136,6 +141,7 @@ export type OrganizationMemberInfo = {
   id: string;
   userId: string;
   status: MembershipStatus;
+  orgRole: OrgRole;
   joinedAt: string;
   username: string;
   avatarUrl: string | null;
@@ -145,6 +151,7 @@ export type OrganizationDetail = {
   organization: OrganizationSummary;
   members: OrganizationMemberInfo[];
   myStatus: MembershipStatus | null;
+  myOrgRole: OrgRole | null;
 };
 
 export type NewOrganization = {
@@ -392,6 +399,7 @@ type OrganizationPayload = {
 type MemberPayload = {
   _id: string;
   status: MembershipStatus;
+  orgRole?: OrgRole;
   joinedAt: string;
   userId?: string | { _id?: string; username?: string; avatarUrl?: string | null };
 };
@@ -421,6 +429,7 @@ function toMemberInfo(member: MemberPayload): OrganizationMemberInfo {
     id: member._id,
     userId: user?._id ?? '',
     status: member.status,
+    orgRole: member.orgRole ?? 'member',
     joinedAt: member.joinedAt,
     username: user?.username ?? '',
     avatarUrl: user?.avatarUrl ?? null,
@@ -447,6 +456,7 @@ export async function fetchOrganization(
     organization: OrganizationPayload;
     members?: MemberPayload[];
     myStatus?: MembershipStatus | null;
+    myOrgRole?: OrgRole | null;
   }>(`/api/organizations/${id}`, token);
 
   const members = (data.members ?? []).map(toMemberInfo);
@@ -458,6 +468,7 @@ export async function fetchOrganization(
     organization: { ...organization, memberCount: data.organization.memberCount ?? members.length },
     members,
     myStatus: data.myStatus ?? null,
+    myOrgRole: data.myOrgRole ?? null,
   };
 }
 
@@ -502,12 +513,39 @@ export function decideJoinRequest(
   return putJson(`/api/organizations/${id}/requests/${memberId}`, { status }, token);
 }
 
+/** Owner-only: move a member between "member" and "manager". */
+export async function updateOrganizationMemberRole(
+  token: string | null | undefined,
+  organizationId: string,
+  memberId: string,
+  orgRole: Extract<OrgRole, 'member' | 'manager'>
+): Promise<OrganizationMemberInfo> {
+  const data = await putJson<{ member: MemberPayload }>(
+    `/api/organizations/${organizationId}/members/${memberId}/role`,
+    { orgRole },
+    token
+  );
+
+  return toMemberInfo(data.member);
+}
+
 export function leaveOrganization(
   token: string | null | undefined,
   id: string
 ): Promise<unknown> {
   return delJson(`/api/organizations/${id}/leave`, token);
 }
+
+export type EventCoordinates = {
+  latitude: number;
+  longitude: number;
+};
+
+export type EventPhoto = {
+  url: string;
+  uploadedBy: string;
+  createdAt: string | null;
+};
 
 export type EventSummary = {
   id: string;
@@ -522,6 +560,9 @@ export type EventSummary = {
   maxParticipants: number;
   participantCount: number;
   isRegistered: boolean;
+  coverPhotoUrl: string | null;
+  photos: EventPhoto[];
+  locationCoordinates: EventCoordinates | null;
 };
 
 export type EventParticipantInfo = {
@@ -549,7 +590,45 @@ type EventPayload = {
   maxParticipants?: number;
   participantCount?: number;
   isRegistered?: boolean;
+  coverPhotoUrl?: string | null;
+  photos?: {
+    url?: string;
+    uploadedBy?: string | { _id?: string };
+    createdAt?: string | null;
+  }[];
+  locationCoordinates?: {
+    type?: string;
+    coordinates?: number[] | null;
+  } | null;
 };
+
+/** GeoJSON stores [longitude, latitude]; the app works with lat/lng objects. */
+function toCoordinates(
+  geo: EventPayload['locationCoordinates']
+): EventCoordinates | null {
+  const values = geo?.coordinates;
+  if (!Array.isArray(values) || values.length !== 2) return null;
+
+  const [longitude, latitude] = values;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+
+  return { latitude, longitude };
+}
+
+function toEventPhotos(photos: EventPayload['photos']): EventPhoto[] {
+  return (photos ?? []).flatMap((photo) => {
+    if (!photo?.url) return [];
+    const uploader = typeof photo.uploadedBy === 'object' ? photo.uploadedBy?._id : photo.uploadedBy;
+
+    return [
+      {
+        url: photo.url,
+        uploadedBy: uploader ?? '',
+        createdAt: photo.createdAt ?? null,
+      },
+    ];
+  });
+}
 
 function toEventSummary(event: EventPayload): EventSummary {
   const org = event.organizationId && typeof event.organizationId === 'object' ? event.organizationId : null;
@@ -569,6 +648,9 @@ function toEventSummary(event: EventPayload): EventSummary {
     maxParticipants: event.maxParticipants ?? 0,
     participantCount: event.participantCount ?? 0,
     isRegistered: event.isRegistered ?? false,
+    coverPhotoUrl: event.coverPhotoUrl ?? null,
+    photos: toEventPhotos(event.photos),
+    locationCoordinates: toCoordinates(event.locationCoordinates),
   };
 }
 
@@ -639,6 +721,99 @@ export function cancelEventRegistration(
   id: string
 ): Promise<unknown> {
   return delJson(`/api/events/${id}/register`, token);
+}
+
+export type PresignedUpload = {
+  uploadUrl: string;
+  fileUrl: string;
+  key: string;
+  expiresIn: number;
+};
+
+export type ConfirmPhotoResult = {
+  success: boolean;
+  photo: EventPhoto;
+  coverPhotoUrl: string | null;
+  photoCount: number;
+};
+
+/** Asks the API for a short-lived URL the device uploads the image to. */
+export function presignEventPhoto(
+  token: string | null | undefined,
+  eventId: string,
+  input: { fileName: string; contentType: string }
+): Promise<PresignedUpload> {
+  return postJson(`/api/events/${eventId}/photos/presign`, input, token);
+}
+
+/** Records an uploaded image so it shows up in the gallery. */
+export function confirmEventPhoto(
+  token: string | null | undefined,
+  eventId: string,
+  fileUrl: string
+): Promise<ConfirmPhotoResult> {
+  return postJson(`/api/events/${eventId}/photos/confirm`, { fileUrl }, token);
+}
+
+export function updateEventLocation(
+  token: string | null | undefined,
+  eventId: string,
+  coordinates: EventCoordinates
+): Promise<unknown> {
+  return request(`/api/events/${eventId}/location`, {
+    method: 'PUT',
+    body: coordinates,
+    token,
+  });
+}
+
+export type UploadFile = {
+  uri: string;
+  fileName: string;
+  contentType: string;
+};
+
+/**
+ * PUTs a local file straight to R2 with XMLHttpRequest. On native the file URI
+ * is streamed natively (no base64 round-trip), which keeps large photos off the
+ * JS heap; on web the `blob:` URI is uploaded as a Blob for the same reason.
+ */
+export function uploadToPresignedUrl(
+  uploadUrl: string,
+  file: UploadFile,
+  onProgress?: (fraction: number) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl);
+    xhr.setRequestHeader('Content-Type', file.contentType);
+
+    xhr.upload.onprogress = (progress) => {
+      if (onProgress && progress.lengthComputable && progress.total > 0) {
+        onProgress(progress.loaded / progress.total);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+        return;
+      }
+      reject(new ApiError(`Upload failed with status ${xhr.status}`, xhr.status));
+    };
+    xhr.onerror = () => reject(new ApiError('Cannot reach the upload URL', 0));
+    xhr.onabort = () => reject(new ApiError('Upload cancelled', 0));
+
+    if (Platform.OS === 'web') {
+      fetch(file.uri)
+        .then((response) => response.blob())
+        .then((blob) => xhr.send(blob))
+        .catch(() => reject(new ApiError('Cannot read the selected image', 0)));
+      return;
+    }
+
+    xhr.send({ uri: file.uri, name: file.fileName, type: file.contentType } as unknown as Blob);
+  });
 }
 
 export type ReactionType = 'like' | 'clap' | 'fire';

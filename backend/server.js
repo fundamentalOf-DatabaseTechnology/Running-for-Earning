@@ -15,6 +15,7 @@ const commentRoutes = require('./routes/comments');
 const ledgerRoutes = require('./routes/ledger');
 const organizerRoutes = require('./routes/organizer');
 const adminRoutes = require('./routes/admin');
+const chatRoutes = require('./routes/chats');
 
 const app = express();
 app.use(cors());
@@ -32,6 +33,7 @@ app.use('/api/comments', commentRoutes);
 app.use('/api/ledger', ledgerRoutes);
 app.use('/api/organizer', organizerRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/chats', chatRoutes);
 
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 

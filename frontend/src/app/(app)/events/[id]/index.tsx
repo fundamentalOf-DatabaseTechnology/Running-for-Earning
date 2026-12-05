@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -15,7 +16,9 @@ import {
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { PageFadeIn, PressableScale } from '@/components/animations';
+import EventMap from '@/components/EventMap';
 import { useAuth } from '@/lib/auth';
+import { pickImageFromLibrary, uploadEventPhoto } from '@/lib/eventPhotos';
 import { formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import {
@@ -30,11 +33,11 @@ import {
 type Banner = { type: 'success' | 'error'; message: string };
 
 export default function EventDetailScreen() {
-  const params = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; notice?: string }>();
   const eventId = Array.isArray(params.id) ? params.id[0] : params.id;
 
   const { user, token } = useAuth();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { t, language } = useI18n();
 
   const [detail, setDetail] = useState<EventDetail | null>(null);
@@ -42,8 +45,15 @@ export default function EventDetailScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isActing, setIsActing] = useState(false);
-  const [banner, setBanner] = useState<Banner | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(() =>
+    params.notice === 'mediaFailed'
+      ? { type: 'error', message: t('events.mediaFailed') }
+      : null
+  );
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [photoViewer, setPhotoViewer] = useState<string | null>(null);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   const reload = useCallback(async () => {
     const next = await fetchEvent(token, eventId);
@@ -118,6 +128,42 @@ export default function EventDetailScreen() {
       setBanner({ type: 'error', message: describeError(err) });
     } finally {
       setIsActing(false);
+    }
+  };
+
+  const handleAddPhoto = async () => {
+    if (isUploadingPhoto) return;
+
+    setBanner(null);
+
+    try {
+      const picked = await pickImageFromLibrary();
+
+      if (picked.status === 'cancelled') return;
+      if (picked.status === 'denied') {
+        setBanner({ type: 'error', message: t('events.photoPermission') });
+        return;
+      }
+
+      setIsUploadingPhoto(true);
+      setUploadProgress(0);
+
+      await uploadEventPhoto(token, eventId, picked.image, setUploadProgress);
+      await reload();
+      setBanner({ type: 'success', message: t('events.photoAdded') });
+    } catch (err) {
+      const message =
+        err instanceof ApiError && err.status === 503
+          ? t('events.photoUnavailable')
+          : err instanceof ApiError && err.status === 409
+            ? t('events.photoLimit')
+            : err instanceof Error && err.message
+              ? err.message
+              : t('events.photoFailed');
+      setBanner({ type: 'error', message });
+    } finally {
+      setIsUploadingPhoto(false);
+      setUploadProgress(0);
     }
   };
 
@@ -361,6 +407,82 @@ export default function EventDetailScreen() {
           </View>
         ) : null}
 
+        {event.locationCoordinates ? (
+          <>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t('events.locationTitle')}
+            </Text>
+            <EventMap
+              coordinates={event.locationCoordinates}
+              accentColor={colors.accent}
+              isDark={isDark}
+              title={event.location}
+              label={event.location}
+              sublabel={event.title}
+              openLabel={t('events.openInMaps')}
+            />
+          </>
+        ) : null}
+
+        <View style={styles.galleryHeader}>
+          <Text style={[styles.sectionTitle, styles.galleryTitle, { color: colors.text }]}>
+            {t('events.galleryTitle')}
+          </Text>
+          <PressableScale
+            scaleTo={0.94}
+            style={[
+              styles.addPhotoButton,
+              { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+              isUploadingPhoto && styles.disabled,
+            ]}
+            onPress={handleAddPhoto}
+            disabled={isUploadingPhoto}
+            accessibilityRole="button"
+            accessibilityLabel={t('events.addPhoto')}
+          >
+            {isUploadingPhoto ? (
+              <ActivityIndicator size="small" color={colors.accent} />
+            ) : (
+              <Ionicons name="camera-outline" size={16} color={colors.accent} />
+            )}
+            <Text style={[styles.addPhotoText, { color: colors.accent }]}>
+              {isUploadingPhoto
+                ? t('events.photoUploading', {
+                    percent: Math.round(uploadProgress * 100),
+                  })
+                : t('events.addPhoto')}
+            </Text>
+          </PressableScale>
+        </View>
+
+        {event.photos.length === 0 ? (
+          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Ionicons name="images-outline" size={22} color={colors.muted} />
+            <Text style={[styles.emptyText, { color: colors.muted }]}>
+              {t('events.galleryEmpty')}
+            </Text>
+          </View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.galleryRow}
+          >
+            {event.photos.map((photo) => (
+              <PressableScale
+                key={photo.url}
+                scaleTo={0.96}
+                style={styles.photoCard}
+                onPress={() => setPhotoViewer(photo.url)}
+                accessibilityRole="imagebutton"
+                accessibilityLabel={t('events.viewGallery')}
+              >
+                <Image source={{ uri: photo.url }} style={styles.photo} resizeMode="cover" />
+              </PressableScale>
+            ))}
+          </ScrollView>
+        )}
+
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           {t('events.participantsTitle')}
         </Text>
@@ -378,6 +500,27 @@ export default function EventDetailScreen() {
         )}
       </ScrollView>
       </PageFadeIn>
+
+      <Modal
+        visible={photoViewer !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhotoViewer(null)}
+      >
+        <View style={styles.viewerBackdrop}>
+          <Pressable
+            style={({ pressed }) => [styles.viewerClose, pressed && styles.pressed]}
+            onPress={() => setPhotoViewer(null)}
+            accessibilityRole="button"
+            accessibilityLabel={t('events.closeGallery')}
+          >
+            <Ionicons name="close" size={22} color="#ffffff" />
+          </Pressable>
+          {photoViewer ? (
+            <Image source={{ uri: photoViewer }} style={styles.viewerImage} resizeMode="contain" />
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -500,7 +643,49 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.6 },
   sectionTitle: { fontSize: 18, fontWeight: '700', marginTop: 28, marginBottom: 12 },
-  emptyCard: { borderRadius: 16, borderWidth: 1, padding: 20, alignItems: 'center' },
+  galleryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 28,
+    marginBottom: 12,
+  },
+  galleryTitle: { marginTop: 0, marginBottom: 0 },
+  addPhotoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minHeight: 36,
+  },
+  addPhotoText: { fontSize: 12, fontWeight: '700' },
+  galleryRow: { gap: 12, paddingBottom: 4 },
+  photoCard: { borderRadius: 16, overflow: 'hidden' },
+  photo: { width: 148, height: 148, borderRadius: 16 },
+  viewerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  viewerClose: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewerImage: { width: '100%', height: '80%' },
+  emptyCard: { borderRadius: 16, borderWidth: 1, padding: 20, alignItems: 'center', gap: 8 },
   emptyText: { fontSize: 13 },
   participantRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   avatar: { width: 38, height: 38, borderRadius: 19 },

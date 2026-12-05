@@ -476,7 +476,8 @@ async function main() {
     await OrganizationMember.create({
       organizationId: (await Organization.findOne())._id,
       userId: organizer._id,
-      status: 'approved'
+      status: 'approved',
+      orgRole: 'owner'
     });
     console.log('Created demo club "Rhein Runners"');
   }
