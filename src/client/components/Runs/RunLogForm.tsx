@@ -261,7 +261,7 @@ function SuccessView({
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h3 ref={headingRef} tabIndex={-1} role="status" className="font-mono text-2xl font-extrabold text-emerald-600 focus:outline-none">
+        <h3 ref={headingRef} tabIndex={-1} className="font-mono text-2xl font-extrabold text-emerald-600 focus:outline-none">
           +{formatPoints(result.run.points_awarded)} PTS credited
         </h3>
         <p className="text-xs text-slate-500">Nice run! Your points are already in your balance.</p>
