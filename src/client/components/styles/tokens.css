@@ -1,0 +1,95 @@
+/*
+ * Running & Earning design tokens (Doc §7 `tokens.css`).
+ * Import once from the client entry (main.tsx), after the stylesheet that holds
+ * the Tailwind directives:  import './index.css'; import './components/styles/tokens.css';
+ * Values mirror the mockup palette and styles/tailwind.preset.ts.
+ */
+:root {
+  /* Color */
+  --rr-color-brand-50: #eef2ff;
+  --rr-color-brand-100: #e0e7ff;
+  --rr-color-brand-500: #6366f1;
+  --rr-color-brand-600: #4f46e5; /* primary actions */
+  --rr-color-brand-700: #4338ca;
+  --rr-color-brand-900: #1e1b4b;
+  --rr-color-volt-400: #a3e635; /* points accent */
+  --rr-color-volt-500: #84cc16;
+  --rr-color-earn: #059669; /* emerald-600: +points, success, Active */
+  --rr-color-spend: #e11d48; /* rose-600: −points, errors, Expired */
+  --rr-color-warn: #d97706; /* amber-600: expiring soon, "Need N more points" */
+  --rr-color-surface: #ffffff;
+  --rr-color-canvas: #f8fafc; /* slate-50 */
+  --rr-color-ink: #0f172a; /* slate-900 */
+  --rr-color-muted: #64748b; /* slate-500 */
+  --rr-color-border: #e2e8f0; /* slate-200 */
+
+  /* Type */
+  --rr-font-sans: 'Inter', system-ui, sans-serif;
+  --rr-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Shape */
+  --rr-radius-control: 0.75rem; /* rounded-xl: inputs, buttons */
+  --rr-radius-card: 1.5rem; /* rounded-3xl: cards, modals */
+  --rr-radius-tile: 1rem; /* rounded-2xl: inner panels */
+
+  /* Motion */
+  --rr-duration-enter: 250ms;
+}
+
+/* Weekly-goal range slider (mockup styling). Applied via className="rr-range". */
+.rr-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 1.5rem;
+}
+.rr-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.rr-range::-webkit-slider-runnable-track {
+  background: var(--rr-color-border);
+  height: 0.5rem;
+  border-radius: 9999px;
+}
+.rr-range::-moz-range-track {
+  background: var(--rr-color-border);
+  height: 0.5rem;
+  border-radius: 9999px;
+}
+.rr-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -6px;
+  background-color: var(--rr-color-brand-600);
+  height: 1.25rem;
+  width: 1.25rem;
+  border-radius: 9999px;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.45);
+}
+.rr-range::-moz-range-thumb {
+  background-color: var(--rr-color-brand-600);
+  height: 1.25rem;
+  width: 1.25rem;
+  border-radius: 9999px;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.45);
+}
+.rr-range:focus-visible {
+  outline: 2px solid var(--rr-color-brand-500);
+  outline-offset: 4px;
+  border-radius: 9999px;
+}
+
+/* Respect reduced-motion preferences for the enter animation, spinners and pulses. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
