@@ -26,8 +26,9 @@ export function CatalogCard({ item, balance, onSelect }: CatalogCardProps) {
       className="group flex w-full flex-col justify-between overflow-hidden rounded-3xl border border-slate-200/90 bg-white text-left shadow-sm transition hover:border-indigo-300 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
     >
       <div className="w-full">
-        <div className="relative h-40 w-full overflow-hidden">
-          <ItemImage src={item.image} alt="" className={cx('h-full w-full transition-transform duration-200 group-hover:scale-105', item.stock <= 0 && 'grayscale')} />
+        {/* Fixed-height box: real photos of any aspect ratio are cropped (object-cover); load/fail never shifts the grid. */}
+        <div className="relative h-40 w-full shrink-0 overflow-hidden bg-slate-100">
+          <ItemImage src={item.image} alt={item.title} className={cx('h-full w-full transition-transform duration-200 group-hover:scale-105', item.stock <= 0 && 'grayscale')} />
           <StockBadge stock={item.stock} className="absolute right-3 top-3" />
         </div>
         <div className="space-y-1.5 p-5">

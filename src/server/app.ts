@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
+import { adminRouter } from './admin.js';
 import { authRouter } from './auth.js';
 import { errorHandler, notFoundHandler } from './errors.js';
 import { onboardingRouter } from './onboarding.js';
@@ -35,6 +36,8 @@ export function createApp(): express.Express {
   api.use('/profile', profileRouter);
   api.use('/rewards', rewardsRouter);
   api.use('/runs', runsRouter);
+  // E7: multipart parsing (multer) is mounted on the upload route only; express.json above is unchanged.
+  api.use('/admin', adminRouter);
   api.use(notFoundHandler);
   app.use('/api', api);
 

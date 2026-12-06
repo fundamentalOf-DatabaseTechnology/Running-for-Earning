@@ -30,7 +30,7 @@ rewardsRouter.use(requireSession);
 const VOUCHER_SELECT = `
   SELECT r.id, r.redemption_code, r.voucher_code, r.cost, r.fulfillment, r.created_at, r.used_at,
          r.address_name, r.address_street, r.address_city, r.address_postal_code, r.address_country,
-         ri.id AS item_id, ri.title AS item_title, ri.image AS item_image,
+         ri.id AS item_id, ri.title AS item_title, COALESCE(ri.image_url, ri.image) AS item_image,
          r.created_at + make_interval(days => ri.voucher_valid_days)                                   AS voucher_expires_at,
          voucher_status(r.used_at, r.created_at + make_interval(days => ri.voucher_valid_days), now()) AS status
     FROM redemptions r
@@ -87,11 +87,13 @@ async function loadVoucher(db: Queryable, userId: number, id: number): Promise<V
 }
 
 const voucherNotFound = () => new HttpError(404, 'VOUCHER_NOT_FOUND', 'Voucher not found.');
-const badId = () => new HttpError(400, 'VALIDATION_ERROR', 'Invalid id.', { fields: { id: 'Must be a positive integer.' } });
+export const badId = () => new HttpError(400, 'VALIDATION_ERROR', 'Invalid id.', { fields: { id: 'Must be a positive integer.' } });
 
 /* ------------------------------------------------------------------ catalog */
 
-const CATALOG_COLUMNS = 'id, slug, title, cost, stock, (stock > 0) AS in_stock, fulfillment, image';
+// R7.3: the JSON field stays `image`; an uploaded object-storage URL wins over the legacy column.
+const CATALOG_COLUMNS =
+  'id, slug, title, cost, stock, (stock > 0) AS in_stock, fulfillment, COALESCE(image_url, image) AS image';
 
 rewardsRouter.get('/catalog', async (req, res) => {
   const userId = sessionUserId(req);

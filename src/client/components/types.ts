@@ -31,6 +31,8 @@ export interface User {
   height_cm: number | null;
   weekly_goal_km: number | null;
   is_onboarded: boolean;
+  /** Sprint 3 (R7.9): display hint for the admin image-upload control; the server always re-checks. */
+  is_admin: boolean;
   created_at: ISODateTime;
 }
 

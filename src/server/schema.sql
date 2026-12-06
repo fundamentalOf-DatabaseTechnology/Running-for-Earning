@@ -1,4 +1,4 @@
--- Running & Earning: Sprint 1 + Sprint 2 schema (PostgreSQL 16).
+-- Running & Earning: Sprint 1 + Sprint 2 + Sprint 3 schema (PostgreSQL 16).
 -- Source of truth: .agents/work/handoff.md (E1-E6 DDL). Idempotent: applied at every server start by ensureSchema().
 -- Greenfield: no backfill statements. point_ledger is append-only (never UPDATE/DELETE/TRUNCATE it).
 
@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS users (
                          AND height_cm IS NOT NULL AND weekly_goal_km IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_uq ON users (lower(email));
+
+-- ---------------------------------------------------------------- E7 (Sprint 3): admin flag
+-- R7.9: admins are made via SQL only; existing users become false.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS sessions (
   id          SERIAL      PRIMARY KEY,
@@ -126,6 +130,11 @@ CREATE TABLE IF NOT EXISTS reward_items (
   voucher_valid_days  INT          NOT NULL CONSTRAINT reward_items_valid_days_chk CHECK (voucher_valid_days > 0),
   created_at          TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
+
+-- ---------------------------------------------------------------- E7 (Sprint 3): reward images on object storage, admin flag
+-- R7.1/R7.2: nullable, no default, no backfill (existing rows stay NULL). Re-running is a no-op (IF NOT EXISTS skips the whole clause).
+ALTER TABLE reward_items ADD COLUMN IF NOT EXISTS image_url VARCHAR(512) NULL
+  CONSTRAINT reward_items_image_url_chk CHECK (image_url IS NULL OR image_url ~ '^https?://[^[:space:]]+$');
 
 CREATE TABLE IF NOT EXISTS redemptions (
   id                   SERIAL      PRIMARY KEY,

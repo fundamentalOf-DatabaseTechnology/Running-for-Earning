@@ -1,3 +1,5 @@
+> **Sprint 3 COMPLETE** (2026-12-06, PO signed off). No active ticket; Sprint 3 is at the [end of this file](#sprint-3).
+
 # Sprint 2 — Run logging, anti-cheat speed gate, +20 PTS/km run credit (Epic E6)
 
 | Field | Value |
@@ -1993,3 +1995,559 @@ Observations (not bugs; for BA/PO awareness):
 ## Sprint 1 sign-off
 - **2026-12-06:** QA PASSED (54/54), signed off by the PO. Status set to SPRINT 1 COMPLETE.
 - Carry-over to Sprint 2: QA not-covered items (cross-user voucher 404 Q14/AC-5.5, AC-4.7 address validation, validation 400s, PATCH /profile AC-3.6/3.7, wallet AC-5.2–5.4/5.12, client component and browser tests, < 500 ms performance), open questions Q-16, Q-17, Q-18, Q-28 (placeholder catalog), the product-name decision, and the npm audit findings in build/test tooling.
+
+---
+---
+
+<a id="sprint-3"></a>
+# Sprint 3 — Reward images on object storage (E7) and nightly points ETL into a star schema (E8)
+
+| Field | Value |
+|---|---|
+| Ticket | S3 (Sprint 3, two epics: **E7 Reward images on object storage**, **E8 Points warehouse ETL**) |
+| Status | **SPRINT 3 COMPLETE** (2026-12-06). QA passed (128/128 integration, 54/54 component tests on real PostgreSQL 16) and the PO signed off; see [S3 QA results](#s3-qa-results). The admin upload control (`Admin/RewardImageUpload`) carries over to the backlog. Earlier: READY FOR QA (Dev done; see [S3 Dev notes](#s3-dev-notes)). Previously READY FOR DEV: the PO accepted the BA defaults for S3-Q-1 … S3-Q-10, with one change to S3-Q-9 (`tsx` becomes a production dependency). See [S3 PO decisions](#s3-po-decisions). |
+| Owner (current) | Dev → QA |
+| Next role | **QA** (backend: 09-reward-images, 10-etl). UX (`Admin/RewardImageUpload`) is still deferred. |
+| Date | 2026-12-06 |
+| Stack | Unchanged: React 18 + Vite, Express 5 + Node 22 (TypeScript), PostgreSQL 16, `pg` driver, no ORM, parameterized SQL only. **New runtime deps (PO approved, S3-Q-8):** `@aws-sdk/client-s3` (v3), `multer` (`^2`, memory storage). `tsx` moves from `devDependencies` to `dependencies` (PO, S3-Q-9). No other new dependency. |
+| Sources | **Deck p.6** = `project-docs/Running for Earning — Midterm Architecture Review.pdf`, slide 6 "05 · Core ledger and complete data flow" (there is no slide titled "Object Storage & Data Warehouse"; these are two **NEXT** boxes on slide 6, quoted below). **PO fixed scope** for Sprint 3 (the requirement list for `image_url`, the S3 upload route, `scripts/etl.ts`, `fact_points` / `dim_user` / `dim_date`). **Doc** `project-docs/running_earning_documentation.html` (ADR-0011 "no admin UI in MVP"; §13 "No admin UI, catalog via seed/SQL"). **BRD** persona "System Admin (Back-Office)". Sprint 1 archive (§0, R3.1, R3.2, R5.10) and the Sprint 2 conventions (S2.0). As-built code: `src/server/schema.sql`, `db.ts`, `auth.ts`, `rewards.ts`, `errors.ts`, `app.ts`, `.env.example`, `package.json`. |
+| Precedence | PO fixed scope > Sprint 1/2 conventions (as built) > Deck. BA assumptions are **[S3-A-n]**, open questions **[S3-Q-n]** (prefix "S3-" = **Sprint 3**; Amazon S3 is always written "Amazon S3" or "object storage" in this section). |
+
+### What Deck slide 6 says (verbatim from the two NEXT boxes, "needed for scale")
+- **Object storage:** "S3 / MinIO for reward images, GPX tracks, voucher PDFs; **DB keeps only the path**." Arrow from `PostgreSQL · OLTP`.
+- **Data warehouse:** "**nightly ELT from OLTP** into a star: `fact_runs`, `fact_points`, `fact_redemptions` · `dim_runner`, `dim_date`, `dim_reward`." It feeds **BI dashboards** ("retention, km per week, partner ROI").
+- Same slide, BUILT: "`point_ledger` — append-only source of truth"; balance = `SELECT COALESCE(SUM(delta),0) FROM point_ledger WHERE user_id = $1`.
+
+Differences between the slide and the PO scope, resolved by precedence (PO wins) and listed for confirmation: the slide says "DB keeps only the path", but the PO asks for an `image_url` column (S3-Q-1). The slide names `dim_runner`; the PO names `dim_user` (`dim_user` used). The slide lists 3 facts and 3 dims; Sprint 3 builds only `fact_points`, `dim_user`, `dim_date` (the rest are out of scope). The slide says ELT; the PO says ETL (the transform runs as SQL inside PostgreSQL, so either word fits; the file is `scripts/etl.ts`). The slide does not choose between presigned and server-side upload (see R7.4 for the justification). The slide does not mention admin auth.
+
+---
+
+## S3.0 Conventions inherited (still binding)
+- Everything in **S2.0** still applies: `/api` base, JSON error envelope `{ error, code, fields?, ...extra }` on every non-2xx, no stack traces; identity only from the `rr_session` cookie via `requireSession` (401 `UNAUTHENTICATED`); no `user_id` read from body/query; `NUMERIC` → JSON number; ISO-8601 UTC timestamps.
+- **There is no migrations folder.** Schema changes are made in `src/server/schema.sql`, which must stay **idempotent** (`IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP … IF EXISTS` + `CREATE`) and is applied by `ensureSchema()` at every boot under advisory lock `727_001`. "Migration" in this ticket means an idempotent block in `schema.sql` with a section header in the existing style: `-- ---------------------------------------------------------------- E7 (Sprint 3): …`. Constraint names follow `<table>_<column>_chk`; indexes `idx_<table>_<cols>`.
+- **`point_ledger` is read-only for all Sprint 3 code.** E7 does not touch it. E8 only SELECTs from it. The existing triggers (`LEDGER_APPEND_ONLY`) stay as they are, and the Sprint 1 grep gate (`update\s+point_ledger|delete\s+from\s+point_ledger|truncate\s+point_ledger`) now also covers `scripts/`.
+- Lock order users → reward_items is unchanged. E7 takes only a `reward_items` row lock (one UPDATE statement) and never takes the `users` lock, so it cannot deadlock with redeem.
+- No secrets in code or in git. Every credential comes from the environment. `.env.example` gets placeholder keys with **empty** values only.
+
+---
+
+## Epic E7 — Reward images on object storage
+
+### User stories
+- **E7-S1** (Deck p.6 "S3 / MinIO for reward images"; BRD persona "System Admin (Back-Office)"): As a System Admin, I want to upload a photo for a reward item so that runners see the real product in the catalog and wallet.
+- **E7-S2** (BRD D3/D5; Sprint 1 R5.10): As a runner, I want to see each reward's image, and a neat placeholder when there is none or it fails to load.
+- **E7-S3** (Deck p.2 "Trust"): As the operator, I need only admins to be able to change catalog images, with only safe image types and sizes accepted.
+
+### Business rules
+| ID | Rule | Source |
+|---|---|---|
+| R7.1 | **New column** `reward_items.image_url VARCHAR(512) NULL`, constraint `reward_items_image_url_chk CHECK (image_url IS NULL OR image_url ~ '^https?://[^[:space:]]+$')`. Nullable because existing rows have no image and an image is optional. 512 chars is enough for `S3_PUBLIC_BASE_URL` (≤ 200 chars, checked at startup, R7.10) plus the key (≤ 80 chars, R7.6). | PO scope; **[S3-A-1]** |
+| R7.2 | **Existing rows:** after the `ALTER`, every existing row has `image_url = NULL` (no default, no backfill, no UPDATE in `schema.sql`). The legacy column `image VARCHAR(255) NULL` is **kept unchanged** (every seeded row has `image = NULL` today). It is not dropped in Sprint 3 because dropping a column is not idempotent-safe in the boot schema (S3-Q-2). | Sprint 1 seed (`image: null`); Doc ADR-0010 idempotent schema |
+| R7.3 | **Read paths** (`GET /api/rewards/catalog`, `GET /api/rewards/items/:id`, `POST /api/rewards/redeem` response `item`, `GET /api/rewards/wallet`, `GET /api/rewards/vouchers/:id`): the JSON field stays named **`image`** (no client contract change) and its value becomes `COALESCE(ri.image_url, ri.image)`. `null` still means "no image". | Sprint 1 R5.10; **[S3-A-2]** |
+| R7.4 | **Upload flow: server-side multipart (not presigned URLs).** Reasons: (1) the slide's rule "DB keeps only the path" means the DB must only ever hold a reference to an object the server **knows** exists. With a server-side upload, the URL is written only after `PutObject` succeeds, in one request. A presigned flow needs a second "confirm" call, trusts the client to report the key, and leaves orphans or dangling URLs when the client stops halfway. (2) The server can check the **real bytes** (magic numbers) and the exact size before anything reaches the bucket. A presigned PUT cannot enforce size or type, and a presigned POST policy can only check the declared Content-Type. (3) Uploads are rare, admin-only and ≤ 2 MiB, so proxying through Express costs nothing that matters. (4) Credentials never leave the server, and the same code works against Amazon S3 and MinIO (slide: "S3 / MinIO"). (5) The storage client sits behind one injectable interface, so tests run with no network (R7.11). | Deck p.6; PO scope; **[S3-A-3]** |
+| R7.5 | **Allowed types and size:** `image/jpeg`, `image/png`, `image/webp` only. The type is determined by **sniffing the first bytes** (JPEG `FF D8 FF`; PNG `89 50 4E 47 0D 0A 1A 0A`; WebP `52 49 46 46 ?? ?? ?? ?? 57 45 42 50`). The part's declared `Content-Type` must be one of the three **and** equal the sniffed type, otherwise 415. SVG, GIF, HEIC, AVIF and everything else get 415 (SVG can carry script). Max size **2 MiB = 2 097 152 bytes** (inclusive), min 1 byte. Exactly **one** file part, named `image`; any other file field or a second file → 400. Text fields are ignored. | **[S3-A-4]** |
+| R7.6 | **Object key:** `rewards/{item_id}/{uuid}.{ext}`. `uuid` = `crypto.randomUUID()`; `ext` = `jpg` / `png` / `webp` from the **sniffed** type. The client's filename is never used. Every upload gets a new key (no overwrite), so objects can be cached forever. Example: `rewards/3/0b9e…-…c1.webp`. | **[S3-A-5]** |
+| R7.7 | **PutObject parameters:** `Bucket = S3_BUCKET`, `Key` per R7.6, `Body` = the buffer, `ContentType` = the sniffed type, `ContentLength` = the byte length, `CacheControl = 'public, max-age=31536000, immutable'`. No ACL parameter is sent: public read is configured on the bucket or CDN for the `rewards/` prefix (infra, S3-Q-3). | **[S3-A-6]** |
+| R7.8 | **URL written to the DB:** `image_url = S3_PUBLIC_BASE_URL` (trailing `/` removed) + `'/'` + key. Example `https://cdn.example.com/rewards/3/<uuid>.webp`, or MinIO in dev `http://localhost:9000/rr-rewards/rewards/3/<uuid>.webp`. It is written with `UPDATE reward_items SET image_url = $1 WHERE id = $2 RETURNING id, slug, title, image_url` (single statement, autocommit, parameterized), **only after** `PutObject` succeeded. Only `image_url` changes; `cost`, `stock` and every other column are untouched. | PO scope; Deck "DB keeps only the path" (see S3-Q-1) |
+| R7.9 | **Admin only.** New column `users.is_admin BOOLEAN NOT NULL DEFAULT false` (existing users become `false`). There is **no API** that sets it: an admin is made with SQL (`UPDATE users SET is_admin = true WHERE lower(email) = …`). New middleware `requireAdmin` (after `requireSession`) reads `SELECT is_admin FROM users WHERE id = $1`. If false → `403 FORBIDDEN`. `GET /api/auth/me` and the login/register responses add `"is_admin": boolean` to the `user` object so the client can show the admin control (a display hint only; the server always re-checks). | BRD persona "System Admin (Back-Office)"; Doc "no admin UI in MVP" (superseded by the PO's upload requirement for this one control); **[S3-A-7]** (S3-Q-4) |
+| R7.10 | **Configuration (env, no secrets in code):** `S3_BUCKET` (required for uploads), `S3_REGION` (required, e.g. `eu-central-1`; MinIO: `us-east-1`), `S3_PUBLIC_BASE_URL` (required, `http(s)://…`, ≤ 200 chars, no query string), `S3_ENDPOINT` (optional; set for MinIO, e.g. `http://localhost:9000`), `S3_FORCE_PATH_STYLE` (optional, `1` for MinIO). **Credentials** come from the AWS SDK default provider chain: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (and optional `AWS_SESSION_TOKEN`), or an IAM role or instance profile in production. The code never reads, logs or passes credentials explicitly. If `S3_BUCKET`, `S3_REGION` or `S3_PUBLIC_BASE_URL` is missing, the server still **boots**. The upload route returns `503 STORAGE_NOT_CONFIGURED` and every other route works. Add these keys with **empty values** and comments to `.env.example`. | PO scope; **[S3-A-8]** |
+| R7.11 | **Mockable storage seam.** New module `src/server/storage.ts`: `export interface ObjectStorage { putObject(p: { key: string; body: Buffer; contentType: string; cacheControl: string }): Promise<void>; deleteObject(key: string): Promise<void>; publicUrl(key: string): string }`, `getObjectStorage(): ObjectStorage | null` (lazily builds the `S3Client` implementation from env and returns `null` when the config is incomplete), and `setObjectStorage(s: ObjectStorage | null): void` for tests (same pattern as `setPool`). The route only talks to `getObjectStorage()` and never imports `@aws-sdk/*` directly. Test seam `imageHooks.afterPut?: () => Promise<void>` (same pattern as `runHooks`) for fault injection between `PutObject` and the DB UPDATE. | PO scope ("S3 client mockable"); **[S3-A-9]** |
+| R7.12 | **Orphan handling:** if the DB UPDATE fails or affects 0 rows after a successful `PutObject`, call `deleteObject(key)` best effort (errors are only logged as `[images] orphan cleanup failed: <key>`). The previous object of a replaced image is **not** deleted (it may still be cached or referenced; cleanup is a later lifecycle rule, S3-Q-5). | **[S3-A-10]** |
+
+### API contract — **POST `/api/admin/rewards/items/:id/image`** (cookie `rr_session`, admin)
+```http
+POST /api/admin/rewards/items/3/image
+Content-Type: multipart/form-data; boundary=----x
+------x
+Content-Disposition: form-data; name="image"; filename="socks.webp"
+Content-Type: image/webp
+
+<binary, ≤ 2 097 152 bytes>
+------x--
+```
+**200 OK**
+```json
+{ "item": { "id": 3, "slug": "running-socks", "title": "Running Socks",
+            "image_url": "https://cdn.example.com/rewards/3/0b9e2f7a-5d1c-4c3e-9a51-6f2d8e7b11c1.webp",
+            "image": "https://cdn.example.com/rewards/3/0b9e2f7a-5d1c-4c3e-9a51-6f2d8e7b11c1.webp" } }
+```
+(`image` = `COALESCE(image_url, image)`, as on the read paths.) Not idempotent by key: re-uploading creates a new object and replaces `image_url`. That is harmless because the last write wins and no points move, so no idempotency key is required (S3-Q-6).
+
+| Status | code | When | Side effects |
+|---|---|---|---|
+| 400 | `VALIDATION_ERROR` + `fields.id` "Must be a positive integer." | `:id` is not a positive int4 (reuse `parseIdParam` / `badId()` from `rewards.ts`) | none |
+| 400 | `VALIDATION_ERROR` + `fields.image` | No `image` part; request is not `multipart/form-data`; an unexpected file field; more than one file; empty file (0 bytes); malformed multipart | none |
+| 401 | `UNAUTHENTICATED` | No valid `rr_session` (checked **before** the body is read, so an anonymous upload is never buffered) | none |
+| 403 | `FORBIDDEN` "Only admins can change reward images." | Session valid, `users.is_admin = false` (checked before the body is read) | none |
+| 404 | `UNKNOWN_ITEM` | No `reward_items` row with that id (checked **before** `PutObject`) | none |
+| 413 | `FILE_TOO_LARGE` + `"max_bytes": 2097152` | File part > 2 MiB (multer `LIMIT_FILE_SIZE`) | none |
+| 415 | `UNSUPPORTED_IMAGE_TYPE` + `"allowed": ["image/jpeg","image/png","image/webp"]` | Declared type not allowed, or the sniffed type is unknown or differs from the declared one | none |
+| 502 | `STORAGE_UNAVAILABLE` "The image could not be stored. Please try again." | `putObject` threw (network, credentials, bucket missing) | none (no DB change) |
+| 503 | `STORAGE_NOT_CONFIGURED` | `getObjectStorage()` returned `null` | none |
+| 500 | `INTERNAL_ERROR` | DB UPDATE failed after the put (orphan deleted best effort, R7.12) | object removed best effort; DB unchanged |
+
+### Exact server algorithm (`src/server/admin.ts → adminRouter`; mounted `api.use('/admin', adminRouter)`)
+1. `requireSession` (401) → `requireAdmin` (403). Both run before any body parsing.
+2. `id = parseIdParam(req.params.id)` → 400 `fields.id`.
+3. `storage = getObjectStorage()`; `null` → 503 `STORAGE_NOT_CONFIGURED`.
+4. Parse with `multer({ storage: memoryStorage(), limits: { fileSize: 2_097_152, files: 1, fields: 10, parts: 12 } }).single('image')`, wrapped so multer errors map to the table (`LIMIT_FILE_SIZE` → 413, `LIMIT_UNEXPECTED_FILE` / `LIMIT_FILE_COUNT` → 400 `fields.image`; any other parse error → 400 `fields.image`). Multer is mounted **on this route only**. The global `express.json({ limit: '32kb' })` is unchanged.
+5. `req.file` missing or `size === 0` → 400 `fields.image`.
+6. Sniff the type (R7.5); mismatch or not allowed → 415.
+7. `SELECT id FROM reward_items WHERE id = $1` → no row → 404 `UNKNOWN_ITEM`.
+8. `key = \`rewards/${id}/${randomUUID()}.${ext}\``; `await storage.putObject(...)` (R7.7). Throw → 502, log `[images] put failed: <err.name>` (never the credentials or the full SDK error object).
+9. `await imageHooks.afterPut?.()`.
+10. `UPDATE reward_items SET image_url = $1 WHERE id = $2 RETURNING id, slug, title, image_url, COALESCE(image_url, image) AS image` with `$1 = storage.publicUrl(key)`. 0 rows → best-effort `deleteObject(key)`, 404 `UNKNOWN_ITEM`. Throw → best-effort `deleteObject(key)`, 500 `INTERNAL_ERROR`.
+11. 200 with `{ item }`.
+
+CORS: no change needed (`Content-Type` is already allowed; the multipart boundary is part of it). The client must **not** set `Content-Type` by hand when sending `FormData`.
+
+### DB changes (add to `src/server/schema.sql`; idempotent)
+```sql
+-- ---------------------------------------------------------------- E7 (Sprint 3): reward images on object storage, admin flag
+-- R7.1/R7.2: nullable, no default, no backfill (existing rows stay NULL). Re-running is a no-op (IF NOT EXISTS skips the whole clause).
+ALTER TABLE reward_items ADD COLUMN IF NOT EXISTS image_url VARCHAR(512) NULL
+  CONSTRAINT reward_items_image_url_chk CHECK (image_url IS NULL OR image_url ~ '^https?://[^[:space:]]+$');
+
+-- R7.9: admins are made via SQL only; existing users become false.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false;
+```
+Place the `reward_items` statement right after `CREATE TABLE IF NOT EXISTS reward_items` and the `users` statement right after `users_email_uq`. No other DDL changes. No change to `point_ledger`, `runs`, `redemptions`, `sessions`, `login_attempts`.
+
+### Acceptance criteria — E7 (new file `tests/integration/09-reward-images.test.ts`; Sprint 1 harness; a `FakeObjectStorage` injected with `setObjectStorage()` records `putObject`/`deleteObject` calls in memory; no network)
+Fixtures: a 1×1 PNG, JPEG and WebP (valid magic bytes, a few hundred bytes); an admin user (`is_admin = true` set via SQL) and a normal onboarded user; seeded items.
+- **AC-7.1 (schema)** `ensureSchema()` twice succeeds. `reward_items.image_url` is `character varying(512)`, nullable, no default; `reward_items_image_url_chk` exists; `users.is_admin` is `boolean NOT NULL DEFAULT false`. On a DB created by the Sprint 2 schema with seeded rows, applying the Sprint 3 schema leaves every existing `image_url` NULL, every `is_admin` false, and all other columns byte-identical.
+- **AC-7.2 (happy path, each type)** Admin uploads a PNG / JPEG / WebP to item 3 → 200; `putObject` was called once with `key ~ ^rewards/3/[0-9a-f-]{36}\.(png|jpg|webp)$`, the sniffed `contentType`, the exact bytes, and `cacheControl = 'public, max-age=31536000, immutable'`; `reward_items.image_url` = `S3_PUBLIC_BASE_URL + '/' + key`; the response `item.image_url` and `item.image` equal it; `cost`, `stock`, `image` and the other columns are unchanged; `point_ledger` count and SUM unchanged.
+- **AC-7.3 (read paths)** After AC-7.2, `GET /rewards/catalog`, `GET /rewards/items/3`, and the wallet and voucher detail of a voucher for item 3 return `image` = the new URL; an item without `image_url` still returns `image: null`.
+- **AC-7.4 (replace)** A second upload to the same item → a different key; `image_url` = the newest URL; `deleteObject` **not** called for the old key.
+- **AC-7.5 (unauthenticated)** No cookie, an unknown cookie, an expired session → 401 `UNAUTHENTICATED`; `putObject` not called; `image_url` unchanged.
+- **AC-7.6 (not admin)** Normal user → 403 `FORBIDDEN`; `putObject` not called.
+- **AC-7.7 (bad MIME)** Each → 415 `UNSUPPORTED_IMAGE_TYPE` with `allowed`, `putObject` not called, DB unchanged: a GIF (`image/gif`); an SVG (`image/svg+xml`); a text file renamed `x.png` with declared `image/png` (sniff fails); PNG bytes declared as `image/jpeg` (mismatch); `application/octet-stream`.
+- **AC-7.8 (size)** Exactly 2 097 152 bytes (valid PNG header + padding) → 200; 2 097 153 bytes → 413 `FILE_TOO_LARGE`, `max_bytes = 2097152`, `putObject` not called; 0-byte file → 400 `fields.image`.
+- **AC-7.9 (shape)** JSON body instead of multipart → 400 `fields.image`; file under field name `file` → 400; two `image` parts → 400; `:id` = `abc`, `0`, `-1`, `2147483648` → 400 `fields.id`; unknown id `999999` → 404 `UNKNOWN_ITEM` with `putObject` **not** called.
+- **AC-7.10 (storage failures)** `setObjectStorage(null)` → 503 `STORAGE_NOT_CONFIGURED`. A fake whose `putObject` throws → 502 `STORAGE_UNAVAILABLE`, DB unchanged, the response has no stack or SDK detail. `imageHooks.afterPut` throws → 500 `INTERNAL_ERROR`; `deleteObject` called once with the same key that was put; `image_url` unchanged.
+- **AC-7.11 (secrets)** Static gate: `grep -RniE "AKIA[0-9A-Z]{16}|aws_secret_access_key\s*[:=]\s*['\"][^'\"]+" src/ scripts/ .env.example` returns nothing; `.env.example` contains `S3_BUCKET=`, `S3_REGION=`, `S3_PUBLIC_BASE_URL=`, `S3_ENDPOINT=`, `S3_FORCE_PATH_STYLE=`, `AWS_ACCESS_KEY_ID=`, `AWS_SECRET_ACCESS_KEY=` with empty values. `src/server/admin.ts` does not import `@aws-sdk/*` (only `storage.ts` does).
+- **AC-7.12 (no admin escalation)** `PATCH /api/profile`, `POST /api/onboarding` and `POST /api/auth/register` with `is_admin: true` in the body (ignored or rejected, as each endpoint already does for unknown fields) leave `users.is_admin` false. `/auth/me` returns `user.is_admin` (true for the admin fixture, false otherwise).
+- **AC-7.13 (concurrency)** An image upload to item 3 running while 5 parallel redemptions of item 3 run: all redemptions behave as in E4 (stock decremented exactly once per 201), `image_url` = the uploaded URL, no deadlock (test finishes < 10 s).
+### Edge cases (E7)
+- A WebP with a valid RIFF header but `WAVE` instead of `WEBP` → 415.
+- Client sends `Content-Type: image/jpg` (non-standard) → 415 (only `image/jpeg` is accepted). UX sends what the browser reports.
+- A large body sent by a non-admin is rejected with 403 before multer reads it (the request stream is drained or closed by Express; no buffering).
+- `S3_PUBLIC_BASE_URL` with a trailing slash → still exactly one `/` between base and key.
+- Image dimensions are not validated or resized in Sprint 3 (S3-Q-7). UX crops with CSS `object-cover`.
+
+---
+
+## Epic E8 — Points warehouse ETL (`scripts/etl.ts`)
+
+### User stories
+- **E8-S1** (Deck p.6 "nightly ELT from OLTP into a star"): As an analyst, I want point movements copied nightly into a star schema so that BI dashboards (retention, partner ROI) never query the OLTP tables.
+- **E8-S2** (Deck p.2 "Every point traceable"; CLAUDE.md ledger rule): As the operator, I need warehouse totals to reconcile exactly with `SUM(point_ledger.delta)` and the ETL never to modify the ledger.
+- **E8-S3** (PO scope "idempotency"): As the operator, I need to be able to re-run the ETL at any time (after a failure, by hand, or twice by cron) without duplicating facts or changing totals.
+
+### Business rules
+| ID | Rule | Source |
+|---|---|---|
+| R8.1 | **Location:** the warehouse lives in the **same PostgreSQL 16 database, schema `dw`** (`dw.fact_points`, `dw.dim_user`, `dw.dim_date`, `dw.etl_runs`). It has **no foreign keys into `public`** (decoupled; a later move to a separate DB needs no change to the star). DDL is in a new file `src/server/dw-schema.sql` (idempotent, same rules as `schema.sql`), applied by `ensureDwSchema()` at the start of every ETL run, **not** at server boot. | Deck p.6 star; **[S3-A-11]** (S3-Q-9) |
+| R8.2 | **Ledger is read-only.** The ETL only `SELECT`s from `public.point_ledger` and `public.users`. No INSERT, UPDATE, DELETE, TRUNCATE, DDL or lock (`FOR UPDATE` / `FOR SHARE`) on any `public` table. Enforced by a static gate over `scripts/` and `src/server/etl.ts` and by AC-8.9. | CLAUDE.md; R3.1; PO scope |
+| R8.3 | **Grain:** `dw.fact_points` = exactly **one row per `point_ledger` row** (all reasons: `welcome_bonus`, `run_credit`, `redemption`, `expiry_adjustment`). `points` = `delta` (signed). `dw.dim_user` = one row per `users.id` (SCD type 1: overwritten in place, no history). `dw.dim_date` = one row per **UTC calendar date**. | Deck p.6; PO scope; **[S3-A-12]** (UTC, S3-Q-10) |
+| R8.4 | **PII minimisation:** `dim_user` holds no email, password hash, display name or full date of birth (only `birth_year`). | GDPR-style minimisation; **[S3-A-13]** |
+| R8.5 | **Incremental strategy: watermark on `point_ledger.id`** (the immutable, indexed SERIAL PK). `created_at` is **not** used as the watermark because it is the inserting transaction's *start* time (`now()`) and can be out of order with commit order. `from_id` = `COALESCE(MAX(watermark_to) FROM dw.etl_runs WHERE status = 'succeeded', 0)`. Candidate rows: `pl.id > GREATEST(from_id - ETL_GAP_SWEEP_IDS, 0) AND NOT EXISTS (SELECT 1 FROM dw.fact_points f WHERE f.ledger_id = pl.id)`. `ETL_GAP_SWEEP_IDS` (env, default `10000`, integer ≥ 0) re-checks the last N ids below the watermark. This catches a ledger row whose id was allocated before the previous run's read but whose transaction committed after it (an id gap). The `NOT EXISTS` plus `ON CONFLICT` make the overlap free of duplicates. `watermark_to` = `GREATEST(from_id, MAX(id) of the candidate rows)`. | PO scope; **[S3-A-14]** |
+| R8.6 | **One transaction per run, consistent snapshot.** All reads and writes of a run happen in **one** `BEGIN ISOLATION LEVEL REPEATABLE READ` … `COMMIT`. Any error → `ROLLBACK`: no fact, dim or `etl_runs` 'succeeded' row is persisted, and the watermark does not move. | PO scope |
+| R8.7 | **Idempotency mechanisms:** (a) `dw.fact_points.ledger_id` is the **PRIMARY KEY**; facts are written with `INSERT … ON CONFLICT (ledger_id) DO NOTHING`. Ledger rows are immutable, so an existing fact is never updated. (b) `dim_date`: `INSERT … ON CONFLICT (date_key) DO NOTHING`. (c) `dim_user`: `INSERT … ON CONFLICT (user_id) DO UPDATE SET … WHERE (dim_user.<attrs>) IS DISTINCT FROM (EXCLUDED.<attrs>)`, so a re-run with unchanged source rewrites nothing (and `etl_updated_at` does not move). (d) Watermark in `dw.etl_runs`. (e) In-transaction reconciliation (R8.9) fails the run instead of committing a mismatch. Result: running twice over the same source data gives identical row counts and identical `SUM(points)` (the second run inserts 0 facts and 0 dates and updates 0 users). | PO scope |
+| R8.8 | **Concurrent-run protection:** before `BEGIN`, on the same dedicated connection, `SELECT pg_try_advisory_lock(727002)` (key next to the schema lock `727_001` in `db.ts`). `false` → log `[etl] another run holds the lock; skipping`, release the connection, **exit code 3**, nothing written (no `etl_runs` row). The lock is released with `pg_advisory_unlock(727002)` in `finally`; a crashed process releases it when its connection closes. It is a session lock taken **before** the REPEATABLE READ snapshot so a run never starts on a snapshot older than a run that just committed. | PO scope; **[S3-A-15]** |
+| R8.9 | **Built-in reconciliation (inside the same transaction, before COMMIT):** (1) `SELECT COUNT(*), COALESCE(SUM(delta),0) FROM point_ledger WHERE id <= watermark_to` must equal `SELECT COUNT(*), COALESCE(SUM(points),0) FROM dw.fact_points WHERE ledger_id <= watermark_to`; (2) the per-user check `SELECT COUNT(*) FROM (SELECT user_id, SUM(delta) s FROM point_ledger WHERE id <= $to GROUP BY 1) l FULL JOIN (SELECT user_id, SUM(points) s FROM dw.fact_points WHERE ledger_id <= $to GROUP BY 1) f USING (user_id) WHERE l.s IS DISTINCT FROM f.s` must be `0`. Both read the same snapshot, so they are exact. Failure → `ROLLBACK`, error `RECONCILIATION_FAILED`, exit 1. | PO scope (reconciliation); Deck p.2 "Every point traceable" |
+| R8.10 | **Failure record:** after a `ROLLBACK`, the script inserts (autocommit, best effort) `dw.etl_runs (status='failed', watermark_from, watermark_to = watermark_from, error = <message, max 1000 chars, no stack>)`. Failed rows never move the watermark (R8.5 reads only `succeeded`). | **[S3-A-16]** |
+| R8.11 | **Invocation:** `npm run etl` → `tsx scripts/etl.ts` (add the script to `package.json`). Logic lives in `src/server/etl.ts` (`export async function runEtl(opts?: { pool?: pg.Pool; gapSweepIds?: number }): Promise<EtlResult>`) so it is type-checked by `tsconfig.server.json` and callable in-process by tests. `scripts/etl.ts` is a thin CLI: `loadEnv()`, `runEtl()`, prints **one JSON line** to stdout, `closePool()`, `process.exit(code)`. Exit codes: `0` succeeded (including a no-op run), `1` failed (rolled back), `2` configuration error (e.g. `DATABASE_URL` missing, bad `ETL_GAP_SWEEP_IDS`), `3` skipped (lock held). No CLI flags in Sprint 3. Env: `DATABASE_URL` (required), `ETL_GAP_SWEEP_IDS` (optional). Add `scripts` to the `typecheck` script (for example a `tsconfig.scripts.json` that includes `scripts/`) so `npm run lint` covers it. | PO scope; **[S3-A-17]** |
+| R8.12 | **Schedule:** nightly at **02:30 UTC**, from the host or container crontab (no in-process scheduler, no new dependency): `30 2 * * * cd /app && npm run etl >> /var/log/rr-etl.log 2>&1`. Re-running by hand at any time is safe (R8.7, R8.8). Production packaging: `tsx` is a production dependency (PO decision on S3-Q-9), so `npm run etl` works in the production container. | Deck p.6 "nightly"; **[S3-A-18]** |
+
+### DDL — `src/server/dw-schema.sql` (idempotent; exact names, QA checks them)
+```sql
+-- Running & Earning warehouse (Sprint 3, E8). Star schema in schema "dw". Applied by ensureDwSchema() at the start of every ETL run.
+-- No FKs into public. Re-runnable. A full rebuild = DROP SCHEMA dw CASCADE, then run the ETL (watermark restarts at 0).
+CREATE SCHEMA IF NOT EXISTS dw;
+
+CREATE TABLE IF NOT EXISTS dw.etl_runs (
+  id               BIGSERIAL    PRIMARY KEY,
+  job              VARCHAR(32)  NOT NULL DEFAULT 'points' CONSTRAINT etl_runs_job_chk CHECK (job IN ('points')),
+  status           VARCHAR(10)  NOT NULL CONSTRAINT etl_runs_status_chk CHECK (status IN ('succeeded','failed')),
+  started_at       TIMESTAMPTZ  NOT NULL,
+  finished_at      TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp(),
+  watermark_from   INT          NOT NULL CONSTRAINT etl_runs_from_chk CHECK (watermark_from >= 0),
+  watermark_to     INT          NOT NULL,
+  rows_read        INT          NOT NULL DEFAULT 0,
+  facts_inserted   INT          NOT NULL DEFAULT 0,
+  users_upserted   INT          NOT NULL DEFAULT 0,
+  dates_inserted   INT          NOT NULL DEFAULT 0,
+  error            VARCHAR(1000) NULL,
+  CONSTRAINT etl_runs_window_chk CHECK (watermark_to >= watermark_from),
+  CONSTRAINT etl_runs_error_chk  CHECK ((status = 'failed') = (error IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_etl_runs_job_status_to ON dw.etl_runs (job, status, watermark_to DESC);
+
+-- Grain: one row per UTC calendar date.
+CREATE TABLE IF NOT EXISTS dw.dim_date (
+  date_key      INT       PRIMARY KEY,                     -- YYYYMMDD, e.g. 20261206
+  full_date     DATE      NOT NULL CONSTRAINT dim_date_full_date_key UNIQUE,
+  year          SMALLINT  NOT NULL,
+  quarter       SMALLINT  NOT NULL CONSTRAINT dim_date_quarter_chk CHECK (quarter BETWEEN 1 AND 4),
+  month         SMALLINT  NOT NULL CONSTRAINT dim_date_month_chk   CHECK (month BETWEEN 1 AND 12),
+  day_of_month  SMALLINT  NOT NULL,
+  iso_year      SMALLINT  NOT NULL,
+  iso_week      SMALLINT  NOT NULL CONSTRAINT dim_date_iso_week_chk CHECK (iso_week BETWEEN 1 AND 53),
+  iso_dow       SMALLINT  NOT NULL CONSTRAINT dim_date_iso_dow_chk  CHECK (iso_dow BETWEEN 1 AND 7),   -- 1 = Monday
+  is_weekend    BOOLEAN   NOT NULL,
+  CONSTRAINT dim_date_key_matches_chk CHECK (date_key = (to_char(full_date, 'YYYYMMDD'))::int)
+);
+
+-- Grain: one row per users.id (SCD type 1). No PII beyond the listed attributes (R8.4).
+CREATE TABLE IF NOT EXISTS dw.dim_user (
+  user_id           INT          PRIMARY KEY,               -- = public.users.id (durable natural key)
+  signup_date_key   INT          NOT NULL REFERENCES dw.dim_date(date_key),
+  gender            VARCHAR(20)  NULL,
+  birth_year        SMALLINT     NULL,
+  weekly_goal_km    NUMERIC(5,1) NULL,
+  is_onboarded      BOOLEAN      NOT NULL,
+  etl_updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- Grain: one row per public.point_ledger row. ledger_id PK = the idempotency key of the load.
+CREATE TABLE IF NOT EXISTS dw.fact_points (
+  ledger_id          INT          PRIMARY KEY,              -- = public.point_ledger.id (degenerate dimension)
+  user_id            INT          NOT NULL REFERENCES dw.dim_user(user_id),
+  date_key           INT          NOT NULL REFERENCES dw.dim_date(date_key),   -- UTC date of ledger created_at
+  points             INT          NOT NULL CONSTRAINT fact_points_points_chk CHECK (points <> 0),   -- = delta (signed)
+  reason             VARCHAR(32)  NOT NULL CONSTRAINT fact_points_reason_chk
+                       CHECK (reason IN ('welcome_bonus','run_credit','redemption','expiry_adjustment')),
+  source_ledger_id   INT          NULL,                     -- expiry_adjustment → the earning row
+  expires_at         TIMESTAMPTZ  NULL,
+  ledger_created_at  TIMESTAMPTZ  NOT NULL,
+  etl_run_id         BIGINT       NOT NULL REFERENCES dw.etl_runs(id),
+  loaded_at          TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fact_points_user_date ON dw.fact_points (user_id, date_key);
+CREATE INDEX IF NOT EXISTS idx_fact_points_date      ON dw.fact_points (date_key);
+```
+Note: `fact_points.etl_run_id` references the `succeeded` `etl_runs` row of the run that loaded it. So the run row is inserted **first** in the transaction (status `succeeded`, counters 0, `watermark_to = watermark_from`) and its counters and `watermark_to` are set by an `UPDATE dw.etl_runs … WHERE id = $run` just before COMMIT. If the run fails, that row is rolled back with everything else (R8.6), and R8.10 then inserts the `failed` row.
+
+### Exact ETL algorithm (`src/server/etl.ts → runEtl`)
+1. `client = await pool.connect()`; `SELECT pg_try_advisory_lock(727002)`. `false` → release, return `{ status: 'skipped' }` (CLI exit 3).
+2. `ensureDwSchema(client)` (reads `dw-schema.sql`; runs outside the data transaction, under the ETL lock).
+3. `BEGIN ISOLATION LEVEL REPEATABLE READ`; `started_at = clock_timestamp()`.
+4. `from_id = SELECT COALESCE(MAX(watermark_to),0) FROM dw.etl_runs WHERE job='points' AND status='succeeded'`.
+5. `INSERT INTO dw.etl_runs (job, status, started_at, watermark_from, watermark_to) VALUES ('points','succeeded',$started,$from,$from) RETURNING id` → `run_id`.
+6. Materialize the batch: `CREATE TEMP TABLE etl_batch ON COMMIT DROP AS SELECT pl.id, pl.user_id, pl.delta, pl.reason, pl.source_ledger_id, pl.expires_at, pl.created_at FROM point_ledger pl WHERE pl.id > GREATEST($from - $sweep, 0) AND NOT EXISTS (SELECT 1 FROM dw.fact_points f WHERE f.ledger_id = pl.id)`. `rows_read` = its row count; `to_id = GREATEST($from, COALESCE(MAX(id),0))`.
+7. **dim_date**: insert every date from `LEAST(min batch created date, min users.created_at date)` to `GREATEST(max batch created date, max users.created_at date)` (all `AT TIME ZONE 'UTC'`), from `generate_series`, `ON CONFLICT (date_key) DO NOTHING` → `dates_inserted`. Skip when both sets are empty.
+8. **dim_user**: `INSERT INTO dw.dim_user (user_id, signup_date_key, gender, birth_year, weekly_goal_km, is_onboarded) SELECT u.id, to_char((u.created_at AT TIME ZONE 'UTC')::date,'YYYYMMDD')::int, u.gender, EXTRACT(YEAR FROM u.date_of_birth)::smallint, u.weekly_goal_km, u.is_onboarded FROM users u ON CONFLICT (user_id) DO UPDATE SET gender = EXCLUDED.gender, birth_year = EXCLUDED.birth_year, weekly_goal_km = EXCLUDED.weekly_goal_km, is_onboarded = EXCLUDED.is_onboarded, signup_date_key = EXCLUDED.signup_date_key, etl_updated_at = now() WHERE (dw.dim_user.gender, dw.dim_user.birth_year, dw.dim_user.weekly_goal_km, dw.dim_user.is_onboarded, dw.dim_user.signup_date_key) IS DISTINCT FROM (EXCLUDED.gender, EXCLUDED.birth_year, EXCLUDED.weekly_goal_km, EXCLUDED.is_onboarded, EXCLUDED.signup_date_key)` → `users_upserted` (all users each run; the table is small; covers users with no ledger rows for retention BI).
+9. **fact_points**: `INSERT INTO dw.fact_points (ledger_id, user_id, date_key, points, reason, source_ledger_id, expires_at, ledger_created_at, etl_run_id) SELECT id, user_id, to_char((created_at AT TIME ZONE 'UTC')::date,'YYYYMMDD')::int, delta, reason, source_ledger_id, expires_at, created_at, $run FROM etl_batch ON CONFLICT (ledger_id) DO NOTHING` → `facts_inserted`.
+10. Test seam `etlHooks.afterFactsInsert?.(client)`.
+11. Reconciliation R8.9 with `$to = to_id`. Mismatch → throw `RECONCILIATION_FAILED`.
+12. `UPDATE dw.etl_runs SET watermark_to=$to, rows_read=…, facts_inserted=…, users_upserted=…, dates_inserted=…, finished_at=clock_timestamp() WHERE id=$run`.
+13. `COMMIT`. Return `{ status: 'succeeded', run_id, watermark_from, watermark_to, rows_read, facts_inserted, users_upserted, dates_inserted, duration_ms }`; the CLI prints it as one JSON line.
+14. On any error: `ROLLBACK`; R8.10 failed row (autocommit, best effort); return `{ status: 'failed', error }` (CLI exit 1, message on stderr as `[etl] failed: <message>`, no stack).
+15. `finally`: `pg_advisory_unlock(727002)`, release the client.
+
+Static rule: the only statements in `src/server/etl.ts` that touch `public.*` are the SELECTs in steps 6–8 and 11.
+
+### Acceptance criteria — E8 (new file `tests/integration/10-etl.test.ts`; calls `runEtl({ pool })` in-process; reset also runs `DROP SCHEMA IF EXISTS dw CASCADE` — add it to `tests/integration/helpers.ts`)
+Fixture "F1": 3 onboarded users; user A: welcome 250 + 2 runs + 1 redemption; user B: welcome 250 + 1 run + one back-dated expired earning (so an `expiry_adjustment` exists after `/profile`); user C: onboarded with no activity beyond the welcome bonus; one non-onboarded user D (no ledger rows). Ledger rows are created through the API (or helper SQL INSERTs that respect the ledger constraints).
+- **AC-8.1 (first load)** On F1, `runEtl()` → `succeeded`; `COUNT(dw.fact_points)` = `COUNT(point_ledger)`; every `point_ledger.id` has exactly one fact with equal `user_id`, `points = delta`, `reason`, `source_ledger_id`, `expires_at`, `ledger_created_at = created_at`, and `date_key` = UTC date of `created_at`; `dim_user` has 4 rows (incl. D) with no email/name/DOB columns; every fact's `date_key` and every user's `signup_date_key` exist in `dim_date`; one `etl_runs` row `succeeded` with `watermark_from = 0`, `watermark_to = MAX(point_ledger.id)`, `facts_inserted = rows_read = COUNT(point_ledger)`.
+- **AC-8.2 (run twice: identical)** Run again with no source change → `succeeded`, `facts_inserted = 0`, `dates_inserted = 0`, `users_upserted = 0`, `watermark_to` unchanged; `COUNT(*)` of `fact_points`, `dim_user`, `dim_date` and `SUM(fact_points.points)` are identical to after run 1, and `dim_user.etl_updated_at` values are unchanged. (A third run: same.)
+- **AC-8.3 (reconciliation per user)** After any run: for every user, `SUM(fact_points.points) WHERE user_id = u` = `SELECT COALESCE(SUM(delta),0) FROM point_ledger WHERE user_id = u` (users with no rows → 0 on both sides, compared with a FULL JOIN); and the global `COUNT` and `SUM` match.
+- **AC-8.4 (incremental)** After AC-8.2, log 2 more runs for A and redeem for C, then `runEtl()` → `facts_inserted` = exactly the number of new ledger rows; `watermark_from` = the previous `watermark_to`; AC-8.3 holds; old facts are unchanged (same `etl_run_id`, `loaded_at`).
+- **AC-8.5 (gap sweep: late commit)** Open connection X: `BEGIN; INSERT INTO point_ledger … (run_credit for A)` (id N allocated, not committed). On another connection, insert and commit a row for B (id N+1). `runEtl()` → watermark_to = N+1, the fact for N is absent. Commit X. `runEtl()` again → the fact for N is inserted (`facts_inserted = 1`), AC-8.3 holds, no duplicates. With `gapSweepIds: 0` the same scenario misses N (documents why the sweep exists).
+- **AC-8.6 (dim update, SCD1)** Change A's `weekly_goal_km` via `PATCH /api/profile`; `runEtl()` → `users_upserted = 1`, A's `dim_user.weekly_goal_km` updated, `etl_updated_at` advanced for A only; fact counts and SUM unchanged.
+- **AC-8.7 (atomic rollback)** With `etlHooks.afterFactsInsert` throwing on a run that has new rows → result `failed`; `fact_points`, `dim_user`, `dim_date` counts unchanged from before the run; no new `succeeded` row; one `failed` row with `error` set and `watermark_to = watermark_from`. Removing the hook and re-running → `succeeded`, AC-8.3 holds.
+- **AC-8.8 (reconciliation guard)** `etlHooks.afterFactsInsert` runs, on the run's own client, `UPDATE dw.fact_points SET points = points + 1 WHERE ledger_id = (SELECT MIN(ledger_id) FROM dw.fact_points WHERE points <> -1)` (a test-only corruption inside the run transaction) → the run returns `failed` with `RECONCILIATION_FAILED`; nothing from the run is committed (fact counts, SUM and `dim_*` unchanged; no new `succeeded` row).
+- **AC-8.9 (ledger untouched)** Before and after every ETL run in this file: `COUNT(point_ledger)`, `SUM(delta)`, and `md5(string_agg(id||':'||user_id||':'||delta||':'||reason||':'||created_at, ',' ORDER BY id))` are identical; the ledger triggers are still present. Static gate: `grep -RniE "(insert\s+into|update|delete\s+from|truncate)\s+(public\.)?(point_ledger|users)\b|for\s+(update|share)" src/server/etl.ts scripts/` returns nothing.
+- **AC-8.10 (concurrency)** Two `runEtl()` calls started together (separate pools) on new data, repeated ×5 → each time the results are either {`succeeded`, `skipped`} or (if the first finished before the second tried the lock) {`succeeded`, `succeeded` with `facts_inserted = 0`}; never two runs inserting the same facts; no duplicate `ledger_id`; AC-8.3 holds. While a test connection holds `pg_advisory_lock(727002)`, `runEtl()` returns `skipped` and writes nothing (no `etl_runs` row).
+- **AC-8.11 (empty and first-ever)** On a fresh DB with zero ledger rows and zero users: `succeeded`, all counts 0, `watermark_to = 0`. `ensureDwSchema()` twice is a no-op. `DROP SCHEMA dw CASCADE` then `runEtl()` rebuilds the star fully and AC-8.3 holds (full-rebuild procedure).
+- **AC-8.12 (schema names)** The objects `dw.etl_runs`, `dw.dim_date`, `dw.dim_user`, `dw.fact_points`, `etl_runs_job_chk`, `etl_runs_status_chk`, `etl_runs_from_chk`, `etl_runs_window_chk`, `etl_runs_error_chk`, `dim_date_full_date_key`, `dim_date_quarter_chk`, `dim_date_month_chk`, `dim_date_iso_week_chk`, `dim_date_iso_dow_chk`, `dim_date_key_matches_chk`, `fact_points_points_chk`, `fact_points_reason_chk`, `idx_fact_points_user_date`, `idx_fact_points_date`, `idx_etl_runs_job_status_to` exist; `fact_points.ledger_id` is the PK; there is no FK from `dw` to `public`.
+- **AC-8.13 (UTC date boundary)** A ledger row with `created_at = '2026-12-05 23:30:00-02:00'` (= `2026-12-06 01:30Z`) gets `date_key = 20261206`. Insert it via a test-only helper that sets `created_at` explicitly (allowed by the DDL; INSERT only).
+- **AC-8.14 (CLI)** `npm run etl` against the test DB prints one JSON line with `"status":"succeeded"` and exits 0; with `DATABASE_URL` unset it exits 2; while the lock is held it exits 3; with a forced failure (not reachable from the CLI, covered in-process by AC-8.7) → 1.
+
+### Edge cases (E8)
+- A ledger row inserted between the snapshot and COMMIT is not in this run; it is above `watermark_to` or caught by the gap sweep next night.
+- Users deleted: impossible today (`point_ledger.user_id ON DELETE RESTRICT`). `dim_user` rows are never deleted by the ETL.
+- `expiry_adjustment` rows are created lazily (when a user reads a balance), so `fact_points` reflects expiries only once the OLTP has written them. BI must not compute expiry itself (S3-Q-10).
+- Clock: all dates use UTC; `created_at` keeps its full precision in `ledger_created_at`.
+- Performance: the gap sweep scans at most `ETL_GAP_SWEEP_IDS` ids by PK range plus new rows; a nightly run on 1 M ledger rows should finish in seconds (not a formal target).
+
+---
+
+<a id="s3-ux-notes"></a>
+### S3 UX notes (what UX must deliver next; small)
+Same rules as Sprints 1–2: presentational React 18 + TS + Tailwind, props and callbacks only.
+1. **Reward image with fallback:** no new component. `shared/ItemImage` already renders `src` and falls back to the gift icon when `src` is `null` **or** fails to load (`onError`). The field stays `image` (R7.3). UX checks that `CatalogCard`, `ItemDetailModal`, `ConfirmRedemptionModal`, `WalletVoucherCard` and `VoucherDetail` look right with real photos of different aspect ratios (`object-cover`, a fixed box, no layout shift), and adds `decoding="async"` and explicit width/height or an aspect box if needed. Alt text rules are unchanged.
+2. **Admin upload control** (`components/Admin/RewardImageUpload.tsx`, new): shown only when `user.is_admin` is true (from `/auth/me`), placed in `ItemDetailModal` (UX may choose another place and should say where). Props: `currentImage: string | null`, `phase: 'idle' | 'uploading' | 'success' | 'error'`, `error?: ApiError | null`, `onSelectFile(file: File)`, `onUpload()`, `onCancel()`, `maxBytes = 2097152`, `accept = 'image/jpeg,image/png,image/webp'`. States: idle; file chosen (local preview via `URL.createObjectURL`, name and size); client-side rejection of a wrong type or > 2 MiB (same copy as the server: "Use a JPG, PNG or WebP image." / "The image must be 2 MB or smaller."); uploading (locked, `aria-busy`); success (new image shown); errors `FILE_TOO_LARGE`, `UNSUPPORTED_IMAGE_TYPE`, `FORBIDDEN`, `UNKNOWN_ITEM`, `STORAGE_UNAVAILABLE` (Try again), `STORAGE_NOT_CONFIGURED` ("Image uploads are not set up on this server."), `NETWORK_ERROR` (Try again).
+3. **Dev wiring note:** send `FormData` with field `image`; do **not** set `Content-Type`; `credentials: 'include'`. After a 200, update the item's `image` in local catalog state from `item.image`.
+4. **Not in UX scope:** an admin area or page, image cropping/resizing, BI dashboards.
+
+### Out of scope for Sprint 3
+- Deck p.6 items not requested: `fact_runs`, `fact_redemptions`, `dim_reward`, BI dashboards, GPX tracks and voucher PDFs in object storage, telemetry, activity-source sync, GPS-jump checks.
+- Presigned uploads, image resizing/thumbnails, CDN setup, bucket lifecycle and old-object cleanup (S3-Q-5), an admin UI beyond the single upload control, an API to grant admin.
+- Dropping the legacy `reward_items.image` column (S3-Q-2).
+- Sprint 1/2 carry-over backlog (unchanged; not in the PO's Sprint 3 scope).
+
+### S3 Definition of Done
+- [ ] AC-7.1 – AC-7.13 and AC-8.1 – AC-8.14 pass on real PostgreSQL 16, stable across 3 consecutive runs, with **no network access** (S3 fake injected); Sprint 1 + 2 suites (82 integration, 43 component) stay green.
+- [ ] Component tests for `RewardImageUpload` states and for `ItemImage` with a URL, `null`, and an `onError`.
+- [ ] `schema.sql` and `dw-schema.sql` apply idempotently; exact object names exist.
+- [ ] Grep gates clean: `point_ledger` (now over `src/` **and** `scripts/`), `runs`, the ETL read-only gate (AC-8.9) and the secrets gate (AC-7.11).
+- [ ] `.env.example` updated (empty values); no credentials in git; `npm run lint` (covers `scripts/`), `npm test`, `npm run build` pass.
+- [ ] QA signs off in this file; S3 open questions resolved or deferred by the PO.
+
+### S3 Open questions / assumptions
+| # | Question | BA default (used in this spec) |
+|---|---|---|
+| S3-Q-1 | Deck p.6 says "DB keeps only the **path**"; the PO asks for `image_url`. Store the full URL or only the object key? | Store the **full public URL** in `image_url` (the PO's column name and the client need no URL logic). The key is the URL minus `S3_PUBLIC_BASE_URL`. If the PO prefers key-only, rename to `image_key` and build URLs at read time [S3-A-1]. |
+| S3-Q-2 | Drop the legacy `reward_items.image` column? | Keep it in Sprint 3; reads use `COALESCE(image_url, image)` [S3-A-2]. Drop it in a later sprint with a one-off script. |
+| S3-Q-3 | Who provisions the bucket, public-read policy or CDN for `rewards/*`, and MinIO in the devcontainer? | Infra/PO. Dev documents a MinIO `docker run` for local testing; automated tests use the fake only. |
+| S3-Q-4 | No admin role exists (Doc: "no admin UI in MVP"). Is an `is_admin` flag set by SQL acceptable, or should admins be an env allowlist (`ADMIN_EMAILS`)? | `users.is_admin` column, SQL-only grant [S3-A-7]. The seed does not create an admin. |
+| S3-Q-5 | Delete the replaced object on re-upload, or use a bucket lifecycle rule? | Never delete in-app (except orphans from a failed DB write) [S3-A-10]. |
+| S3-Q-6 | Should uploads need an idempotency key? | No: last write wins, no points move. |
+| S3-Q-7 | Image dimension limits, resizing, EXIF stripping? | Not in Sprint 3. Note: JPEG EXIF (e.g. GPS) is stored as uploaded; admin-provided product photos only. |
+| S3-Q-8 | Approve the new dependencies `@aws-sdk/client-s3` and `multer@^2`? | Assumed approved. |
+| S3-Q-9 | Warehouse placement: `dw` schema in the OLTP DB (chosen) vs a separate database; and how the nightly job runs in production (tsx is a devDependency). | `dw` schema, same DB [S3-A-11]; cron runs `npm run etl` in the app container [S3-A-18]. A separate DB or a compiled `dist/scripts/etl.js` is a later step. |
+| S3-Q-10 | Reporting timezone for `dim_date` (UTC vs Europe/…), and should BI see expiries that the OLTP has not yet written? | UTC [S3-A-12]. Facts mirror the ledger only; no synthetic expiries. |
+
+<a id="s3-po-decisions"></a>
+### S3 PO decisions (2026-12-06)
+The PO accepted every BA default above. Explicitly:
+- **S3-Q-1:** store the **full public URL** in `reward_items.image_url`.
+- **S3-Q-4:** use the `users.is_admin` flag, granted by SQL only.
+- **S3-Q-8:** `multer@^2` and `@aws-sdk/client-s3` are **approved**.
+- **S3-Q-9:** `dw` schema in the same DB. **Change from the BA default:** move `tsx` to production `dependencies` so `npm run etl` (and so `scripts/etl.ts`) runs in production. No compiled `dist/scripts/etl.js` is needed in Sprint 3.
+- **S3-Q-2, Q-3, Q-5, Q-6, Q-7, Q-10:** BA defaults stand.
+
+**Pipeline:** Status set to READY FOR DEV. The UX step was skipped at the PO's direction this sprint; Dev builds the backend (schema, upload route, ETL). The `Admin/RewardImageUpload` control in [S3 UX notes](#s3-ux-notes) is not built yet.
+
+Assumptions: **S3-A-1** `image_url VARCHAR(512)`, full URL, http(s) CHECK; **S3-A-2** `image` JSON field = `COALESCE(image_url, image)`; **S3-A-3** server-side multipart; **S3-A-4** JPEG/PNG/WebP by magic bytes, 2 MiB; **S3-A-5** key `rewards/{item_id}/{uuid}.{ext}`; **S3-A-6** immutable cache headers, no ACL; **S3-A-7** `users.is_admin`; **S3-A-8** env vars, SDK default credential chain, 503 when unconfigured; **S3-A-9** `storage.ts` seam; **S3-A-10** orphan cleanup only; **S3-A-11** `dw` schema, no FKs to `public`; **S3-A-12** UTC dates, SCD1 users; **S3-A-13** no PII in `dim_user`; **S3-A-14** id watermark + 10 000-id gap sweep; **S3-A-15** advisory lock `727002`, skip with exit 3; **S3-A-16** failed runs recorded; **S3-A-17** logic in `src/server/etl.ts`, CLI in `scripts/etl.ts`; **S3-A-18** cron 02:30 UTC.
+
+---
+*Sprint 3 spec by BA, 2026-12-06. PO decisions recorded 2026-12-06. Next: Dev, then QA.*
+
+---
+
+<a id="s3-dev-notes"></a>
+### S3 Dev notes (2026-12-06)
+
+**Status: READY FOR QA** (backend only; UX was skipped by the PO, so `Admin/RewardImageUpload` is **not** built).
+
+#### Files changed
+| File | Change |
+|---|---|
+| `src/server/schema.sql` | E7 blocks: `users.is_admin BOOLEAN NOT NULL DEFAULT false` (right after `users_email_uq`); `reward_items.image_url VARCHAR(512) NULL` + `reward_items_image_url_chk` (right after `CREATE TABLE reward_items`). Both `ADD COLUMN IF NOT EXISTS`, no backfill. |
+| `src/server/users.ts` | `USER_COLUMNS` and `PublicUser` gain `is_admin`, so `register`, `login`, `/auth/me`, `/profile` and `/onboarding` all return `user.is_admin`. |
+| `src/server/rewards.ts` | R7.3: catalog, item detail, and the voucher SELECT (wallet, voucher detail, and the redeem response's `redemption.item`) return `image = COALESCE(image_url, image)`. `badId` is now exported so admin.ts can reuse it. |
+| `src/server/storage.ts` (new) | `ObjectStorage` interface, `S3ObjectStorage` (`@aws-sdk/client-s3`; the only file that imports the SDK), `readStorageConfig()`, `getObjectStorage()` (lazy; `null` when `S3_BUCKET`/`S3_REGION`/`S3_PUBLIC_BASE_URL` are missing or invalid), `setObjectStorage()`. Credentials: SDK default chain only. |
+| `src/server/admin.ts` (new) | `adminRouter` (`requireSession` → `requireAdmin` via `router.use`, so both run before body parsing), `POST /rewards/items/:id/image`, `requireAdmin`, `imageHooks.afterPut`, `sniffImageType()`. Exports `MAX_IMAGE_BYTES`, `ALLOWED_IMAGE_TYPES`, `IMAGE_CACHE_CONTROL`. |
+| `src/server/app.ts` | `api.use('/admin', adminRouter)`. `express.json({ limit: '32kb' })` is unchanged; multer is mounted on the upload route only. |
+| `src/server/dw-schema.sql` (new) | The spec DDL, verbatim. |
+| `src/server/etl.ts` (new) | `runEtl({ pool?, gapSweepIds? })`, `ensureDwSchema(db?)`, `etlHooks.afterFactsInsert`, `readGapSweepIds()`, `EtlConfigError`, `ETL_LOCK_KEY = 727002`, `EtlResult`. |
+| `scripts/etl.ts` (new) | Thin CLI: `loadEnv()`, then config check, then `runEtl()`, prints one JSON line, `closePool()`, exits 0/1/2/3. |
+| `tsconfig.scripts.json` (new) | Extends `tsconfig.server.json`, `noEmit`, includes `scripts/` and `src/server/`. |
+| `package.json` / lockfile | `@aws-sdk/client-s3` and `multer@^2` added to dependencies. `tsx` moved to dependencies. `@types/multer` added to devDependencies. New `etl` script. `typecheck` (so `lint`) now also runs `tsc -p tsconfig.scripts.json`. `build:server` also copies `dw-schema.sql` to `dist/server/`. |
+| `.env.example` | `S3_BUCKET=`, `S3_REGION=`, `S3_PUBLIC_BASE_URL=`, `S3_ENDPOINT=`, `S3_FORCE_PATH_STYLE=`, `AWS_ACCESS_KEY_ID=`, `AWS_SECRET_ACCESS_KEY=`, `ETL_GAP_SWEEP_IDS=`, all empty and commented. |
+| `src/client/components/types.ts` | `User.is_admin: boolean` (type only; no UI). |
+
+#### How to run
+- Server: unchanged (`npm run dev` / `npm start`). The schema changes apply at boot. Without the `S3_*` vars, the server boots, logs `[images] object storage not configured (...)` once (on the first upload attempt), and the upload route returns 503 `STORAGE_NOT_CONFIGURED`.
+- Make an admin: `UPDATE users SET is_admin = true WHERE lower(email) = 'someone@example.com';`
+- Local MinIO (optional, S3-Q-3): `docker run -p 9000:9000 -e MINIO_ROOT_USER=... -e MINIO_ROOT_PASSWORD=... minio/minio server /data`. Create bucket `rr-rewards` with public read on `rewards/*`. Then set `S3_BUCKET=rr-rewards`, `S3_REGION=us-east-1`, `S3_ENDPOINT=http://localhost:9000`, `S3_FORCE_PATH_STYLE=1`, `S3_PUBLIC_BASE_URL=http://localhost:9000/rr-rewards`, and the AWS_* keys in your local `.env` (never commit them).
+- ETL: `npm run etl` (uses `DATABASE_URL` from env or `.env`; `ETL_GAP_SWEEP_IDS` optional). Cron: `30 2 * * * cd /app && npm run etl >> /var/log/rr-etl.log 2>&1`. Full rebuild: `DROP SCHEMA dw CASCADE;`, then `npm run etl`.
+
+#### Deviations / interpretation choices
+1. **`@types/multer` (devDependency)** was added. multer 2 ships no TypeScript types, and `npm run lint` needs them. It is type-only and has no runtime effect.
+2. **`is_admin` appears on every `user` object**, including `/profile` and `/onboarding` responses, not only `/auth/me`, login and register. This happens because all of them share `USER_COLUMNS`. It is read-only: no endpoint writes it, and `is_admin` in a request body is ignored, as before.
+3. **Router-level guards:** `requireSession` and `requireAdmin` are on `adminRouter.use(...)`. So an unknown `/api/admin/*` path returns 401/403 for non-admins instead of 404. This is safer and matches how `rewardsRouter` works.
+4. **`afterPut` hook and UPDATE share one try block.** A throw from either triggers the orphan `deleteObject(key)` and returns 500 `INTERNAL_ERROR` (AC-7.10). When the UPDATE returns 0 rows, the orphan is deleted and the route returns 404 `UNKNOWN_ITEM`.
+5. **Declared Content-Type normalization:** it is lowercased and `;params` are stripped before the allow-list check. Example: `image/PNG; charset=x` is treated as `image/png`. It must still equal the sniffed type.
+6. **Error copy:** 413 says "The image must be 2 MB or smaller." 415 says "Use a JPG, PNG or WebP image." 503 says "Image uploads are not set up on this server." These match the UX notes.
+7. **Unusable S3 config** (`S3_PUBLIC_BASE_URL` > 200 chars, has a `?`/`#`, or is not http(s); or `S3_ENDPOINT` is not http(s)) is treated as "not configured" (503). The server does not refuse to boot.
+8. **ETL failed row:** the `failed` row's `watermark_from = watermark_to` is computed in the INSERT itself (`MAX(watermark_to)` of succeeded runs). The ETL lock is still held, so this always equals the run's `from_id`. This also covers failures before step 4. If `ensureDwSchema` itself fails, no failed row can be written (best effort, as specified).
+9. **CLI output on exit 2:** the CLI still prints one JSON line (`{"status":"config_error","error":...}`) on stdout and also writes `[etl] configuration error: ...` to stderr. Connection failures (DB down, bad URL) return `failed`, exit 1.
+10. **`runEtl()` throws `EtlConfigError`** (instead of returning `failed`) for an invalid `gapSweepIds` / `ETL_GAP_SWEEP_IDS`. The CLI maps that to exit 2.
+11. `tests/integration/helpers.ts` is **not** changed. Per the E8 AC header, QA adds `DROP SCHEMA IF EXISTS dw CASCADE` to `resetDb()`. `dw` has no FKs into `public`, so the current reset does not remove it.
+
+#### Verification (Dev, actual)
+- `npm run lint` passes (client, server, and the new `tsconfig.scripts.json` with `scripts/`).
+- `npm run build` passes, and `dist/server/` contains both `schema.sql` and `dw-schema.sql`. The Vite >500 kB chunk warning is a warning, not a failure.
+- `npm test` passes: 43/43 component tests.
+- `npm run test:integration` (rr_test, PG16 container on 55432) passes: **82/82** (Sprint 1 + 2), with the Sprint 3 schema applied.
+- A Dev smoke script (scratchpad, not committed; real app over HTTP, fake storage) passed. Upload checks:
+  - Anonymous → 401. Non-admin → 403, including a 5 MB body.
+  - PNG, JPEG and WebP → 200, with the key regex matching, the sniffed Content-Type, and the immutable Cache-Control.
+  - Catalog and item detail return the new URL.
+  - GIF, SVG, text-as-png, png-as-jpeg, octet-stream, `image/jpg` and RIFF/WAVE → 415.
+  - 2 097 153 bytes → 413. Exactly 2 097 152 bytes → 200.
+  - Empty file, JSON body, field `file`, and two `image` parts → 400.
+  - `abc` and `2147483648` → 400. `999999` → 404 with no put.
+  - Storage null → 503. Put throws → 502 with no SDK detail. `afterPut` throws → 500, with exactly one delete of the same key and `image_url` unchanged.
+  - Register with `is_admin: true` is ignored. `/auth/me` returns `is_admin`.
+- ETL checks from the same smoke script:
+  - First run loads 4/4 facts. The second run is a no-op: 0/0/0 inserted, identical counts, SUM and `etl_updated_at`.
+  - The UTC boundary row `2026-12-05 23:30-02:00` gets date_key `20261206`.
+  - An `afterFactsInsert` corruption gives `failed` with `RECONCILIATION_FAILED`: nothing is committed and one failed row is written (from = to). The rerun succeeds.
+  - Lock held → `skipped`. Two concurrent runs → {succeeded, skipped}.
+- CLI on rr_test after `DROP SCHEMA dw CASCADE`:
+  - Run 1: `{"status":"succeeded",...,"watermark_from":0,"watermark_to":5,"rows_read":5,"facts_inserted":5,"users_upserted":2,"dates_inserted":1}`, exit 0.
+  - Run 2: `facts_inserted 0, users_upserted 0, dates_inserted 0`, watermark unchanged, exit 0.
+  - Lock held by another session → `{"status":"skipped"}`, exit 3.
+  - `ETL_GAP_SWEEP_IDS=abc` → exit 2. No `DATABASE_URL` and no `.env` → exit 2.
+- Grep gates return nothing: the AC-8.9 ETL read-only gate over `src/server/etl.ts scripts/`, the AC-7.11 secrets gate, and the ledger gate over `src/ scripts/`. Only `storage.ts` imports `@aws-sdk/*`.
+- Boot without S3 config (`node dist/server/index.js`): the server listens and other routes work.
+- rr_test was left without a `dw` schema.
+
+#### Notes for QA
+- Fakes: `setObjectStorage(fake)` / `setObjectStorage(null)` from `src/server/storage.ts`. Reset with `setObjectStorage(fake)` between tests. Passing `undefined` is not supported by the type; to go back to env-driven behaviour, restart the module.
+- Hooks: `imageHooks.afterPut` (`src/server/admin.ts`) and `etlHooks.afterFactsInsert(client)` (`src/server/etl.ts`). Clear them in `afterEach`.
+- `runEtl({ pool, gapSweepIds })`: pass `gapSweepIds: 0` for the AC-8.5 negative case. `ensureDwSchema(pool)` is exported for AC-8.11.
+- AC-8.14 "DATABASE_URL unset → exit 2": `.env` in the repo root sets `DATABASE_URL`, and `loadEnv()` fills it in. Run the CLI from a cwd without `.env` (for example `node_modules/.bin/tsx <repo>/scripts/etl.ts` from a temp dir).
+- On a 413, multer stops reading mid-stream. Some HTTP clients may see the 413 or a connection reset, depending on timing. fetch and supertest got the 413 JSON in Dev runs.
+
+<a id="s3-ux-pass"></a>
+### S3 UX pass (2026-12-06, catalog image display)
+Scope: PO request "the catalog shows the real image when one exists, otherwise the placeholder". The admin `RewardImageUpload` control is **not** built in this pass (still open from [S3 UX notes](#s3-ux-notes) item 2).
+
+**Field used:** `CatalogItem.image` (the API's JSON field, = `COALESCE(image_url, image)` per R7.3 / S3-A-2). The client never sees `image_url`, so no new field was added to `types.ts`, and no API field was invented.
+
+#### Files changed
+| File | Change |
+|---|---|
+| `src/client/components/shared/ItemImage.tsx` | `src` is trimmed (`""` / whitespace = no image). The error state stores the **URL that failed** (not a boolean) and is cleared during render when `src` changes, so a new URL is tried at once with no stale fallback frame (A failed → B → A retries A). `<img>` gains `decoding="async"`, `draggable={false}`, `key={url}` and a `bg-slate-100` underlay. Adds `data-testid="item-image-fallback"` on the fallback for tests. |
+| `src/client/components/Catalog/CatalogCard.tsx` | `alt={item.title}` (was `""`). The image box stays a fixed `h-40 w-full` (`shrink-0`, `bg-slate-100`), so any aspect ratio is cropped by `object-cover` and loading/failing never shifts the grid. |
+
+No container change: `CatalogView` → `CatalogGrid` → `CatalogCard` already passes the whole `item`.
+
+#### Behaviour (all users of `ItemImage`: CatalogCard, ItemDetailModal, VoucherDetail, WalletVoucherCard)
+| State | Render |
+|---|---|
+| Has image (`image` non-empty) | `<img src alt loading="lazy" decoding="async" class="object-cover ...">` filling the fixed box. Out-of-stock cards stay `grayscale`. |
+| No image (`null`, `""`, whitespace) | Gift-icon gradient placeholder (`role="img"` + `aria-label` = alt; `aria-hidden` when alt is `""`). |
+| Load error (`onError`) | Same placeholder. Changing `src` to a different URL retries with `<img>`. |
+
+#### Deviations
+1. **"Emoji placeholder":** the Mock's per-item emoji (🧦, 🏅…) has no API field. Sprint 1 decision D3 replaced it with the neutral gift-icon placeholder, which is what renders. No emoji field was invented.
+2. **Card alt text:** now the item title, as the PO asked. The card `<button>` keeps its own `aria-label`, and button children are presentational, so screen readers do not announce the title twice. `WalletVoucherCard` keeps `alt=""` (unchanged rule: decorative next to visible text).
+
+#### For QA
+- Component tests for `ItemImage` (DoD item): URL → `img` with `alt`, `loading="lazy"`, class `object-cover`; `null` and `""` and `"  "` → `getByTestId('item-image-fallback')`; `fireEvent.error(img)` → fallback; then `rerender` with a new `src` → `img` again; rerender back to the failed URL → `img` again (retry).
+- `CatalogCard`: with `image` set, `getByRole('button', { name: /<title>, … points/ })` is unchanged (the alt does not leak into the accessible name).
+- Manual: upload a tall and a wide photo via the admin route (MinIO), reload the catalog: card height identical to placeholder cards, no grid jump. Point `image_url` at a 404 URL (SQL): card shows the placeholder, no broken-image icon.
+- Known server detail (not UX, not changed): `redeem()` step 7 in `src/server/rewards.ts` selects the legacy `image` column, but that row is not returned to the client (the response uses the voucher SELECT with COALESCE), so no visible effect.
+
+<a id="s3-qa-results"></a>
+### S3 QA results (2026-12-06)
+
+**Status: QA PASSED** (no defects found). The PO signs off; QA does not.
+
+Environment: real PostgreSQL 16 QA container `rr-qa-pg` (127.0.0.1:55432, database `rr_test`). No database mocks. Object storage is the in-memory `FakeObjectStorage` injected with `setObjectStorage()`. Suite 9 replaces `net.Socket.prototype.connect` with a guard, and its last test asserts that **zero** connections went to any host other than 127.0.0.1. Application code was **not** changed.
+
+#### Files added / changed (tests only)
+| File | Change |
+|---|---|
+| `tests/integration/helpers.ts` | `resetDb()` now runs `DROP SCHEMA IF EXISTS dw CASCADE` before the existing `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` + `ensureSchema()`. The existing 82 tests were re-run immediately after this change and passed: **82/82**. |
+| `tests/integration/09-reward-images.test.ts` (new) | E7, AC-7.1 – AC-7.13 plus the E7 edge cases. |
+| `tests/integration/10-etl.test.ts` (new) | E8, AC-8.1 – AC-8.14. Every in-process run is wrapped by `etl()`, which asserts that the AC-8.9 ledger checksum (count, SUM, md5 of id:user:delta:reason:created_at) and the ledger triggers are identical before and after the run. |
+| `tests/components/ItemImage.test.tsx` (new) | `ItemImage` and the `CatalogCard` accessible name (S3 UX pass checklist). |
+
+#### Commands (actual results)
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0 (tsc over client, server, scripts). Note: `tests/` is not in any tsconfig, so lint does not type-check test files. This predates Sprint 3. |
+| `npm run build` | exit 0. `dist/server/schema.sql` and `dist/server/dw-schema.sql` are present. Only the existing Vite >500 kB chunk warning appears. |
+| `npm test` | **2 files, 54 passed / 0 failed** (RunLogForm 43, ItemImage 11) |
+| `npm run test:integration` | **10 files, 128 passed / 0 failed / 0 skipped**, about 77 s. Green on **4 consecutive full runs**. |
+
+Per file (integration):
+| File | Pass | Fail |
+|---|---|---|
+| 01-happy-path | 2 | 0 |
+| 02-insufficient-points | 5 | 0 |
+| 03-idempotency | 12 | 0 |
+| 04-concurrency | 9 | 0 |
+| 05-expiry | 14 | 0 |
+| 06-lockout | 8 | 0 |
+| 07-immutability | 4 | 0 |
+| 08-runs | 28 | 0 |
+| **09-reward-images** | **27** | 0 |
+| **10-etl** | **19** | 0 |
+
+#### Coverage map
+- **AC-7.1:** running `ensureSchema()` twice works. Column types, nullability and defaults, and `reward_items_image_url_chk` are checked; the CHECK rejects `ftp://` and whitespace. To simulate an upgrade, the test builds a Sprint 2 shape by dropping the two new columns from a seeded DB, then re-applies the schema. Afterwards `image_url` is NULL, `is_admin` is false, and the md5 of every other column is identical.
+- **AC-7.2:** PNG, JPEG and WebP each return 200. Each makes one put with:
+  - the key `rewards/{id}/{uuid-v4}.{ext}`; the client filename (including `../../evil`) is never used;
+  - the sniffed `contentType`, the exact bytes, and the immutable `cacheControl`.
+
+  `image_url` is set to `BASE + '/' + key`. The response `item.image_url` and `item.image` both equal it. The other columns and the ledger are unchanged.
+- **AC-7.3:** the uploaded URL is returned by the catalog, item detail, the redeem response, the wallet, and the detail of a voucher redeemed **before** the upload (read-time COALESCE). A legacy-only `image` is still served, an item with no image returns `null`, and `image_url` never appears in the catalog JSON.
+- **AC-7.4:** each upload gets a new key, and the old object is not deleted.
+- **AC-7.5 and AC-7.6:** no cookie, an unknown cookie, or an expired session returns 401. A non-admin returns 403 with the exact copy. No put happens.
+- **Big body, rejected before parsing:**
+  - A raw `http` request declares `Content-Length: 5 MiB` but sends only 1 KiB. It still gets 403 (non-admin) or 401 (anonymous) right away, so the server did not wait for or buffer the body.
+  - A full 5 MiB supertest body from a non-admin also gets 403.
+- **AC-7.7:** all of these return 415 `UNSUPPORTED_IMAGE_TYPE` with `allowed`, with no put and the row byte-identical:
+  - GIF, SVG, text declared as PNG;
+  - PNG bytes declared as JPEG, JPEG bytes declared as PNG, GIF bytes declared as PNG;
+  - `application/octet-stream`, `image/jpg`, RIFF/WAVE.
+
+  `IMAGE/PNG; charset=x` is normalised and accepted.
+- **AC-7.8:** exactly 2 097 152 bytes returns 200. 2 097 153 bytes returns 413 `FILE_TOO_LARGE` with `max_bytes = 2097152`; supertest received the JSON. A 0-byte file returns 400 `fields.image`.
+- **AC-7.9:** each of these returns 400 `fields.image`: a JSON body, no body, field `file`, two `image` parts, an extra file field, a text field only, and malformed multipart. `abc`, `0`, `-1`, `2147483648` and `1.5` return 400 `fields.id`. `999999` returns 404 `UNKNOWN_ITEM` with no put.
+- **AC-7.10:**
+  - With storage `null`, the upload returns 503 `STORAGE_NOT_CONFIGURED`, even for a JSON body, while the catalog and `/auth/me` still return 200.
+  - A put that throws returns 502 with no SDK name, ECONNREFUSED, AKIA or stack in the body.
+  - A throwing `imageHooks.afterPut` returns 500, `deleteObject` is called once with the put key, and the previous `image_url` is kept.
+  - **A real DB failure** (the fake `publicUrl` returns `ftp://…`, so the UPDATE violates the CHECK) returns 500, the orphan is deleted, and `image_url` stays NULL.
+  - If the item is deleted between the put and the UPDATE, the result is 404 and the orphan is deleted.
+  - A failed orphan delete is best effort: still 500.
+- **Storage config:** `readStorageConfig` returns null for missing, non-http, query-string and >200-char values. A trailing `/` gives exactly one `/` before the key (built with `S3ObjectStorage`; no connection is made).
+- **AC-7.11:** the secrets gate, the `.env.example` empty keys, and the check that only `storage.ts` imports `@aws-sdk` are run in-test.
+- **AC-7.12:** `is_admin: true` is ignored by register (201, false) and onboarding (200), and rejected by `PATCH /profile` (400). The DB value stays false and `/auth/me` reports it correctly (true for the admin fixture).
+- **AC-7.13:** 1 upload plus 5 parallel redemptions of item 3 (stock 3), repeated ×5: always 3×201 and 2×409 `OUT_OF_STOCK`, stock ends at 0, `image_url` is set, and each iteration finishes well under 10 s.
+- **AC-8.1:** fixture F1 covers all four reasons. Every ledger row has exactly one fact with identical attributes and the UTC `date_key`. `dim_user` has 4 rows with the exact column list; no email, name or DOB appears in its contents. `birth_year` and `is_onboarded` are correct, and every referenced date exists. There is exactly one `succeeded` `etl_runs` row with the expected window and counters.
+- **AC-8.2:** runs 2 and 3 have 0 facts, 0 dates, 0 users and 0 rows read. The watermark, counts, SUM and `etl_updated_at` are identical.
+- **AC-8.3:** the per-user FULL JOIN (including users with no ledger rows) plus the global count, SUM and no-duplicate checks are asserted after every successful run.
+- **AC-8.4:** 3 new rows produce `facts_inserted = 3` and `watermark_from` = the previous `watermark_to`. Old facts keep the same `etl_run_id`, `loaded_at` and `points`.
+- **AC-8.5:** a row (id N) is inserted on connection X and left uncommitted, and N+1 is committed. The run sets `watermark_to = N+1` and has no fact for N. After X commits, the next run sets `facts_inserted = 1` and N is loaded with no duplicates; a third run inserts 0.
+  - **Negative case, `gapSweepIds: 0`:** N is never loaded. The next run returns `failed` / `RECONCILIATION_FAILED` and the watermark does not move. A later run with the sweep recovers (see O-2).
+- **AC-8.6:** after a `PATCH /profile`, `users_upserted = 1`; only A's `weekly_goal_km` and `etl_updated_at` change, and facts are unchanged.
+- **AC-8.7:** a throwing `afterFactsInsert` returns `failed` and the star state is identical, including a new user that was not added. There is one `failed` row with `from = to =` the previous watermark and an error with no stack. The rerun succeeds and reconciles.
+- **AC-8.8:** the spec's corruption UPDATE on the run's client returns `RECONCILIATION_FAILED` and nothing is committed. Tested on the first-ever run (star empty; failed row 0/0) and on an incremental run.
+- **AC-8.9:** the checksum and triggers are identical around every in-process run and every CLI run that writes. The static read-only gate and the ledger gate over `src/server/etl.ts` and `scripts/` are clean.
+- **AC-8.10:** two `runEtl()` calls on separate pools, ×5 with new data each time. The observed outcomes were `{skipped, succeeded}` all 5 times. The succeeded run inserted exactly the new rows, there were no duplicate `ledger_id`s, and the data reconciled. While a session holds `pg_advisory_lock(727002)`, `runEtl()` returns `skipped` with no `etl_runs` row and the star unchanged.
+- **AC-8.11:** on an empty DB the run succeeds with all counts 0 and watermark 0. `ensureDwSchema()` twice is a no-op. `DROP SCHEMA dw CASCADE` followed by a rerun rebuilds an identical star from watermark 0.
+- **AC-8.12:** the 4 tables, 13 named constraints and 3 indexes exist. The PK of `fact_points` is (`ledger_id`). There are 0 FKs from `dw` to another schema.
+- **AC-8.13:** the ETL pool session runs with `timezone=America/Sao_Paulo`. `2026-12-05 23:30-02:00` gives `20261206`, `2026-12-06 00:30+02:00` gives `20261205`, and `2026-12-31 23:59:59.999Z` gives `20261231`. The `dim_date` attributes for 2026-12-06 are Q4, ISO week 49, iso_dow 7, weekend. `dim_date` has no gaps.
+- **AC-8.14:**
+  - `npm run --silent etl` from the repo root with `DATABASE_URL` set to rr_test prints one JSON line `succeeded` and exits 0; a rerun is a no-op with exit 0. `loadEnvFile` does not override an existing env var; this was checked first so the run cannot touch the dev DB.
+  - No `DATABASE_URL`, run from a temp dir with no `.env`: exit 2, a `config_error` line, and stderr `DATABASE_URL is not set`.
+  - `ETL_GAP_SWEEP_IDS=abc`: exit 2.
+  - Lock held: exactly `{"status":"skipped"}` and exit 3; no `dw` schema is created.
+  - Unreachable DB (port 1): `failed` and exit 1, with no stack.
+- **ItemImage (component):**
+  - A URL renders `img` with `src`, alt, `loading="lazy"`, `decoding="async"` and `object-cover`; the src is trimmed.
+  - `null`, `""` and `"  "` render the fallback (`role="img"` + `aria-label`); with `alt=""` it is `aria-hidden`.
+  - `onError` shows the fallback. A→error→B renders the img; going back to A retries it, and A can fail again. URL→null→URL also works.
+  - The `CatalogCard` button's `aria-label` is identical with and without an image and matches `/^Running Socks, .* points, in stock\. View & Redeem\.$/`. The image sits in the fixed `h-40 w-full` box, and so does the fallback on error. The out-of-stock image keeps `grayscale`.
+
+#### Defects
+None. No test failed in any run.
+
+#### Findings / observations (no action required by QA; for PO/Dev)
+- **O-1, UX note on `rewards.ts` ~line 272: confirmed harmless.** Redeem step 7 runs `SELECT id, cost, stock, fulfillment, voucher_valid_days, title, image FROM reward_items WHERE id = $1 FOR UPDATE`. The code only reads `item.fulfillment`, `item.stock` and `item.cost` from that row. The typed result does not even declare `title` or `image`, so the selected legacy `image` (and `title`, `voucher_valid_days`) is never used. `redemptions` has no image column, so nothing is persisted on the voucher row. The response is built from `loadVoucher()` → `VOUCHER_SELECT`, which uses `COALESCE(ri.image_url, ri.image)`. AC-7.3 asserts that `redemption.item.image` in the redeem response equals the uploaded URL. Severity: none, cosmetic. Optional clean-up: trim the column list.
+- **O-2, operational:** with `ETL_GAP_SWEEP_IDS=0`, one late-committing ledger row makes **every** later nightly run fail with `RECONCILIATION_FAILED` and exit 1, until a run with a sweep that covers the gap succeeds. Data is never silently wrong; the R8.9 guard works as designed. But the job stays failed. Recommendation: keep the default of 10000 and document "re-run with the default sweep" as the runbook action.
+- **O-3:** the AC-8.10 `{succeeded, succeeded with 0}` branch was never observed (5/5 runs were `{succeeded, skipped}`). It is still asserted if it occurs.
+- **O-4:** `tests/` is not type-checked by `npm run lint`. This predates Sprint 3; vitest/esbuild strips the types.
+
+#### Not covered
+- `Admin/RewardImageUpload` component tests (DoD item): the component is not built yet; the UX step is deferred.
+- Real Amazon S3 or MinIO, bucket policy, CDN and actual credential-chain behaviour. Only the fake was used, by design (no network).
+- AC-7.1 "Sprint 2 DB": simulated by dropping the two new columns from the current schema, not by applying the actual Sprint 2 `schema.sql` from git.
+- Visual or manual checks: tall and wide photos in the grid with no layout jump, a 404 image URL in a real browser, and `ItemDetailModal` / `VoucherDetail` / `WalletVoucherCard` rendering (only `ItemImage` and `CatalogCard` are tested).
+- ETL: the `ensureDwSchema` failure path (no failed row possible), an in-run failure reached from the CLI (exit 1 is covered via an unreachable DB; in-run failure is covered in-process), the cron schedule, and performance at 1 M rows.
+- The image "dimension / EXIF" policy is not validated (out of scope, S3-Q-7).
+
+rr_test is left in whatever state the last test produced; `resetDb()` cleans both schemas before every test.
+
+- **2026-12-06:** QA PASSED (128/128 integration, 54/54 component), signed off by the PO. Status set to SPRINT 3 COMPLETE.

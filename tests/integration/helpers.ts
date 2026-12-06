@@ -47,7 +47,8 @@ export function api() {
 }
 
 export async function resetDb(): Promise<void> {
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // Sprint 3 (E8): the warehouse lives in schema "dw" with no FKs into public, so drop it explicitly.
+  await db.query('DROP SCHEMA IF EXISTS dw CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await ensureSchema();
 }
 
