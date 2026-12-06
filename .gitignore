@@ -3,5 +3,14 @@ dist/
 .env
 .env.*
 !.env.example
+!.env.mobile
 *.log
 coverage/
+
+# Capacitor Android: build outputs and local SDK paths (the android/ project itself is committed)
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/

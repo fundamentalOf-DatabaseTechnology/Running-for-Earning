@@ -15,5 +15,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client"]
   },
-  "include": ["src/client", "vite.config.ts", "tailwind.config.ts"]
+  "include": ["src/client", "vite.config.ts", "tailwind.config.ts", "capacitor.config.ts"]
 }
