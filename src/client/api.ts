@@ -9,8 +9,23 @@
  */
 import type { ApiError } from './components';
 
-const DEFAULT_BASE = import.meta.env.DEV ? 'http://localhost:4000' : '';
-export const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undefined) ?? DEFAULT_BASE;
+/** Production API on Render. Used when the build sets no API base variable. */
+const PRODUCTION_API = 'https://running-for-earning.onrender.com';
+// MODE, not DEV: `vite build` always has MODE 'production' (or 'mobile'), but DEV turns true whenever
+// NODE_ENV=development is in the environment or .env, which would ship localhost:4000 in a release bundle.
+const DEFAULT_BASE = import.meta.env.MODE === 'development' ? 'http://localhost:4000' : PRODUCTION_API;
+
+/**
+ * API origin, read at build time (Vite inlines import.meta.env.VITE_* when it bundles).
+ * - VITE_API_BASE: the original name. An explicit empty value means same origin (the Docker/nginx
+ *   build sets `VITE_API_BASE=` and proxies /api itself), so `??` keeps the empty string.
+ * - VITE_API_URL: also accepted (the name used in the Render dashboard). Empty is treated as unset.
+ * - Otherwise: localhost:4000 in dev, the Render API in production builds.
+ * A trailing slash is dropped so `API_BASE + '/api/...'` never produces `//api`.
+ */
+const envBase = import.meta.env.VITE_API_BASE as string | undefined;
+const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+export const API_BASE: string = (envBase ?? (envUrl || DEFAULT_BASE)).replace(/\/+$/, '');
 
 export type ApiErrorBody = ApiError<string> & Record<string, unknown>;
 
