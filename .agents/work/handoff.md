@@ -2551,3 +2551,50 @@ None. No test failed in any run.
 rr_test is left in whatever state the last test produced; `resetDb()` cleans both schemas before every test.
 
 - **2026-12-06:** QA PASSED (128/128 integration, 54/54 component), signed off by the PO. Status set to SPRINT 3 COMPLETE.
+
+---
+
+## Sprint 4 — dependency setup (Dev)
+
+**Date:** 2026-12-07 · **Status: READY FOR QA** (map and QR scanner deps are installed and verified).
+
+Everything went into the single root `package.json`. `src/client` and `src/server` are folders in that one package, so no nested package.json files were created.
+
+#### Installed
+| Package | Section | package.json range | Resolved (`npm ls`) |
+|---|---|---|---|
+| `react-leaflet` | dependencies | `^4.2.1` | 4.2.1 (React 18 line; pulls in `@react-leaflet/core@2.1.0`) |
+| `leaflet` | dependencies | `^1.9.4` | 1.9.4 |
+| `@types/leaflet` | devDependencies | `^1.9.23` | 1.9.23 |
+| `@yudiel/react-qr-scanner` | dependencies | `^2.6.0` | 2.6.0 (transitive: `barcode-detector@3.2.5` → `zxing-wasm@3.1.8`, `webrtc-adapter@9.0.6`) |
+
+`npm ls @yudiel/react-qr-scanner react-leaflet leaflet @types/leaflet react @capacitor/core` shows a clean tree with a single `react@18.3.1` deduped and no invalid or peer errors. `--force` and `--legacy-peer-deps` were not used.
+
+#### Already present (not touched)
+`multer@2.5.0`, `@types/multer ^2.3.0`, `@aws-sdk/client-s3@3.1185.0` (Sprint 3 E7; `npm ls` is clean). Capacitor `@capacitor/core`/`android`/`cli@9.1.0`.
+
+#### QR library decision: `@yudiel/react-qr-scanner` (chosen by the user, 2026-12-07)
+`react-qr-reader` was not installed. Every published version (latest `3.0.0-beta-1`, 2021) has peers `react ^16.8 || ^17` or older, so none of them support React 18. The user chose `@yudiel/react-qr-scanner@2.6.0` from these options:
+| Candidate | Latest | React peer | Last publish | Notes |
+|---|---|---|---|---|
+| `@yudiel/react-qr-scanner` | 2.6.0 | `^17 \|\| ^18 \|\| ^19` | 2026-05-13 | Ready-made `<Scanner>` component; deps `barcode-detector`, `webrtc-adapter` |
+| `react-zxing` | 3.0.0 | `^16.8 \|\| ^17 \|\| ^18 \|\| ^19` | 2026-06-01 | `useZxing` hook; dep `barcode-detector` |
+| `html5-qrcode` | 2.3.8 | none (framework-agnostic) | 2023-04-15 | Not maintained (no publish in about 3.5 years); not recommended |
+
+#### Verification
+- `npm run typecheck`: pass (all 3 tsconfigs).
+- `npm test`: 54/54 passed (2 files).
+- `npm run build:client`: pass. The >500 kB chunk warning is pre-existing; leaflet is not imported yet, so it is not bundled.
+- All checks above were rerun after the QR scanner install, with the same results.
+- `npm audit`: no new findings (none from barcode-detector, zxing-wasm or webrtc-adapter). Before and after both show 7 (3 moderate, 2 high, 2 critical): vitest, tinypool, vite, tar, esbuild, vite-node, @vitest/mocker. Note that the brief said the baseline was 6; it was already 7 before this install.
+
+#### Follow-up for the map ticket (not wired in)
+- Import `leaflet/dist/leaflet.css` once (e.g. in `src/client/main.tsx` or the map component).
+- Under Vite the default marker icon breaks because the image URLs are resolved by Leaflet at runtime. Import `marker-icon.png`, `marker-icon-2x.png` and `marker-shadow.png` from `leaflet/dist/images/` and set `L.Icon.Default.mergeOptions({...})` (or pass an explicit `L.icon`).
+- Consider lazy-loading the map view (`React.lazy`), since the main chunk is already 560 kB.
+- Capacitor/Android: check that the CSP or WebView allows the tile server origin (e.g. `tile.openstreetmap.org`).
+
+#### Follow-up for the scanner ticket (not implemented)
+- **Android camera permission:** add `<uses-permission android:name="android.permission.CAMERA" />` and `<uses-feature android:name="android.hardware.camera" android:required="false" />` to `android/app/src/main/AndroidManifest.xml`, then run `npx cap sync android`.
+- **Secure context:** `getUserMedia` only works in a secure context. HTTPS on Render and the Capacitor `https://localhost` WebView are fine. Plain `http://<LAN-IP>` dev URLs will not get camera access (only `localhost` is exempt).
+- **WASM from CDN:** when the browser has no native `BarcodeDetector` (e.g. Safari/iOS and desktop Chrome on Windows/Linux; Android Chrome usually has it), `barcode-detector` fetches `zxing_reader.wasm` (about 946 kB) at runtime from `https://fastly.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/reader/`. If the app must work offline or behind a CSP, self-host it: copy `node_modules/zxing-wasm/dist/reader/zxing_reader.wasm` into the Vite `public/` folder (or import it with `?url`), then call `prepareZXingModule({ overrides: { locateFile: (p, prefix) => p.endsWith('.wasm') ? '/' + p : prefix + p } })`. `@yudiel/react-qr-scanner` re-exports this function. Its README shows `setZXingModuleOverrides`, which `barcode-detector` marks as deprecated. Otherwise the CSP needs `connect-src https://fastly.jsdelivr.net` and `script-src 'wasm-unsafe-eval'`.
