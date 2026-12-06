@@ -18,11 +18,17 @@ const organizerRoutes = require('./routes/organizer');
 const adminRoutes = require('./routes/admin');
 const chatRoutes = require('./routes/chats');
 const notificationRoutes = require('./routes/notifications');
+const uploadRoutes = require('./routes/uploads');
 const { initSockets } = require('./socket');
+const { UPLOAD_ROOT, storageMode } = require('./utils/storage');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// Local-fallback uploads are served straight from disk; R2 mode serves them
+// from the bucket's public URL instead.
+app.use('/uploads', express.static(UPLOAD_ROOT, { maxAge: '1h' }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -38,6 +44,7 @@ app.use('/api/organizer', organizerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/chats', chatRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 
@@ -71,4 +78,7 @@ const PORT = process.env.PORT || 5000;
 const server = http.createServer(app);
 initSockets(server);
 
-server.listen(PORT, () => console.log(`Server on port ${PORT}`));
+server.listen(PORT, () => {
+  console.log(`Server on port ${PORT}`);
+  console.log(`Image storage: ${storageMode() === 'r2' ? 'Cloudflare R2' : 'local disk (backend/uploads)'}`);
+});

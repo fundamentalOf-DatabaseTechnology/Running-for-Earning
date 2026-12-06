@@ -28,7 +28,7 @@ backend/
                                 Event, EventParticipant, Reaction, Comment, PointLedger, Badge,
                                 UserBadge, Chat, Message, Notification
   routes/                       auth, users, activities, products, redemptions, organizations, events,
-                                feed, comments, ledger, organizer, admin, chats, notifications
+                                feed, comments, ledger, organizer, admin, chats, notifications, uploads
   scripts/seed-products.js      demo partner + runner + product catalogue
   scripts/seed-user-data.js     fills one account with runs, routes, splits,
                                 reactions, comments, a club and an event
@@ -43,9 +43,11 @@ backend/
   utils/hashChain.js            generateHash, addLedgerEntry, verifyLedgerChain,
                                 per-user write lock
   utils/r2Client.js             Cloudflare R2 S3 client + presigned PUT URLs
+  utils/storage.js              uploads: R2 presign + local-disk fallback, delete
   utils/firebase.js             lazy firebase-admin init + sendPushNotification (FCM)
   utils/notifications.js        sendNotification: persist -> socket -> push
   socket.js                     Socket.io server, userId -> sockets registry
+  uploads/                      local-fallback images (gitignored, R2 mode unused)
   init.cors.json                CORS rule to apply to the R2 bucket
 frontend/
   src/app/                      Expo Router screens (every file is a route)
@@ -151,9 +153,17 @@ npx expo lint
 
 `server.js` accepts `MONGO_URI` as a fallback for `MONGODB_URI`.
 `R2_ENDPOINT` is derived from `R2_ACCOUNT_ID`, so the code never reads it.
-All five R2 values must be present or `POST /events/:id/photos/presign`
-answers 503 (`isR2Configured()` in `utils/r2Client.js`). Bucket CORS must
-allow `PUT` from the web origin — see `backend/init.cors.json`.
+
+**Image storage** — `utils/storage.js` is the only module that touches files.
+When all five R2 values are set (`isR2Configured()`), uploads are presigned
+PUTs straight into the bucket and `deleteStoredObject()` issues
+`DeleteObjectCommand`. When any R2 value is missing, the same API degrades to
+**local disk**: files are written to `backend/uploads/<scope>/<owner>/…`
+(gitignored), served by `express.static` at `/uploads/…`, and deleted with
+`fs.unlink`. The client code is identical for both modes — it only ever
+receives `uploadUrl` + `fileUrl` — so the feature works in development without
+a bucket. Bucket CORS must allow `PUT` from the web origin — see
+`backend/init.cors.json`.
 
 Frontend API origin is the constant `API_BASE_URL` in `src/services/api.ts`,
 currently `http://localhost:5000`.
@@ -314,8 +324,15 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /events`            | any           | `{ events }` — `date >= today`, ascending, with `participantCount` and `isRegistered` |
 | `GET /events/my`         | runner        | `{ events }` the caller is registered for, ascending by event date. **Declared before `/:id`** |
 | `GET /events/:id`        | any           | `{ event, participants, participantCount, myStatus }` — `event` always carries `locationCoordinates`, `coverPhotoUrl` (null when unset) and `photos` |
-| `POST /events/:id/photos/presign` | any  | body `{ fileName, contentType }` → `{ uploadUrl, fileUrl, key, expiresIn: 900 }`; 400 bad/missing fileName or non-image type, 404 unknown event, 409 photo cap, **503 when R2 is not configured** |
-| `POST /events/:id/photos/confirm` | any  | body `{ fileUrl }` → 201 `{ success, photo, coverPhotoUrl, photoCount }`; 400 URL outside `R2_PUBLIC_URL` or containing `..`, 409 duplicate URL or photo cap; first photo becomes the cover |
+| `POST /uploads/presign`  | any           | body `{ fileName, contentType, scope, eventId? }` (`scope` = `avatars` \| `products` \| `events`, `eventId` required for events) → `{ uploadUrl, fileUrl, key, mode: "r2" \| "local", expiresIn }`; 400 bad fileName/type/scope/missing eventId |
+| `PUT /uploads/local?key=` | any (owner)  | dev fallback when R2 is absent: raw image body (≤ 12 MB) written to `backend/uploads/<scope>/<owner>/…` → 201 `{ success, key }`; 400 bad key/empty body/non-image, 403 key owned by someone else, 409 when R2 handles uploads |
+| `GET /uploads/config`    | any           | `{ mode, maxBytes }` — lets the app explain why uploads are off |
+| `DELETE /users/me/avatar` | any          | clears `avatarUrl` and deletes the stored file → `{ success, avatarUrl: null }`; external URLs are only unlinked |
+| `PUT /products/:id/image` | owner, admin | body `{ imageUrl }` → `{ success, product }`; 400 not an absolute http(s) URL, 403 not the owner, 404 unknown product; the previous stored file is deleted |
+| `DELETE /products/:id/image` | owner, admin | clears the photo and deletes the file → `{ success, product }` |
+| `POST /events/:id/photos/presign` | any  | body `{ fileName, contentType }` → `{ uploadUrl, fileUrl, key, mode, expiresIn: 900 }`; 400 bad/missing fileName or non-image type, 404 unknown event, 409 photo cap |
+| `POST /events/:id/photos/confirm` | any  | body `{ fileUrl }` → 201 `{ success, photo, coverPhotoUrl, photoCount }`; 400 URL outside the app’s own storage or containing `..`, 409 duplicate URL or photo cap; first photo becomes the cover |
+| `DELETE /events/:id/photos` | creator, admin | body `{ url }` → `{ success, coverPhotoUrl, photoCount, photos }`; deletes the stored file and re-points the cover at the first remaining photo; 403 not owner, 404 photo not in the gallery |
 | `PUT /events/:id/location` | creator, admin | body `{ latitude, longitude }` → `{ success, locationCoordinates }` stored as `[lng, lat]`; 400 out-of-range/non-numeric, 403 not owner |
 | `POST /events/:id/register` | runner     | 201 `{ registration }`; 400 past event; 409 already registered / full |
 | `DELETE /events/:id/register` | runner  | soft cancel → `{ success, message }`; 404 when not registered |
@@ -590,10 +607,10 @@ rather than everyone rolling back. Cancelling is a soft status change to
   Sections and cards fade in with `FadeIn` delays; there are no floating buttons left,
   so the list simply ends above the nav bar.
 - **i18n** — `expo-localization` detects the device language, `i18n-js` renders;
-  `en.json` and `de.json` currently hold 589 matching keys each (14 of them for the
+  `en.json` and `de.json` currently hold 602 matching keys each (14 of them for the
   notification inbox, 4 for the anti-cheat alert, 8 for the dashboard's weekly hero and
   quick actions, 12 for live tracking's status labels, location line and add-run sheet,
-  55 for chats including groups and club rooms). Tab labels use
+  55 for chats including groups and club rooms, 19 for photo upload/delete). Tab labels use
   the short `tabs.chats` / `tabs.settingsShort` keys so the slots fit at phone width in
   both languages.
 - **Data** — all network access goes through `src/services/api.ts`
@@ -632,17 +649,29 @@ refetches. An empty Following feed offers a one-tap "Browse Global feed" button.
 **Event media** — `components/EventMap.tsx` renders the pin on native and
 `EventMap.web.tsx` (same props) replaces it in the browser, since
 `react-native-maps` has no web build; the web card shows the coordinates and
-opens OpenStreetMap. `lib/eventPhotos.ts` owns the whole upload:
+opens OpenStreetMap. `lib/media.ts` owns every image upload:
 `pickImageFromLibrary()` normalises the picker asset (allowed MIME type and a
-file name with the matching extension), then `uploadEventPhoto()` runs
-presign → XHR `PUT` → confirm. `uploadToPresignedUrl` in `api.ts` sends the
-native file URI directly (no base64 round-trip) and a `Blob` on web, reporting
-progress for the button label. The event detail screen shows the map, a
-horizontal gallery with a full-screen viewer, and *Add Photo*; the create form
-takes latitude/longitude (plus *Use my location*, `lib/location.ts`
-`getCurrentPosition`) and a cover photo. Because a photo needs an event id,
-creation posts the event first, then sets the pin and uploads the cover, and
-lands on the new event page (with a banner if a media step failed).
+file name with the matching extension), `uploadImage(scope)` runs
+presign → XHR `PUT` and returns the public URL (avatars, product photos), and
+`uploadEventPhoto()` adds the confirm step that files the photo in a gallery.
+`uploadToPresignedUrl` in `api.ts` sends the native file URI directly (no
+base64 round-trip) and a `Blob` on web, reporting progress for the button
+label. The event detail screen shows the map, a horizontal gallery with a
+full-screen viewer, *Add Photo*, and — for the creator or an admin — *Delete
+photo* in the viewer (the API removes the row, re-points the cover and deletes
+the stored file); the create form takes latitude/longitude (plus *Use my
+location*, `lib/location.ts` `getCurrentPosition`) and a cover photo. Because a
+photo needs an event id, creation posts the event first, then sets the pin and
+uploads the cover, and lands on the new event page (with a banner if a media
+step failed).
+
+**Photo fields with upload + delete** — *Edit profile* replaces the old
+avatar-URL text input with a circular preview, *Add/Change photo* and *Remove*:
+the pick uploads immediately (`scope: 'avatars'`) and the URL is saved with the
+rest of the form, while *Remove* calls `DELETE /users/me/avatar` right away so
+the file is never orphaned. The vendor screen does the same for a new product
+(`scope: 'products'`) and every row in *Your products* shows its thumbnail plus
+a trash button that clears the photo through `DELETE /products/:id/image`.
 
 **Club roles** — the club screen renders each member with a role badge
 (`clubs.roles.*`: *Member* quiet, *Manager* tinted, *Owner* solid accent) and,
@@ -798,14 +827,18 @@ runs shown.
     function (next) { ...; next(); })` throws `TypeError: next is not a function`
     at save time; declare the hook with no parameters and let it return (or return a
     promise). `Chat.pairKey` is filled that way.
-12. **R2 presign answers 503 until every R2 variable is set.** The image never
-    passes through Express: the API signs a 15-minute `PUT` URL and
-    `photos/confirm` only stores the returned `fileUrl`, so a URL is accepted
-    only when it starts with `R2_PUBLIC_URL` and contains no `..`. The bucket
-    serves public reads (r2.dev) and its CORS rule (`init.cors.json`, applied
-    with `PutBucketCors`) allows `PUT` from the Expo web origins; the
-    `Content-Type` is part of the signature, so the client must send the same
-    one it asked to sign.
+12. **Image storage is R2 when configured, local disk otherwise.** The image
+    normally never passes through Express: the API signs a 15-minute `PUT` URL and
+    stores only the returned `fileUrl`, so a URL is accepted only when it belongs
+    to the app's own storage (R2 public prefix or `/uploads/`) and contains no
+    `..`. The bucket serves public reads (r2.dev) and its CORS rule
+    (`init.cors.json`, applied with `PutBucketCors`) allows `PUT` from the Expo
+    web origins; the `Content-Type` is part of the signature, so the client must
+    send the same one it asked to sign — **never send `Authorization` to a
+    presigned URL**, R2 answers 400 ("only one auth mechanism allowed"). Without
+    every R2 variable `utils/storage.js` switches to `PUT /api/uploads/local`,
+    writing into `backend/uploads` served by `express.static`, so uploads, reads
+    and deletes behave identically in development.
 13. **Push needs a service-account JSON, but the API must not need it.**
     `utils/firebase.js` initialises `firebase-admin` lazily: with
     `FIREBASE_SERVICE_ACCOUNT_PATH` empty (or pointing at a missing file) it logs one

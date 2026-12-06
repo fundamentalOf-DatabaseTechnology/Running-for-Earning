@@ -4,10 +4,12 @@ const Event = require('../models/Event');
 const EventParticipant = require('../models/EventParticipant');
 const Organization = require('../models/Organization');
 const {
-  buildEventPhotoKey,
-  createPresignedPutUrl,
-  isR2Configured
-} = require('../utils/r2Client');
+  baseUrlOf,
+  buildObjectKey,
+  createUploadTarget,
+  deleteStoredObject,
+  isOwnedFileUrl
+} = require('../utils/storage');
 const { canCreateOrganizationEvent } = require('../utils/organizationRoles');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
@@ -57,14 +59,7 @@ const toEventPayload = (event) => {
   };
 };
 
-/** Uploads may only be filed under the public bucket URL we control. */
-const isOwnedFileUrl = (fileUrl) => {
-  if (!process.env.R2_PUBLIC_URL || typeof fileUrl !== 'string') return false;
-
-  const base = process.env.R2_PUBLIC_URL.replace(/\/$/, '');
-  return fileUrl.startsWith(`${base}/`) && !fileUrl.includes('..');
-};
-
+/** Uploads may only be filed under a URL this app produced. */
 // POST /api/events/:id/photos/presign — hand the client a direct upload URL.
 router.post('/:id/photos/presign', requireAuth, async (req, res) => {
   if (!isValidId(req.params.id)) {
@@ -83,11 +78,6 @@ router.post('/:id/photos/presign', requireAuth, async (req, res) => {
     });
   }
 
-  if (!isR2Configured()) {
-    console.error('R2 presign requested but R2 is not configured');
-    return res.status(503).json({ message: 'Photo uploads are not configured on this server' });
-  }
-
   try {
     const event = await Event.findById(req.params.id).select('_id photos');
 
@@ -99,14 +89,20 @@ router.post('/:id/photos/presign', requireAuth, async (req, res) => {
       return res.status(409).json({ message: 'This event already has the maximum number of photos' });
     }
 
-    const key = buildEventPhotoKey(event._id, fileName, req.user._id);
-    const { uploadUrl, fileUrl } = await createPresignedPutUrl(key, contentType);
+    const key = buildObjectKey('events', event._id, fileName);
+    const target = await createUploadTarget({
+      key,
+      contentType,
+      origin: baseUrlOf(req)
+    });
+    const { uploadUrl, fileUrl } = target;
 
     return res.json({
       uploadUrl,
       fileUrl,
       key,
-      expiresIn: 15 * 60
+      mode: target.mode,
+      expiresIn: target.expiresIn
     });
   } catch (err) {
     console.error('Presign event photo error:', err);
@@ -160,6 +156,61 @@ router.post('/:id/photos/confirm', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Confirm event photo error:', err);
     return res.status(500).json({ message: 'Failed to save this photo' });
+  }
+});
+
+// DELETE /api/events/:id/photos — creator or admin removes one gallery photo.
+router.delete('/:id/photos', requireAuth, async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid event id' });
+  }
+
+  const url = typeof req.body?.url === 'string' ? req.body.url : '';
+
+  if (!url) {
+    return res.status(400).json({ message: 'url is required' });
+  }
+
+  try {
+    const event = await Event.findById(req.params.id);
+
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+
+    const isOwner = String(event.createdBy) === String(req.user._id);
+    if (!isOwner && req.user.role !== 'admin') {
+      return res
+        .status(403)
+        .json({ message: 'Only the event creator or an admin can delete a photo' });
+    }
+
+    const index = (event.photos ?? []).findIndex((photo) => photo.url === url);
+    if (index === -1) {
+      return res.status(404).json({ message: 'That photo is not in this gallery' });
+    }
+
+    event.photos.splice(index, 1);
+
+    // The cover must always point at a photo that still exists.
+    if (event.coverPhotoUrl === url) {
+      event.coverPhotoUrl = event.photos[0]?.url ?? undefined;
+    }
+
+    await event.save();
+
+    // The database row is authoritative, so a storage failure is only logged.
+    await deleteStoredObject(url);
+
+    return res.json({
+      success: true,
+      coverPhotoUrl: event.coverPhotoUrl ?? null,
+      photoCount: event.photos.length,
+      photos: toEventPayload(event).photos
+    });
+  } catch (err) {
+    console.error('Delete event photo error:', err);
+    return res.status(500).json({ message: 'Failed to delete this photo' });
   }
 });
 

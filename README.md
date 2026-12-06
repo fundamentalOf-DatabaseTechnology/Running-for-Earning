@@ -32,11 +32,14 @@ clubs, events, a social feed, and an admin back office.
 - Achievements screen with earned badges; personal QR code for organizer check-in
 - Public runner profiles (bio, avatar, stats, health profile, badges) with a follow/unfollow graph,
   tappable follower/following lists, and editable bio/health data
+- Real photo upload with delete everywhere a picture appears: profile avatar,
+  product photos and event galleries (direct-to-storage presigned PUTs, files
+  removed when the photo is removed)
 - Feed with a Following / Global toggle (Following by default)
 - Social feed: reactions (👍 / 👏 / 🔥) and comments, with optimistic updates
 
 **Third party (partner)**
-- Product management (create rewards, stock, points cost)
+- Product management (create rewards, stock, points cost, upload/replace/remove the product photo)
 - Host clubs and events — club owners and managers can publish events for their
   club; the club page badges every member Owner / Manager / Member and lets the
   owner promote or demote them
@@ -195,23 +198,39 @@ Base URL `http://localhost:5000`. All routes below require
 | Ledger | `GET /api/ledger/verify` (admins may add `?userId=`) |
 | Clubs | `GET|POST /api/organizations`, `GET /api/organizations/:id`, `POST /api/organizations/:id/join`, `GET /api/organizations/:id/requests`, `PUT /api/organizations/:id/requests/:memberId`, `PUT /api/organizations/:id/members/:memberId/role`, `DELETE /api/organizations/:id/leave` |
 | Events | `GET|POST /api/events`, `GET /api/events/my`, `GET /api/events/:id`, `POST|DELETE /api/events/:id/register` |
-| Event media | `POST /api/events/:id/photos/presign`, `POST /api/events/:id/photos/confirm`, `PUT /api/events/:id/location` |
+| Event media | `POST /api/uploads/presign`, `POST /api/events/:id/photos/presign`, `POST /api/events/:id/photos/confirm`, `DELETE /api/events/:id/photos`, `PUT /api/events/:id/location` |
+| Uploads | `POST /api/uploads/presign`, `PUT /api/uploads/local`, `GET /api/uploads/config` |
 | Admin | `GET /api/admin/users`, `PUT /api/admin/users/:id/role`, `PUT /api/admin/users/:id/ban`, `DELETE /api/admin/users/:id`, `GET /api/admin/stats` |
 
 ---
 
-## Event photos (Cloudflare R2)
+## Photos and uploads (Cloudflare R2 or local disk)
 
-Uploads go **direct to R2**: the API only signs a short-lived `PUT` URL, so no
+Every image in the app — profile avatars, product photos and event galleries —
+is uploaded the same way: **the API only signs a short-lived `PUT` URL**, so no
 image ever passes through Express.
 
-1. `POST /api/events/:id/photos/presign` `{ fileName, contentType }` ?
-   `{ uploadUrl, fileUrl, key, expiresIn: 900 }` (image types only)
+1. `POST /api/uploads/presign` `{ fileName, contentType, scope, eventId? }`
+   (`scope` = `avatars` | `products` | `events`) →
+   `{ uploadUrl, fileUrl, key, mode, expiresIn: 900 }` (image types only)
 2. the client `PUT`s the file to `uploadUrl` with the same `Content-Type`
-3. `POST /api/events/:id/photos/confirm` `{ fileUrl }` stores the reference; the
-   first photo becomes `coverPhotoUrl` until one is chosen explicitly
+3. the returned `fileUrl` is saved — on the profile (`PUT /api/users/me/profile`),
+   on a product (`PUT /api/products/:id/image`) or, for event photos, through
+   `POST /api/events/:id/photos/confirm`, where the first photo also becomes the
+   cover
 
-What the server needs (all five are required, otherwise presign answers `503`):
+Deleting is real, not just a database unlink: `DELETE /api/users/me/avatar`,
+`DELETE /api/products/:id/image` and `DELETE /api/events/:id/photos` remove the
+row **and** the stored object (event delete re-points the cover at the first
+remaining photo).
+
+**No bucket? It still works.** With any R2 variable missing, `utils/storage.js`
+falls back to local disk: `presign` returns `mode: "local"` and points at
+`PUT /api/uploads/local`, files land in `backend/uploads/<scope>/<owner>/…`
+(gitignored) and are served at `/uploads/…`, so upload, read and delete behave
+identically in development.
+
+To use R2, set all five variables:
 
 | Variable | Where to get it |
 | --- | --- |
@@ -228,12 +247,14 @@ Event coordinates are stored as GeoJSON (`[longitude, latitude]`) behind a
 sparse `2dsphere` index, so `PUT /api/events/:id/location` (creator or admin)
 enables "events near me" queries.
 
-In the app, `src/lib/eventPhotos.ts` runs that three-step flow from the event
-detail screen (*Add Photo*) and from the create form (cover photo). The upload
-is a plain `XMLHttpRequest`, so the native file URI is streamed without a
-base64 round-trip and progress can be shown. The detail screen renders the pin
-with `EventMap` (native map; coordinate card + OpenStreetMap link on web) and a
-tap-to-enlarge gallery.
+In the app, `src/lib/media.ts` owns the flow: *Edit profile* shows a circular
+preview with *Add/Change photo* and *Remove*, the vendor screen attaches a
+photo to a new product and offers a trash button on every row of *Your
+products*, and the event detail screen has *Add Photo*, a tap-to-enlarge
+gallery and — for the creator or an admin — *Delete photo* in the viewer. The
+upload is a plain `XMLHttpRequest`, so the native file URI is streamed without
+a base64 round-trip and progress can be shown. The detail screen renders the pin
+with `EventMap` (native map; coordinate card + OpenStreetMap link on web).
 
 ---
 
@@ -285,7 +306,7 @@ backend/
                        Notification
   routes/              auth, users, activities, products, redemptions,
                        organizations, events, feed, comments, ledger,
-                       organizer, admin, chats, notifications
+                       organizer, admin, chats, notifications, uploads
   socket.js            Socket.io server + userId -> sockets registry
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
   utils/antiCheat.js   validateRun: pace floor + invalid-data guard (no distance cap)
@@ -295,6 +316,8 @@ backend/
   utils/firebase.js    lazy firebase-admin init + FCM send (no-op when unconfigured)
   utils/notifications.js  persist -> socket -> push
   utils/r2Client.js    Cloudflare R2 client + presigned PUT URLs
+  utils/storage.js     upload targets + deletion (R2, or local disk fallback)
+  uploads/             local-fallback images (gitignored)
   scripts/             seeds, one-off migrations, redemption/ledger check
 
 frontend/
@@ -313,8 +336,9 @@ frontend/
   src/context/         ThemeContext, NotificationContext (inbox + socket + push)
   src/services/api.ts  the only network layer (typed fetchers, ApiError w/ status + code)
   src/lib/             auth context, storage, theme, formatters, validation, geo,
-                       eventPhotos, e2ee (chat keys, encrypt/decrypt, safety number),
-                       socket (Socket.io client), pushNotifications (Expo token)
+                       media (pick + upload images), e2ee (chat keys, encrypt/decrypt,
+                       safety number), socket (Socket.io client),
+                       pushNotifications (Expo token)
   src/i18n/            provider + en.json / de.json
   assets/              bolt icon, light/dark splash marks, favicon
 ```

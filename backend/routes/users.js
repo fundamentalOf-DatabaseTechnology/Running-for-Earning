@@ -5,6 +5,7 @@ const User = require('../models/User');
 const UserBadge = require('../models/UserBadge');
 const { getBalance } = require('../utils/ledger');
 const { getWeekProgress } = require('../utils/weekStats');
+const { deleteStoredObject, isOwnedFileUrl } = require('../utils/storage');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -216,6 +217,33 @@ router.put('/me/profile', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Update profile error:', err);
     return res.status(500).json({ message: 'Failed to update your profile' });
+  }
+});
+
+// DELETE /api/users/me/avatar — clear the avatar and remove the stored file.
+router.delete('/me/avatar', requireAuth, async (req, res) => {
+  const previous = req.user.avatarUrl;
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: { avatarUrl: null } },
+      { returnDocument: 'after' }
+    );
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // Only files this app stored are deleted; external URLs are just unlinked.
+    if (isOwnedFileUrl(previous)) {
+      await deleteStoredObject(previous);
+    }
+
+    return res.json({ success: true, avatarUrl: null });
+  } catch (err) {
+    console.error('Delete avatar error:', err);
+    return res.status(500).json({ message: 'Failed to remove your photo' });
   }
 });
 

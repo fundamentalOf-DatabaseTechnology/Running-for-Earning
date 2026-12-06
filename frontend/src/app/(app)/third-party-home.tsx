@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,8 +19,15 @@ import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
 import { PageFadeIn, PressableScale } from '@/components/animations';
+import { pickImageFromLibrary, uploadImage } from '@/lib/media';
 import type { ThemeColors } from '@/lib/theme';
-import { ApiError, createProduct, fetchMyProducts, type Product } from '@/services/api';
+import {
+  ApiError,
+  createProduct,
+  deleteProductImage,
+  fetchMyProducts,
+  type Product,
+} from '@/services/api';
 
 type Banner = { type: 'success' | 'error'; message: string };
 
@@ -40,6 +48,8 @@ export default function ThirdPartyHomeScreen() {
   const [listError, setListError] = useState<string | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [busyProductId, setBusyProductId] = useState<string | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
 
   const loadProducts = useCallback(async () => {
@@ -139,6 +149,53 @@ export default function ThirdPartyHomeScreen() {
   const handleLogout = async () => {
     await signOut();
     router.replace('/(auth)/login');
+  };
+
+  const handlePickImage = async () => {
+    if (isUploadingImage) return;
+
+    setBanner(null);
+
+    try {
+      const picked = await pickImageFromLibrary();
+
+      if (picked.status === 'cancelled') return;
+      if (picked.status === 'denied') {
+        setBanner({ type: 'error', message: t('products.photoPermission') });
+        return;
+      }
+
+      setIsUploadingImage(true);
+      const fileUrl = await uploadImage(token, 'products', picked.image);
+      setImageUrl(fileUrl);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error && err.message ? err.message : t('products.photoFailed'),
+      });
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleRemoveProductImage = async (product: Product) => {
+    if (busyProductId) return;
+
+    setBusyProductId(product._id);
+    setBanner(null);
+
+    try {
+      await deleteProductImage(token, product._id);
+      await loadProducts();
+      setBanner({ type: 'success', message: t('products.photoRemoved') });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error && err.message ? err.message : t('products.photoFailed'),
+      });
+    } finally {
+      setBusyProductId(null);
+    }
   };
 
   return (
@@ -296,20 +353,59 @@ export default function ThirdPartyHomeScreen() {
             ]}
           />
 
-          <Text style={[styles.label, { color: colors.muted }]}>{t('products.imageUrl')}</Text>
-          <TextInput
-            value={imageUrl}
-            onChangeText={setImageUrl}
-            placeholder={t('products.imageUrlPlaceholder')}
-            placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            keyboardType="url"
-            style={[
-              styles.input,
-              { backgroundColor: colors.cardMuted, borderColor: colors.border, color: colors.text },
-            ]}
-          />
+          <Text style={[styles.label, { color: colors.muted }]}>{t('products.photo')}</Text>
+          <View style={styles.photoRow}>
+            <View
+              style={[
+                styles.photoPreview,
+                { backgroundColor: colors.cardMuted, borderColor: colors.border },
+              ]}
+            >
+              {imageUrl ? (
+                <Image source={{ uri: imageUrl }} style={styles.photoImage} resizeMode="cover" />
+              ) : (
+                <Ionicons name="image-outline" size={22} color={colors.muted} />
+              )}
+              {isUploadingImage ? (
+                <View style={styles.photoBusy}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                </View>
+              ) : null}
+            </View>
 
+            <View style={styles.photoActions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.photoButton,
+                  { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                  (pressed || isUploadingImage) && styles.pressed,
+                ]}
+                onPress={handlePickImage}
+                disabled={isUploadingImage}
+                accessibilityRole="button"
+                accessibilityLabel={imageUrl ? t('products.changePhoto') : t('products.addPhoto')}
+              >
+                <Ionicons name="camera-outline" size={16} color={colors.accent} />
+                <Text style={[styles.photoButtonText, { color: colors.accent }]}>
+                  {imageUrl ? t('products.changePhoto') : t('products.addPhoto')}
+                </Text>
+              </Pressable>
+
+              {imageUrl ? (
+                <Pressable
+                  onPress={() => setImageUrl('')}
+                  style={({ pressed }) => [styles.removePhoto, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('products.removePhoto')}
+                >
+                  <Ionicons name="close-circle-outline" size={15} color={colors.danger} />
+                  <Text style={[styles.removePhotoText, { color: colors.danger }]}>
+                    {t('products.removePhoto')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
           <View style={styles.inputRow}>
             <View style={styles.inputHalf}>
               <Text style={[styles.label, { color: colors.muted }]}>{t('products.pointsCost')}</Text>
@@ -399,7 +495,13 @@ export default function ThirdPartyHomeScreen() {
           </View>
         ) : (
           products.map((product) => (
-            <ProductRow key={product._id} product={product} colors={colors} />
+            <ProductRow
+              key={product._id}
+              product={product}
+              colors={colors}
+              isBusy={busyProductId === product._id}
+              onRemoveImage={() => handleRemoveProductImage(product)}
+            />
           ))
         )}
 
@@ -420,16 +522,22 @@ export default function ThirdPartyHomeScreen() {
 type ProductRowProps = {
   product: Product;
   colors: ThemeColors;
+  isBusy: boolean;
+  onRemoveImage: () => void;
 };
 
-function ProductRow({ product, colors }: ProductRowProps) {
+function ProductRow({ product, colors, isBusy, onRemoveImage }: ProductRowProps) {
   const { t } = useI18n();
 
   return (
     <View style={[styles.productRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      <View style={[styles.productIcon, { backgroundColor: colors.accentSoft }]}>
-        <Ionicons name="pricetag-outline" size={18} color={colors.accent} />
-      </View>
+      {product.imageUrl ? (
+        <Image source={{ uri: product.imageUrl }} style={styles.productThumb} resizeMode="cover" />
+      ) : (
+        <View style={[styles.productIcon, { backgroundColor: colors.accentSoft }]}>
+          <Ionicons name="pricetag-outline" size={18} color={colors.accent} />
+        </View>
+      )}
 
       <View style={styles.productInfo}>
         <Text style={[styles.productName, { color: colors.text }]} numberOfLines={2}>
@@ -445,6 +553,23 @@ function ProductRow({ product, colors }: ProductRowProps) {
         <Text style={[styles.inactiveBadge, { color: colors.danger }]}>
           {t('products.inactive')}
         </Text>
+      ) : null}
+
+      {product.imageUrl ? (
+        <Pressable
+          onPress={onRemoveImage}
+          disabled={isBusy}
+          hitSlop={8}
+          style={({ pressed }) => [styles.productRemove, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel={t('products.removePhoto')}
+        >
+          {isBusy ? (
+            <ActivityIndicator size="small" color={colors.danger} />
+          ) : (
+            <Ionicons name="trash-outline" size={16} color={colors.danger} />
+          )}
+        </Pressable>
       ) : null}
     </View>
   );
@@ -532,6 +657,59 @@ const styles = StyleSheet.create({
   multiline: {
     minHeight: 76,
     textAlignVertical: 'top',
+  },
+  photoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginBottom: 14,
+  },
+  photoPreview: {
+    width: 76,
+    height: 76,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  photoImage: { width: '100%', height: '100%' },
+  photoBusy: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  photoActions: { flex: 1, gap: 8 },
+  photoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    alignSelf: 'flex-start',
+  },
+  photoButtonText: { fontSize: 13, fontWeight: '700' },
+  removePhoto: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+  },
+  removePhotoText: { fontSize: 12, fontWeight: '600' },
+  productThumb: { width: 40, height: 40, borderRadius: 14 },
+  productRemove: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   inputRow: {
     flexDirection: 'row',

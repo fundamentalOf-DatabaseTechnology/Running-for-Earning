@@ -18,12 +18,13 @@ import { useI18n } from '@/i18n';
 import { PageFadeIn, PressableScale } from '@/components/animations';
 import EventMap from '@/components/EventMap';
 import { useAuth } from '@/lib/auth';
-import { pickImageFromLibrary, uploadEventPhoto } from '@/lib/eventPhotos';
+import { pickImageFromLibrary, uploadEventPhoto } from '@/lib/media';
 import { formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import {
   ApiError,
   cancelEventRegistration,
+  deleteEventPhoto,
   fetchEvent,
   registerForEvent,
   type EventDetail,
@@ -53,6 +54,7 @@ export default function EventDetailScreen() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [photoViewer, setPhotoViewer] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [isDeletingPhoto, setIsDeletingPhoto] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
   const reload = useCallback(async () => {
@@ -164,6 +166,27 @@ export default function EventDetailScreen() {
     } finally {
       setIsUploadingPhoto(false);
       setUploadProgress(0);
+    }
+  };
+
+  const handleDeletePhoto = async (url: string) => {
+    if (isDeletingPhoto) return;
+
+    setIsDeletingPhoto(true);
+    setBanner(null);
+
+    try {
+      await deleteEventPhoto(token, eventId, url);
+      setPhotoViewer(null);
+      await reload();
+      setBanner({ type: 'success', message: t('events.photoDeleted') });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error && err.message ? err.message : t('events.photoFailed'),
+      });
+    } finally {
+      setIsDeletingPhoto(false);
     }
   };
 
@@ -516,8 +539,32 @@ export default function EventDetailScreen() {
           >
             <Ionicons name="close" size={22} color="#ffffff" />
           </Pressable>
+
           {photoViewer ? (
             <Image source={{ uri: photoViewer }} style={styles.viewerImage} resizeMode="contain" />
+          ) : null}
+
+          {photoViewer && canManage ? (
+            <Pressable
+              style={({ pressed }) => [
+                styles.viewerDelete,
+                { backgroundColor: colors.danger },
+                (pressed || isDeletingPhoto) && styles.pressed,
+              ]}
+              onPress={() => handleDeletePhoto(photoViewer)}
+              disabled={isDeletingPhoto}
+              accessibilityRole="button"
+              accessibilityLabel={t('events.deletePhoto')}
+            >
+              {isDeletingPhoto ? (
+                <ActivityIndicator size="small" color={colors.onAccent} />
+              ) : (
+                <Ionicons name="trash-outline" size={17} color={colors.onAccent} />
+              )}
+              <Text style={[styles.viewerDeleteText, { color: colors.onAccent }]}>
+                {isDeletingPhoto ? t('events.deletingPhoto') : t('events.deletePhoto')}
+              </Text>
+            </Pressable>
           ) : null}
         </View>
       </Modal>
@@ -685,6 +732,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   viewerImage: { width: '100%', height: '80%' },
+  viewerDelete: {
+    position: 'absolute',
+    bottom: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 13,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+  },
+  viewerDeleteText: { fontSize: 14, fontWeight: '700' },
   emptyCard: { borderRadius: 16, borderWidth: 1, padding: 20, alignItems: 'center', gap: 8 },
   emptyText: { fontSize: 13 },
   participantRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },

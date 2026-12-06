@@ -3,9 +3,10 @@ import { Platform } from 'react-native';
 
 import {
   confirmEventPhoto,
-  presignEventPhoto,
+  presignUpload,
   uploadToPresignedUrl,
   type ConfirmPhotoResult,
+  type UploadScope,
 } from '@/services/api';
 
 export type PickedImage = {
@@ -86,16 +87,40 @@ export async function pickImageFromLibrary(): Promise<PickImageResult> {
   };
 }
 
-/** presign → PUT to R2 → confirm, so the photo lands in the event gallery. */
+/**
+ * presign → PUT (straight to R2, or to the local fallback) → public URL.
+ * Used for avatars and product photos, which are stored by URL on their own
+ * document rather than in a gallery.
+ */
+export async function uploadImage(
+  token: string | null | undefined,
+  scope: UploadScope,
+  image: PickedImage,
+  onProgress?: (fraction: number) => void
+): Promise<string> {
+  const presigned = await presignUpload(token, {
+    fileName: image.fileName,
+    contentType: image.contentType,
+    scope,
+  });
+
+  await uploadToPresignedUrl(presigned.uploadUrl, image, onProgress);
+
+  return presigned.fileUrl;
+}
+
+/** presign → PUT → confirm, so the photo lands in the event gallery. */
 export async function uploadEventPhoto(
   token: string | null | undefined,
   eventId: string,
   image: PickedImage,
   onProgress?: (fraction: number) => void
 ): Promise<ConfirmPhotoResult> {
-  const presigned = await presignEventPhoto(token, eventId, {
+  const presigned = await presignUpload(token, {
     fileName: image.fileName,
     contentType: image.contentType,
+    scope: 'events',
+    eventId,
   });
 
   await uploadToPresignedUrl(presigned.uploadUrl, image, onProgress);

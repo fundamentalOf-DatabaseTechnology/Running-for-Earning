@@ -750,7 +750,12 @@ export type PresignedUpload = {
   fileUrl: string;
   key: string;
   expiresIn: number;
+  /** `r2` uploads go straight to the bucket; `local` hits the dev fallback. */
+  mode?: 'r2' | 'local';
 };
+
+/** Where an image belongs: profile avatar, product photo or event gallery. */
+export type UploadScope = 'avatars' | 'products' | 'events';
 
 export type ConfirmPhotoResult = {
   success: boolean;
@@ -760,12 +765,11 @@ export type ConfirmPhotoResult = {
 };
 
 /** Asks the API for a short-lived URL the device uploads the image to. */
-export function presignEventPhoto(
+export function presignUpload(
   token: string | null | undefined,
-  eventId: string,
-  input: { fileName: string; contentType: string }
+  input: { fileName: string; contentType: string; scope: UploadScope; eventId?: string }
 ): Promise<PresignedUpload> {
-  return postJson(`/api/events/${eventId}/photos/presign`, input, token);
+  return postJson('/api/uploads/presign', input, token);
 }
 
 /** Records an uploaded image so it shows up in the gallery. */
@@ -775,6 +779,50 @@ export function confirmEventPhoto(
   fileUrl: string
 ): Promise<ConfirmPhotoResult> {
   return postJson(`/api/events/${eventId}/photos/confirm`, { fileUrl }, token);
+}
+
+export type DeletePhotoResult = {
+  success: boolean;
+  coverPhotoUrl: string | null;
+  photoCount: number;
+  photos: EventPhoto[];
+};
+
+/** Removes one photo from an event gallery (creator or admin only). */
+export function deleteEventPhoto(
+  token: string | null | undefined,
+  eventId: string,
+  url: string
+): Promise<DeletePhotoResult> {
+  return request(`/api/events/${eventId}/photos`, { method: 'DELETE', body: { url }, token });
+}
+
+/** Clears the signed-in user's avatar and deletes the stored file. */
+export function deleteMyAvatar(
+  token: string | null | undefined
+): Promise<{ success: boolean; avatarUrl: null }> {
+  return delJson('/api/users/me/avatar', token);
+}
+
+/** Attaches or replaces a vendor's product photo. */
+export function setProductImage(
+  token: string | null | undefined,
+  productId: string,
+  imageUrl: string
+): Promise<{ success: boolean; product: Product }> {
+  return request(`/api/products/${productId}/image`, {
+    method: 'PUT',
+    body: { imageUrl },
+    token,
+  });
+}
+
+/** Removes a vendor's product photo and deletes the stored file. */
+export function deleteProductImage(
+  token: string | null | undefined,
+  productId: string
+): Promise<{ success: boolean; product: Product }> {
+  return delJson(`/api/products/${productId}/image`, token);
 }
 
 export function updateEventLocation(

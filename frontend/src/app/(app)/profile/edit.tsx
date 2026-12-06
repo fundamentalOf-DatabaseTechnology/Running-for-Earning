@@ -3,8 +3,10 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,9 +18,11 @@ import { FadeIn, PressableScale } from '@/components/animations';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { pickImageFromLibrary, uploadImage } from '@/lib/media';
 import { isValidNumberInRange } from '@/lib/validation';
 import {
   ApiError,
+  deleteMyAvatar,
   fetchUserProfile,
   updateMyProfile,
   type HealthProfile,
@@ -59,6 +63,7 @@ export default function EditProfileScreen() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<NumericField, string>>>({});
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -112,6 +117,58 @@ export default function EditProfileScreen() {
   const setField = (key: NumericField, text: string) => {
     setValues((current) => ({ ...current, [key]: text }));
     setErrors((current) => ({ ...current, [key]: undefined }));
+  };
+
+  const handlePickAvatar = async () => {
+    if (isUploadingAvatar) return;
+
+    setBanner(null);
+
+    try {
+      const picked = await pickImageFromLibrary();
+
+      if (picked.status === 'cancelled') return;
+      if (picked.status === 'denied') {
+        setBanner({ type: 'error', message: t('profile.photoPermission') });
+        return;
+      }
+
+      setIsUploadingAvatar(true);
+      const fileUrl = await uploadImage(token, 'avatars', picked.image);
+      setAvatarUrl(fileUrl);
+    } catch (err) {
+      const message =
+        err instanceof ApiError && err.status === 503
+          ? t('profile.photoUnavailable')
+          : err instanceof Error && err.message
+            ? err.message
+            : t('profile.photoFailed');
+      setBanner({ type: 'error', message });
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (isUploadingAvatar || !avatarUrl) return;
+
+    setBanner(null);
+    setIsUploadingAvatar(true);
+
+    try {
+      // Cleared on the server right away so the file is not orphaned, then
+      // mirrored into local state for the rest of the form.
+      await deleteMyAvatar(token);
+      setAvatarUrl('');
+      await updateUser({ avatarUrl: null });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error && err.message ? err.message : t('profile.photoFailed'),
+      });
+    } finally {
+      setIsUploadingAvatar(false);
+    }
   };
 
   const handleSave = async () => {
@@ -255,25 +312,61 @@ export default function EditProfileScreen() {
           </View>
 
           <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.muted }]}>{t('profile.avatarUrl')}</Text>
-            <View
-              style={[
-                styles.inputWrap,
-                { backgroundColor: colors.cardMuted, borderColor: colors.border },
-              ]}
-            >
-              <Ionicons name="image-outline" size={17} color={colors.muted} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                value={avatarUrl}
-                onChangeText={setAvatarUrl}
-                placeholder={t('profile.avatarUrlPlaceholder')}
-                placeholderTextColor={colors.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                accessibilityLabel={t('profile.avatarUrl')}
-              />
+            <Text style={[styles.label, { color: colors.muted }]}>{t('profile.photo')}</Text>
+            <View style={styles.photoRow}>
+              <View
+                style={[
+                  styles.avatarPreview,
+                  { backgroundColor: colors.cardMuted, borderColor: colors.border },
+                ]}
+              >
+                {avatarUrl ? (
+                  <Image source={{ uri: avatarUrl }} style={styles.avatarImage} resizeMode="cover" />
+                ) : (
+                  <Ionicons name="person-outline" size={26} color={colors.muted} />
+                )}
+                {isUploadingAvatar ? (
+                  <View style={styles.avatarBusy}>
+                    <ActivityIndicator size="small" color={colors.accent} />
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={styles.photoActions}>
+                <PressableScale
+                  scaleTo={0.96}
+                  style={[
+                    styles.photoButton,
+                    { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                    isUploadingAvatar && styles.disabled,
+                  ]}
+                  onPress={handlePickAvatar}
+                  disabled={isUploadingAvatar}
+                  accessibilityRole="button"
+                  accessibilityLabel={avatarUrl ? t('profile.changePhoto') : t('profile.addPhoto')}
+                >
+                  <Ionicons name="camera-outline" size={16} color={colors.accent} />
+                  <Text style={[styles.photoButtonText, { color: colors.accent }]}>
+                    {avatarUrl ? t('profile.changePhoto') : t('profile.addPhoto')}
+                  </Text>
+                </PressableScale>
+
+                {avatarUrl ? (
+                  <Pressable
+                    onPress={handleRemoveAvatar}
+                    disabled={isUploadingAvatar}
+                    hitSlop={8}
+                    style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('profile.removePhoto')}
+                  >
+                    <Ionicons name="trash-outline" size={15} color={colors.danger} />
+                    <Text style={[styles.removeText, { color: colors.danger }]}>
+                      {t('profile.removePhoto')}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           </View>
 
@@ -418,6 +511,48 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   input: { flex: 1, fontSize: 15, paddingVertical: 12 },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  avatarPreview: {
+    width: 76,
+    height: 76,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: { width: '100%', height: '100%' },
+  avatarBusy: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  photoActions: { flex: 1, gap: 10 },
+  photoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignSelf: 'flex-start',
+  },
+  photoButtonText: { fontSize: 13, fontWeight: '700' },
+  removeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingVertical: 2,
+  },
+  removeText: { fontSize: 12, fontWeight: '600' },
   unit: { fontSize: 13, fontWeight: '600' },
   errorText: { fontSize: 12, marginTop: 6 },
   genderRow: {
@@ -443,4 +578,5 @@ const styles = StyleSheet.create({
   },
   buttonText: { fontSize: 16, fontWeight: '700' },
   disabled: { opacity: 0.6 },
+  pressed: { opacity: 0.7 },
 });

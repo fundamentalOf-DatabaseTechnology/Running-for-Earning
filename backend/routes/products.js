@@ -1,6 +1,7 @@
 const express = require('express');
 const Product = require('../models/Product');
 const { requireAuth, requireRole } = require('../middleware/auth');
+const { deleteStoredObject, isOwnedFileUrl } = require('../utils/storage');
 
 const router = express.Router();
 
@@ -93,6 +94,83 @@ router.get('/', requireAuth, requireRole('runner'), async (req, res) => {
   } catch (err) {
     console.error('List products error:', err);
     return res.status(500).json({ message: 'Failed to load products' });
+  }
+});
+
+/** Only the vendor that created the product (or an admin) may change its photo. */
+const canEditProduct = (product, user) =>
+  String(product.createdBy) === String(user._id) || user.role === 'admin';
+
+// PUT /api/products/:id/image — attach or replace the product photo.
+router.put('/:id/image', requireAuth, requireRole('third_party', 'admin'), async (req, res) => {
+  const { imageUrl } = req.body || {};
+
+  if (typeof imageUrl !== 'string' || imageUrl.trim().length === 0) {
+    return res.status(400).json({ message: 'imageUrl is required' });
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(imageUrl.trim());
+  } catch {
+    return res.status(400).json({ message: 'imageUrl must be an absolute http(s) URL' });
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return res.status(400).json({ message: 'imageUrl must be an absolute http(s) URL' });
+  }
+
+  try {
+    const product = await Product.findById(req.params.id);
+
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
+    if (!canEditProduct(product, req.user)) {
+      return res.status(403).json({ message: 'Only the product owner can change its photo' });
+    }
+
+    const previous = product.imageUrl;
+    product.imageUrl = imageUrl.trim();
+    await product.save();
+
+    if (previous && previous !== product.imageUrl && isOwnedFileUrl(previous)) {
+      await deleteStoredObject(previous);
+    }
+
+    return res.json({ success: true, product });
+  } catch (err) {
+    console.error('Update product image error:', err);
+    return res.status(500).json({ message: 'Failed to update the product photo' });
+  }
+});
+
+// DELETE /api/products/:id/image — remove the product photo.
+router.delete('/:id/image', requireAuth, requireRole('third_party', 'admin'), async (req, res) => {
+  try {
+    const product = await Product.findById(req.params.id);
+
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
+    if (!canEditProduct(product, req.user)) {
+      return res.status(403).json({ message: 'Only the product owner can change its photo' });
+    }
+
+    const previous = product.imageUrl;
+    product.imageUrl = undefined;
+    await product.save();
+
+    if (isOwnedFileUrl(previous)) {
+      await deleteStoredObject(previous);
+    }
+
+    return res.json({ success: true, product });
+  } catch (err) {
+    console.error('Delete product image error:', err);
+    return res.status(500).json({ message: 'Failed to remove the product photo' });
   }
 });
 

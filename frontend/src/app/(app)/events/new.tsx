@@ -18,7 +18,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
-import { pickImageFromLibrary, uploadEventPhoto, type PickedImage } from '@/lib/eventPhotos';
+import { pickImageFromLibrary, uploadEventPhoto, type PickedImage } from '@/lib/media';
 import { getCurrentPosition } from '@/lib/location';
 import {
   ApiError,
