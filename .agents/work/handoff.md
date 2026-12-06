@@ -1,3 +1,579 @@
+# Sprint 2 — Run logging, anti-cheat speed gate, +20 PTS/km run credit (Epic E6)
+
+| Field | Value |
+|---|---|
+| Ticket | S2 (Sprint 2, one epic: **E6 Run logging and run credit**) |
+| Status | **READY FOR QA (on hold until PO approves)** (set 2026-12-06 by Dev after the wiring pass; see [S2 Dev deliverables → Wiring pass](#s2-dev-wiring)) |
+| Owner (current) | Dev (backend + UI wiring done) |
+| Next role | **QA, but only on PO request.** QA does **not** start until the PO says so (PO decision 2026-12-06). When released, QA writes and runs `tests/integration/08-runs.test.ts` (AC-6.1 – AC-6.24), the `RunLogForm` component tests (S2 DoD), re-runs the Sprint 1 suite, and appends to [S2 QA results](#s2-qa-results). |
+| Date | 2026-12-06 |
+| Stack | Unchanged from Sprint 1: React 18 + Vite, Express + Node 22 (TypeScript), PostgreSQL 16, `pg` driver, no ORM, parameterized SQL only |
+| Sources | **Deck p.6** ("05 · Core ledger and complete data flow"; its **NEXT** boxes are the future scope): "Run ingest + anti-cheat — reject > 25 km/h, GPS jumps; 20 pts per km", arrow `run_credit` into `point_ledger`. **PO fixed scope** for Sprint 2 (4 items: `runs` table, `POST /api/runs`, > 25 km/h rejection, 20 PTS/km ledger credit). **Sprint 1 ticket** (archived below in this file; commit `58e0d35`) for conventions §0, R3.1–R3.4, R3.9, R4.3–R4.4. Doc §13 ("a future story could add GPS-sync based earning"). |
+| Precedence | PO fixed scope > Sprint 1 conventions (§0, as built) > Deck. BA assumptions are marked **[S2-A-n]**; open questions **[S2-Q-n]** are listed at the end of this Sprint 2 section. |
+
+> Sprint 1 is closed. Its full ticket, UX/Dev/QA records and sign-off are kept **unchanged** below the line "ARCHIVE — Sprint 1 ticket". Rule ids such as §0, R3.4 or R4.4 in this Sprint 2 section refer to that archive.
+
+---
+
+## S2.0 Conventions inherited from Sprint 1 (still binding)
+- `/api` base, `credentials: 'include'`, CORS as built. Error envelope `{ "error", "code", "fields"? , ...extra }` on every non-2xx; no stack traces (§0, A-1).
+- Identity comes only from the `rr_session` cookie via `requireSession` (sliding 24 h expiry). No endpoint reads a `user_id` from the body or query. Missing, invalid or expired session: `401 UNAUTHENTICATED` (§0, E1).
+- **Ledger write rule (§0, A-2)**: every transaction that INSERTs into `point_ledger` first runs `SELECT … FROM users WHERE id = $1 FOR UPDATE`. Run logging takes **only** the `users` lock (no `reward_items` lock), so the lock order users → reward_items is preserved.
+- `point_ledger` is append-only (R3.1, triggers); balance = `SELECT COALESCE(SUM(delta),0) FROM point_ledger WHERE user_id = $1` (R3.2), never cached. The FIFO expiry pass `applyExpiryAdjustments(userId)` (R3.4) runs inside the transaction before any balance that is returned.
+- Earning rows get `expires_at = now() + interval '12 months'` at insert (R3.3). The `reason` value `run_credit` already exists in `point_ledger_reason_chk` and `point_ledger_sign_chk` (delta > 0); **no change to `point_ledger` DDL is needed**.
+- `NUMERIC` → JSON number (type parser 1700 as built). Timestamps ISO-8601 UTC in responses.
+- `schema.sql` stays idempotent (`IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP TRIGGER IF EXISTS` + `CREATE TRIGGER`), applied by `ensureSchema()`. Test reset = `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` + `ensureSchema()` (A-14).
+- Idempotency key format and transport are **identical to R4.4**: body field `idempotency_key` **or** header `Idempotency-Key`; if both are present they must be equal; format `^[A-Za-z0-9_-]{1,128}$`; client sends `crypto.randomUUID()`.
+
+---
+
+## Epic E6 — Run logging and run credit
+
+### User stories
+- **E6-S1** (Deck p.2 "Every kilometre pays"; Deck p.6 NEXT "Run ingest"): As a runner, I want to log a completed run (distance, duration, start time) so that I earn points for the kilometres I ran.
+- **E6-S2** (Deck p.6 "20 pts per km"): As a runner, I want 20 PTS per km credited to my balance immediately, so that I can see my progress toward a reward.
+- **E6-S3** (Deck p.6 "anti-cheat: reject > 25 km/h"; Deck p.2 "Trust: … no cheating"): As a System Admin, I need physically implausible runs (average speed above 25 km/h) rejected with no points awarded.
+- **E6-S4** (CLAUDE.md idempotency; BRD §5 "Network Drop" by analogy with E4): As a runner, I want a retried or double-clicked submission never to credit the same run twice.
+
+### Business rules
+| ID | Rule | Source |
+|---|---|---|
+| R6.1 | **Input units**: `distance_km` is a JSON **number** in kilometres with **at most 3 decimal places** (metre precision), `0.1 <= distance_km <= 250`. `duration_seconds` is a JSON **integer**, `1 <= duration_seconds <= 86400` (24 h). `started_at` is an ISO-8601 timestamp string **with an explicit offset** (`Z` or `±hh:mm`), e.g. `"2026-12-05T07:30:00+01:00"`; seconds and up to 3 fractional digits optional. Numbers sent as strings, extra decimals, NaN/Infinity, naive timestamps (no offset) and impossible dates are 400. | PO scope item 1–2; strict typing as in Sprint 1 A-3; limits **[S2-A-1]** |
+| R6.2 | **Internal distance** `distance_m = Math.round(distance_km * 1000)` (integer metres). A value is accepted as "≤ 3 decimals" iff `Math.abs(distance_km * 1000 - Math.round(distance_km * 1000)) < 1e-9`. All anti-cheat and points arithmetic below uses the integer `distance_m` and `duration_seconds`, never floating-point division. The DB stores `distance_km = distance_m / 1000` as `NUMERIC(6,3)` (pass `distance_m` as an integer parameter and compute `$n::numeric / 1000` in SQL). | **[S2-A-2]** (exactness) |
+| R6.3 | **Anti-cheat speed gate.** Average speed `speed_kmh = distance_km / (duration_seconds / 3600)`. A run is **rejected iff `speed_kmh > 25`**. **Exactly 25 km/h is allowed.** Exact integer test used by the server: **reject iff `distance_m * 18 > duration_seconds * 125`** (equivalent to `distance_km * 144 > duration_seconds`, because 3600 / 25 = 144). Examples: 10.000 km in 1440 s (24:00) = 25.00 km/h → accepted; 10.000 km in 1439 s → 25.02 km/h → rejected. | PO scope item 3; Deck p.6 "reject > 25 km/h" (strictly greater) |
+| R6.4 | **A rejected run persists nothing**: no `runs` row, no `point_ledger` row, no expiry adjustment committed, and its idempotency key is **not** consumed (the same key may be reused for a corrected submission, as in E4 "failed attempts persist nothing"). Response `422 SPEED_LIMIT_EXCEEDED`. | PO scope item 3; E4 pattern; **[S2-A-3]** (no rejected-run audit table, see S2-Q-1) |
+| R6.5 | **Points**: `points_awarded = FLOOR(distance_km × 20)` = **`Math.floor(distance_m / 50)`** (1 point per full 50 m; fractional km earn proportionally, always **rounded down**, never up). Examples: 5.000 → 100; 5.049 → 100; 5.050 → 101; 42.195 → 843; 0.100 → 2. Because `distance_km >= 0.1`, every accepted run earns ≥ 2 points, so every accepted run has exactly one ledger row. | PO scope item 4; Deck p.6 "20 pts per km"; rounding **[S2-A-4]** (confirmed by PO 2026-12-06, S2-Q-2) |
+| R6.6 | **Ledger credit**: one row `INSERT INTO point_ledger (user_id, delta, reason, expires_at) VALUES ($u, points_awarded, 'run_credit', now() + interval '12 months')`. `source_ledger_id` NULL. Expiry is counted from the credit's `created_at`, not from `started_at` (R3.3). | R3.3, R3.9; Deck p.6 arrow `run_credit` |
+| R6.7 | **Atomicity**: the `users` lock, the expiry pass, the ledger INSERT and the `runs` INSERT happen in **one** transaction. Any failure rolls back both inserts (no run without its credit, no credit without its run). `runs.ledger_id` (NOT NULL, UNIQUE) links each run 1:1 to its `run_credit` row. | PO scope item 4; CLAUDE.md; R4.1 pattern |
+| R6.8 | **Idempotency**: the key is **required**. Unique `(user_id, idempotency_key)` on `runs`. A repeat with the same key and the **same payload** returns the original run with **200**, `replayed: true` and header `Idempotent-Replayed: true`, crediting nothing. The same key with a **different payload** returns `422 IDEMPOTENCY_KEY_MISMATCH`. "Same payload" = equal `distance_m`, equal `duration_seconds`, and `started_at` equal **as an instant** (`"…T07:30:00+01:00"` equals `"…T06:30:00Z"`). Keys are scoped per user. | CLAUDE.md; R4.3, R4.4, A-17, A-18 |
+| R6.9 | **Duplicate-run guard**: a user cannot log two runs with the same `started_at` instant, even with different keys (two tabs, a new key after editing nothing). Unique `(user_id, started_at)`; violation → `409 RUN_ALREADY_LOGGED`, nothing persisted. Overlapping (non-identical) time ranges are **not** detected in Sprint 2 (S2-Q-5). | **[S2-A-5]** |
+| R6.10 | **Time window** (checked against the DB's `now()` inside the transaction): `started_at >= now() - interval '30 days'` and `started_at + duration_seconds * interval '1 second' <= now() + interval '5 minutes'` (the run must have finished; 5 min tolerance for client clock skew). Violations → `400 VALIDATION_ERROR` with `fields.started_at`. | **[S2-A-6]** (S2-Q-3) |
+| R6.11 | **Onboarding required**: a user with `is_onboarded = false` gets `409 ONBOARDING_INCOMPLETE` (same code as PATCH `/profile`), nothing persisted. | A-11 pattern; **[S2-A-7]** |
+| R6.12 | **`runs` is immutable**: rows are only INSERTed; a trigger rejects UPDATE, DELETE and TRUNCATE with `RUN_IMMUTABLE`. `user_id` is `ON DELETE RESTRICT` (as `point_ledger`, Q-19). | CLAUDE.md append-only spirit; Deck p.2 "Every point traceable"; **[S2-A-8]** |
+| R6.13 | Server is authoritative. The client may preview speed and points, but `points_awarded` and the speed decision always come from the server. Request fields such as `points`, `points_awarded`, `user_id`, `ledger_id` are ignored and never read. | §0 Identity; Mock "+20 PTS per km" |
+
+### API contract — **POST `/api/runs`** (cookie `rr_session`)
+```http
+POST /api/runs
+Content-Type: application/json
+Idempotency-Key: 3b0e6f0c-6c1e-4f0a-9a52-8f9d3c1b2e77      (optional if provided in body)
+```
+```json
+{ "distance_km": 5.25,
+  "duration_seconds": 1800,
+  "started_at": "2026-12-05T07:30:00+01:00",
+  "idempotency_key": "3b0e6f0c-6c1e-4f0a-9a52-8f9d3c1b2e77" }
+```
+**201 Created**: a new run was stored and credited.
+```json
+{ "run": {
+    "id": 7,
+    "distance_km": 5.25,
+    "duration_seconds": 1800,
+    "started_at": "2026-12-05T06:30:00.000Z",
+    "points_awarded": 105,
+    "ledger_id": 58,
+    "created_at": "2026-12-06T10:00:00.000Z" },
+  "balance": 1355,
+  "replayed": false }
+```
+- `balance` = settled `SUM(delta)` after the expiry pass and the credit, read inside the transaction.
+- **200 OK (replay)**: `run` identical to the original (same `id`, `ledger_id`, `created_at`, `points_awarded`), `balance` = the **current** settled balance, `"replayed": true`, header `Idempotent-Replayed: true`.
+
+| Status | code | When | Extra body fields | Side effects |
+|---|---|---|---|---|
+| 400 | `VALIDATION_ERROR` (+ `fields`) | R6.1 shape/range/type violations (`fields.distance_km`, `fields.duration_seconds`, `fields.started_at`); R6.10 time window (`fields.started_at`) | – | none |
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` | No key in body or header | – | none |
+| 400 | `IDEMPOTENCY_KEY_INVALID` | Key breaks the format, or body and header keys differ | – | none |
+| 400 | `MALFORMED_JSON` | Global handler (as built) | – | none |
+| 401 | `UNAUTHENTICATED` | No valid `rr_session` | – | none |
+| 409 | `ONBOARDING_INCOMPLETE` | `is_onboarded = false` (R6.11) | – | none (rolled back) |
+| 409 | `RUN_ALREADY_LOGGED` | Another run of this user has the same `started_at` instant (R6.9) | – | none (rolled back) |
+| 422 | `SPEED_LIMIT_EXCEEDED` | R6.3: `distance_m * 18 > duration_seconds * 125`. Message: "This run is faster than 25 km/h and can't be credited. No points were awarded." | `"speed_kmh"`: `Math.round(distance_m * 3.6 / duration_seconds * 100) / 100` (display only), `"max_speed_kmh": 25` | none; key not consumed |
+| 422 | `IDEMPOTENCY_KEY_MISMATCH` | Key already used by this user for a different payload (R6.8) | – | none |
+| 500 | `ROLLED_BACK` | Any unexpected error inside the transaction | – | none (rolled back) |
+
+### Exact server algorithm (`src/server/runs.ts → logRun`; router mounted at `/api/runs`)
+1. `requireSession` → `req.userId` (401).
+2. Validate the body per R6.1/R6.2 (400 `VALIDATION_ERROR`, collect all field errors). Validate the key per R4.4 (400). Do not open a transaction yet. These checks are time-independent.
+3. **Anti-cheat** (R6.3): if `distance_m * 18 > duration_seconds * 125` → 422 `SPEED_LIMIT_EXCEEDED`. No DB access.
+4. **Fast-path replay** (outside a transaction): `SELECT … FROM runs WHERE user_id = $u AND idempotency_key = $k`. Found and payload equal (R6.8) → 200 replay (read current settled balance the same way as Sprint 1 deviation 4). Found and different → 422 `IDEMPOTENCY_KEY_MISMATCH`.
+5. `BEGIN` (READ COMMITTED).
+6. `SELECT is_onboarded FROM users WHERE id = $u FOR UPDATE` (§0 ledger write rule).
+7. **Re-check idempotency inside the lock**: repeat step 4's SELECT. If found → `ROLLBACK` and return 200 or 422 as in step 4.
+8. If `is_onboarded = false` → `ROLLBACK`, 409 `ONBOARDING_INCOMPLETE`.
+9. Time window (R6.10) with the DB clock: `SELECT ($s::timestamptz >= now() - interval '30 days') AS not_too_old, ($s::timestamptz + make_interval(secs => $d) <= now() + interval '5 minutes') AS finished`. Either false → `ROLLBACK`, 400 `VALIDATION_ERROR` with `fields.started_at` ("Run must have started within the last 30 days." / "Run can't end in the future.").
+10. Duplicate guard (R6.9): `SELECT 1 FROM runs WHERE user_id = $u AND started_at = $s::timestamptz`. Found → `ROLLBACK`, 409 `RUN_ALREADY_LOGGED`.
+11. `applyExpiryAdjustments(userId)` (R3.4) in this transaction.
+12. `points = Math.floor(distance_m / 50)`. `INSERT INTO point_ledger (user_id, delta, reason, expires_at) VALUES ($u, $points, 'run_credit', now() + interval '12 months') RETURNING id` → `ledger_id`.
+13. Test seam `runHooks.afterLedgerInsert?.()` (in-process fault injection, same pattern as `redeemHooks`).
+14. `INSERT INTO runs (user_id, distance_km, duration_seconds, started_at, points_awarded, ledger_id, idempotency_key) VALUES ($u, $distance_m::numeric / 1000, $d, $s::timestamptz, $points, $ledger_id, $k) RETURNING …`. On SQLSTATE 23505 for `idx_runs_user_idempotency` → `ROLLBACK`, replay (step 4). On 23505 for `idx_runs_user_started_at` → `ROLLBACK`, 409 `RUN_ALREADY_LOGGED`. (Both are defensive; the users lock makes them unreachable in practice.)
+15. `SELECT COALESCE(SUM(delta),0) FROM point_ledger WHERE user_id = $u` → `balance`.
+16. `COMMIT`. Return **201**.
+17. Any other exception (including 23514 CHECK violations): `ROLLBACK`, release the client in `finally`, 500 `ROLLED_BACK`.
+
+Static rule: the only statement touching `point_ledger` in `runs.ts` is the INSERT in step 12 (plus the SUM in step 15 and whatever `ledger.ts` does). The Sprint 1 grep gate stays green.
+
+### DB changes (add to `src/server/schema.sql` after `point_ledger`)
+```sql
+CREATE TABLE IF NOT EXISTS runs (
+  id                SERIAL       PRIMARY KEY,
+  user_id           INT          NOT NULL REFERENCES users(id) ON DELETE RESTRICT,           -- as point_ledger (Q-19)
+  distance_km       NUMERIC(6,3) NOT NULL
+                      CONSTRAINT runs_distance_chk CHECK (distance_km >= 0.1 AND distance_km <= 250), -- positive (R6.1)
+  duration_seconds  INT          NOT NULL
+                      CONSTRAINT runs_duration_chk CHECK (duration_seconds > 0 AND duration_seconds <= 86400),
+  started_at        TIMESTAMPTZ  NOT NULL,
+  points_awarded    INT          NOT NULL
+                      CONSTRAINT runs_points_chk CHECK (points_awarded > 0 AND points_awarded = FLOOR(distance_km * 20)),
+  ledger_id         INT          NOT NULL CONSTRAINT runs_ledger_id_key UNIQUE
+                      REFERENCES point_ledger(id) ON DELETE RESTRICT,
+  idempotency_key   VARCHAR(128) NOT NULL
+                      CONSTRAINT runs_idem_fmt CHECK (idempotency_key ~ '^[A-Za-z0-9_-]{1,128}$'),
+  created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  -- R6.3 anti-cheat, defence in depth: average speed <= 25 km/h  <=>  distance_km * 144 <= duration_seconds
+  CONSTRAINT runs_speed_chk CHECK (distance_km * 144 <= duration_seconds)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_user_idempotency ON runs (user_id, idempotency_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_user_started_at  ON runs (user_id, started_at);   -- R6.9; also serves per-user history by start time
+
+-- R6.12: runs are immutable
+CREATE OR REPLACE FUNCTION runs_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'RUN_IMMUTABLE: % on runs is not allowed', TG_OP
+    USING ERRCODE = 'P0001';
+END $$;
+DROP TRIGGER IF EXISTS runs_no_update_delete ON runs;
+CREATE TRIGGER runs_no_update_delete BEFORE UPDATE OR DELETE ON runs
+  FOR EACH ROW EXECUTE FUNCTION runs_immutable();
+DROP TRIGGER IF EXISTS runs_no_truncate ON runs;
+CREATE TRIGGER runs_no_truncate BEFORE TRUNCATE ON runs
+  FOR EACH STATEMENT EXECUTE FUNCTION runs_immutable();
+```
+- **No change** to `users`, `sessions`, `login_attempts`, `point_ledger`, `reward_items`, `redemptions`.
+- `runs_ledger_id_key` mirrors `redemptions_ledger_id_key`. The ledger row's `reason = 'run_credit'` is enforced by the app (a cross-table CHECK is not possible without a trigger; not required).
+- Seed/demo `run_credit` rows without a `runs` row remain valid (the demo user's +1000). Nothing requires every `run_credit` to have a run.
+- Constraint, index, function and trigger names above are exact; QA checks them.
+
+### Acceptance criteria (each maps to a Vitest integration test on real PostgreSQL 16 via the Sprint 1 harness `tests/integration/helpers.ts`; new file `tests/integration/08-runs.test.ts`)
+Fixture: an onboarded user (balance 250 from the welcome bonus) unless stated; `started_at` = `now() - 2 hours` unless stated; a fresh UUID key per request unless stated.
+
+**Happy path and points**
+- **AC-6.1** Given an onboarded user with balance 250, when they POST `{distance_km: 5.25, duration_seconds: 1800}`, then 201; `run.points_awarded = 105`; `balance = 355`; exactly one new `point_ledger` row `(delta=105, reason='run_credit', source_ledger_id NULL, expires_at ≈ created_at + 12 months)`; exactly one `runs` row with `distance_km = 5.250`, `duration_seconds = 1800`, `started_at` equal to the sent instant, `ledger_id` = that ledger row's id, `idempotency_key` = the sent key; response `started_at` is ISO-8601 UTC (`…Z`).
+- **AC-6.2 (rounding)** Table-driven, one run each (distinct `started_at` such as `now() - 1 day - i minutes` so every run has ended, durations ≥ `distance_km * 144` s so each passes the gate, e.g. 250 km with 36000 s): `5.000 → 100`, `5.049 → 100`, `5.050 → 101`, `42.195 → 843`, `0.100 → 2`, `250 → 5000`. For each, `points_awarded` and the ledger `delta` equal the expected value, and `runs.points_awarded = FLOOR(distance_km*20)` in SQL.
+- **AC-6.3 (ledger balance correctness)** Given a user with welcome bonus 250, after three accepted runs (100, 101, 843 points), one redemption (−600) and one rejected run (AC-6.5), the `balance` in the last response, `/auth/me`, `/profile` and an independent `SELECT COALESCE(SUM(delta),0) FROM point_ledger WHERE user_id = $u` are all `694`; the number of `run_credit` rows equals the number of `runs` rows for the user (3); `/profile` lists the run credits newest first with label "Run credit".
+
+**Anti-cheat boundary**
+- **AC-6.4 (exactly 25 km/h allowed)** `{10.000 km, 1440 s}` → 201, 200 points. Also `{5.000, 720}` → 201 and `{0.100, 15}` (24 km/h) → 201.
+- **AC-6.5 (> 25 km/h rejected)** `{10.000 km, 1439 s}` → 422 `SPEED_LIMIT_EXCEEDED`, `speed_kmh = 25.02`, `max_speed_kmh = 25`; also `{0.100, 14}` → 422 and `{42.195, 3600}` → 422. For each: `runs` row count and `point_ledger` row count for the user unchanged, `SUM(delta)` unchanged.
+- **AC-6.6 (rejection does not consume the key)** POST `{10.000, 1439}` with key K → 422; then POST `{10.000, 1440}` with the same K → 201.
+- **AC-6.7 (DB gate)** A direct SQL INSERT into `runs` with `distance_km = 10.000, duration_seconds = 1439` (valid ledger_id) fails with `runs_speed_chk`; with `1440` it succeeds.
+
+**Invalid input** (each → 400 `VALIDATION_ERROR` with the named `fields` key, and no `runs`/`point_ledger` rows written)
+- **AC-6.8** `distance_km`: missing, `"5"` (string), `0`, `-1`, `0.099`, `250.001`, `5.0001` (4 decimals), `null` → `fields.distance_km`.
+- **AC-6.9** `duration_seconds`: missing, `"1800"`, `0`, `-5`, `1800.5`, `86401` → `fields.duration_seconds`.
+- **AC-6.10** `started_at`: missing, `"2026-12-05T07:30:00"` (no offset), `"2026-02-30T07:30:00Z"`, `"yesterday"`, more than 30 days ago, and a run whose end (`started_at + duration`) is more than 5 minutes in the future → `fields.started_at`. A body with several bad fields returns all of them in one `fields` object.
+- **AC-6.11** No key → 400 `IDEMPOTENCY_KEY_REQUIRED`; key `"bad key!"` → 400 `IDEMPOTENCY_KEY_INVALID`; header key ≠ body key → 400 `IDEMPOTENCY_KEY_INVALID`. Extra fields `user_id: <other user>`, `points_awarded: 99999` are ignored: the run belongs to the session user and earns the computed points.
+- **AC-6.12** Not onboarded → 409 `ONBOARDING_INCOMPLETE`, no rows written.
+
+**Unauthenticated**
+- **AC-6.13** No cookie, an unknown cookie, or an expired session → 401 `UNAUTHENTICATED` JSON envelope; no rows written.
+
+**Idempotent resubmit**
+- **AC-6.14 (sequential)** Same key and same payload sent 4× → one 201 then three 200 with `replayed: true`, header `Idempotent-Replayed: true`, and a `run` object identical to the 201's (`id`, `ledger_id`, `created_at`, `points_awarded`); exactly 1 `runs` row and 1 `run_credit` row; `balance` in every response equals SUM(delta).
+- **AC-6.15 (instant equality)** Replaying the same key with `started_at` re-expressed in another offset (same instant) → 200 replay.
+- **AC-6.16 (mismatch)** Same key, different `distance_km` (or `duration_seconds`, or `started_at` instant) → 422 `IDEMPOTENCY_KEY_MISMATCH`, nothing changes.
+- **AC-6.17 (parallel)** Same key and payload, 10 parallel requests (separate connections; repeat ×5 on a fresh schema) → exactly one 201 and nine 200 replays with identical `run.id`; 1 `runs` row, 1 `run_credit` row.
+- **AC-6.18 (per-user scope)** The same key used by two different users → 201 and 201, independent rows.
+- **AC-6.19 (duplicate run, different keys)** Two sequential requests with the same `started_at` instant and different keys → 201 then 409 `RUN_ALREADY_LOGGED`; 5 parallel such requests → exactly one 201, four 409; 1 `runs` row, 1 credit.
+
+**Atomicity and immutability**
+- **AC-6.20 (rollback)** With `runHooks.afterLedgerInsert` throwing → 500 `ROLLED_BACK`; `runs` and `point_ledger` row counts and SUM unchanged; the same key then succeeds with 201.
+- **AC-6.21 (concurrent different runs)** 5 parallel valid runs of one user with different keys and different `started_at` → five 201; final SUM = 250 + Σ points; each `runs.ledger_id` distinct and pointing at a `run_credit` row with matching `delta`.
+- **AC-6.22 (expiry inside the run txn)** Given a back-dated unspent +100 earning whose `expires_at` has passed, when the user logs a 5.000 km run, then the same transaction inserts the −100 `expiry_adjustment` and the response `balance` = SUM(delta) (250 + 100 − 100 + 100 = 350).
+- **AC-6.23 (immutability)** Direct SQL `UPDATE runs SET distance_km = 1`, `DELETE FROM runs`, `TRUNCATE runs` each raise `RUN_IMMUTABLE`; rows unchanged. Static gate: `grep -RniE "update\s+runs|delete\s+from\s+runs|truncate\s+runs" src/` returns nothing; the Sprint 1 `point_ledger` grep gate still returns nothing.
+- **AC-6.24 (schema)** `ensureSchema()` twice on the same DB succeeds; the objects `runs`, `runs_distance_chk`, `runs_duration_chk`, `runs_points_chk`, `runs_speed_chk`, `runs_idem_fmt`, `runs_ledger_id_key`, `idx_runs_user_idempotency`, `idx_runs_user_started_at`, `runs_immutable()`, `runs_no_update_delete`, `runs_no_truncate` exist with these exact names.
+
+### Edge cases
+- Floating-point input such as `5.1` (5.1×1000 = 5099.999…) is accepted as 3 decimals by the R6.2 tolerance and becomes `distance_m = 5100`.
+- A replay arriving after the 30-day window: step 4 (replay) runs before step 9 (window), so a committed run replays with 200 instead of failing validation.
+- A rejected (422) run followed by the same key with a valid payload: 201 (R6.4).
+- `started_at` with a non-UTC offset is stored as the instant; the response always shows UTC.
+- A user whose balance is negative cannot exist (FIFO, R3.4); a run credit only increases it.
+- Double-click on Submit: the client disables the button while in flight and reuses the key; the server is idempotent anyway.
+- Pool hygiene: release the `pg` client on every path; `ROLLBACK` before release on error.
+- Performance: `POST /api/runs` responds in < 500 ms (BRD §6 target applied to the new endpoint).
+
+<a id="s2-ux-notes"></a>
+### S2 UX notes (what UX must deliver next)
+Presentational React 18 + TS + Tailwind components in `src/client/components/Runs/`, props and callbacks only (same rules as Sprint 1 UX deliverables), reusing `shared/` (`Button`, `TextField`, `Modal`, `Alert`, `Spinner`) and the existing tokens.
+1. **Entry point**: a "Log a run" action on the Home/Profile dashboard and/or the `AppShell` nav. UX decides placement; state it.
+2. **`RunLogForm`** (in a page or `Modal`):
+   - Fields: distance (km, up to 3 decimals), duration (h / min / s inputs, converted to `duration_seconds`), start date + time (local picker; the client sends ISO-8601 **with the local offset**).
+   - Client validators mirroring R6.1 and R6.10 added to `shared/validation.ts`; per-field errors keyed `distance_km`, `duration_seconds`, `started_at` (server `fields` map directly).
+   - Live preview: average speed (km/h) and pace (min/km), and "You'll earn N PTS" with `N = Math.floor(distance_m / 50)`; when the preview speed is > 25 km/h, show an inline warning that the run will be rejected (submit stays enabled; the server decides).
+3. **States**: idle; field errors; submitting (double-submit locked, `aria-busy`); network retry in progress; **success** ("+N PTS credited", new balance, run summary; identical for a 200 replay); **rejected** `SPEED_LIMIT_EXCEEDED` (show `speed_kmh` and the 25 km/h limit, "No points were awarded", let the user correct values); `RUN_ALREADY_LOGGED` ("You've already logged a run that started at this time"); `ONBOARDING_INCOMPLETE`; `ROLLED_BACK` / `NETWORK_ERROR` with "Try again" (reuses the key); `IDEMPOTENCY_KEY_MISMATCH` (generic error, should not occur in normal use).
+4. **Balance update**: after success the `AppShell` balance pill and `BalanceCard` show the returned `balance`; the ledger list shows the new "Run credit" row on next load.
+5. **Marketing copy**: Sprint 1 UX decision 3 replaced the "+20 PTS per km" pill because earning was out of scope. UX may restore it now.
+6. **Notes for Dev** (UX to confirm in the props): generate the idempotency key at the first submit of a given set of values; reuse it for automatic retries and "Try again"; generate a **new** key when any field value changes or after success. Never render the key.
+7. **Not in UX scope**: run history list, weekly-goal progress (stays the 0% placeholder), maps/GPS.
+
+### Out of scope for Sprint 2
+From **Deck p.6 NEXT** (deliberately deferred):
+- **Activity sources sync** (Apple Health, Google Fit, phone GPS). Sprint 2 is **manual entry** only (S2-Q-4).
+- **GPS-jump anti-cheat** (needs track points; Sprint 2 has only distance/duration). Only the average-speed gate (> 25 km/h) is in scope.
+- **Object storage** (S3/MinIO for reward images, GPX tracks, voucher PDFs).
+- **Data warehouse** (nightly ELT, `fact_runs`, `fact_points`, `fact_redemptions`, `dim_*`) and **BI dashboards** (retention, km per week, partner ROI).
+- **Telemetry** (OpenTelemetry → Prometheus/Grafana, rollback-rate and 409 metrics, alerts on expiry job failures); scheduled expiry job.
+
+Also out of scope:
+- `GET /api/runs` (run history), editing or deleting runs, run detail in the ledger (`/profile` keeps label "Run credit", no run fields joined) (S2-Q-6).
+- Real weekly-goal progress (stays 0% placeholder; S2-Q-6), daily/weekly earning caps, rate limiting, overlapping-run detection (S2-Q-5), storing rejected runs for audit (S2-Q-1).
+- Sprint 1 carry-over backlog (not part of the PO's fixed Sprint 2 scope unless the PO adds it): QA not-covered items (Q14/AC-5.5 cross-user 404, AC-4.7, validation 400s, PATCH /profile, AC-5.2–5.4/5.12, component/browser tests, performance), Q-16, Q-17, Q-18, Q-28 placeholder catalog, product-name decision, npm audit findings.
+
+### S2 Definition of Done
+- [ ] AC-6.1 – AC-6.24 pass as Vitest integration tests on real PostgreSQL 16, stable across 3 consecutive runs; the Sprint 1 suite (54 tests) stays green.
+- [ ] Component tests for every `RunLogForm` state in S2 UX notes.
+- [ ] `schema.sql` applies idempotently; every object in "DB changes" exists with its exact name.
+- [ ] Grep gates for `point_ledger` and `runs` are clean; all SQL parameterized; every error uses the JSON envelope.
+- [ ] `npm run lint`, `npm test`, `npm run build` pass.
+- [ ] QA signs off in this file; S2 open questions resolved or deferred by the PO.
+
+### S2 Open questions / assumptions
+| # | Question | BA default (used in this spec) |
+|---|---|---|
+| S2-Q-1 | Should rejected (> 25 km/h) runs be stored for audit/fraud review? | No. Nothing persisted [S2-A-3]. A `run_rejections` table can follow with telemetry. |
+| S2-Q-2 | Rounding for fractional km: proportional floor (1 pt per full 50 m) vs whole km only (5.9 km → 100). | **RESOLVED (PO, 2026-12-06):** proportional floor, never round up (5.049 km → 100 PTS, 5.050 km → 101 PTS) [S2-A-4 confirmed]. |
+| S2-Q-3 | Back-fill window and clock-skew tolerance. | 30 days back; end ≤ now + 5 min [S2-A-6]. |
+| S2-Q-4 | Deck p.6 shows runs arriving from activity-source **sync**, but Sprint 2 accepts **manual** entry, which the speed gate alone cannot make cheat-proof (a runner can type any plausible distance). | **RESOLVED (PO, 2026-12-06):** risk of manual entry accepted for now. Do **not** build GPS / activity-source sync in Sprint 2. |
+| S2-Q-5 | Should overlapping runs (different start times, intersecting ranges) be rejected? | Not in Sprint 2; only identical `started_at` is blocked [S2-A-5]. Overlap needs a `btree_gist` exclusion constraint. |
+| S2-Q-6 | Should the 0% weekly-goal placeholder now use logged runs, and is a run history list wanted? | Not in Sprint 2. Natural Sprint 3 candidates. |
+| S2-Q-7 | Limits 0.1–250 km and 1 s–24 h. | As stated [S2-A-1]. |
+| S2-Q-8 | Should non-onboarded users be able to log runs? | No, 409 `ONBOARDING_INCOMPLETE` [S2-A-7]. |
+
+<a id="s2-po-decisions"></a>
+### S2 PO decisions (2026-12-06)
+1. **Rounding (S2-Q-2):** accepted. `points_awarded = Math.floor(distance_m / 50)`; 5.049 km → 100 PTS, 5.050 km → 101 PTS. R6.5 and `runs_points_chk` stand as written.
+2. **Manual entry risk (S2-Q-4):** accepted for now. The > 25 km/h average-speed gate is the only anti-cheat in Sprint 2.
+3. **GPS sync:** not to be built in Sprint 2 (activity-source sync and GPS-jump checks stay out of scope).
+4. **Pipeline:** Status set to READY FOR DEV. S2-Q-1, Q-3, Q-5 – Q-8 proceed with the BA defaults above.
+
+Assumptions: **S2-A-1** input limits; **S2-A-2** integer-metre arithmetic; **S2-A-3** rejected runs not stored; **S2-A-4** floor rounding; **S2-A-5** unique `(user_id, started_at)`; **S2-A-6** time window; **S2-A-7** onboarding required; **S2-A-8** `runs` immutable via trigger, `ON DELETE RESTRICT`.
+
+---
+*Next: QA, on PO request only (backend and UI wiring are done; see [S2 Dev deliverables → Wiring pass](#s2-dev-wiring)).*
+
+<a id="s2-ux-deliverables"></a>
+## S2 UX deliverables
+
+**Owner:** UX · **Date:** 2026-12-06 · **Location:** `src/client/components/Runs/` (+ small, backward-compatible additions to `shared/`, `Dashboard/`, `Auth/`, `types.ts`, `constants.ts`, `index.ts`, `README.md`) · Nothing committed to git.
+
+Same rules as Sprint 1: presentational React 18 + TS + Tailwind, props and callbacks only (no fetch, no global state, no router). Error props take the API envelope `{ code, error?, fields?, ...extra }` as-is; `NETWORK_ERROR` is the client-only code for a rejected fetch. The idempotency key is **never** a prop and never rendered. Codes and messages follow what Dev built in `src/server/runs.ts` / `src/server/validation.ts`.
+
+### Files
+| Path | Change |
+|---|---|
+| `Runs/RunLogForm.tsx` (new) | The form + every S2 state (`phase` state machine). Exports `RunLogForm`, `RunLogFormProps`, `RunLogPhase`. |
+| `Runs/LogRunModal.tsx` (new) | `RunLogForm` inside `Modal` (bottom sheet on mobile), locked while busy. |
+| `Runs/RunPreview.tsx` (new) | Avg speed, pace, "You'll earn N PTS", > 25 km/h warning. |
+| `Runs/DurationField.tsx`, `Runs/StartDateTimeField.tsx` (new) | h / min / s group; local date + time group. |
+| `Runs/RunSummary.tsx` (new) | Run summary on success. |
+| `Runs/runErrorCopy.ts` (new) | `getRunErrorCopy(error)` → banner title/body/`canRetry` per code. |
+| `shared/validation.ts` | Run validators and helpers (below). |
+| `shared/format.ts` | `formatDistanceKm`, `formatDuration`, `formatPace`, `formatSpeedKmh`. |
+| `types.ts` | `LoggedRun`, `RunLogResult`, `RunLogErrorCode`, `RunLogError` (`speed_kmh?`, `max_speed_kmh?`), `RunLogFormValues`, `RunPayload`. |
+| `constants.ts` | `RUN_LIMITS` (mirror of the server's), `createRunLogFormValues(now?)`. |
+| `shared/AppShell.tsx` | New optional `onLogRun`. |
+| `Dashboard/ProfileHeader.tsx`, `Dashboard/WeeklyGoalProgress.tsx` | New optional `onLogRun` ("Log a run" button in the weekly-goal card); copy updated when present. Weekly goal stays the 0% placeholder. |
+| `Auth/AuthScreen.tsx` | Marketing pill restored to the Mock's "+20 PTS / Per kilometre" (S2 UX note 5). |
+| `index.ts`, `README.md` | Exports and props reference for `Runs/`. |
+
+All new props on existing components are optional, so current views compile unchanged.
+
+### Entry-point placement (decision)
+1. **Dashboard (primary)**: a "Log a run" button in the Weekly running goal card header (`ProfileHeader onLogRun` → `WeeklyGoalProgress`), the exact spot of the Mock's "Log Sample 5km Run" button, with the line "Every logged run earns 20 PTS per km."
+2. **AppShell (global)**: a volt "Log a run" button directly under the Available Points box in the desktop sidebar, and a compact indigo "+ Log run" button next to the balance pill in the mobile header (`AppShell onLogRun`). It is an **action, not a nav section**: `AppSection` is unchanged and the form opens as `LogRunModal` over whatever section is showing (Dashboard, Catalog or My Rewards).
+3. Not on `BalanceCard` (it already has two actions; a third would crowd the card on mobile).
+
+### Props: `RunLogForm` (and `LogRunModal`)
+```ts
+type RunLogPhase = 'idle' | 'submitting' | 'retrying' | 'success' | 'error';
+
+interface RunLogFormProps {
+  values: RunLogFormValues;                 // controlled; start with createRunLogFormValues()
+  onChange: (values: RunLogFormValues) => void;
+  phase: RunLogPhase;
+  error?: RunLogError | null;               // read when phase === 'error'
+  retryAttempt?: number;                    // phase 'retrying': "Attempt n of m"
+  maxRetries?: number;
+  result?: RunLogResult | null;             // read when phase === 'success' (201 or 200 replay)
+  onSubmit: (payload: RunPayload) => void;  // only called with valid values; payload has NO key
+  onTryAgain: () => void;                   // ROLLED_BACK / NETWORK_ERROR / INTERNAL_ERROR / MALFORMED_JSON
+  onCancel?: () => void;
+  onDone: () => void;                       // success "Done", onboarding "Close"
+  onLogAnother?: () => void;                // success "Log another run"
+  onCompleteOnboarding?: () => void;        // ONBOARDING_INCOMPLETE "Complete setup"
+  now?: Date;                               // clock for validation/picker bounds (tests)
+  className?: string;
+}
+// LogRunModalProps = Omit<RunLogFormProps, 'onCancel' | 'onDone' | 'className'> & { open: boolean; onClose: () => void }
+// (Cancel, Done, Close, Escape, backdrop all call onClose; never while submitting/retrying.)
+
+interface RunLogFormValues { distance_km: string; duration_h: string; duration_min: string; duration_s: string;
+                             start_date: string /* YYYY-MM-DD local */; start_time: string /* HH:MM local */ }
+interface RunPayload { distance_km: number; duration_seconds: number; started_at: string /* ISO-8601 + local offset */ }
+interface RunLogResult { run: LoggedRun; balance: number; replayed: boolean }
+interface RunLogError extends ApiError<RunLogErrorCode> { speed_kmh?: number; max_speed_kmh?: number }
+```
+
+### Client validation (`shared/validation.ts`; keys match the API `fields`)
+| Key | Rule (mirrors R6.1 / R6.10 and Dev's `validation.ts`) | Message |
+|---|---|---|
+| `distance_km` | required; a number (`,` accepted as decimal separator); ≤ 3 decimals (trailing zeros ignored); 100 ≤ `distance_m` ≤ 250 000 | "Enter the distance in km." / "Enter a number of kilometres, like 5 or 5.25." / server's "Distance can have at most 3 decimal places." / server's "Distance must be between 0.1 and 250 km." |
+| `duration_seconds` | h / min / s whole numbers (empty = 0, all empty = required); min and s 0–59 (UX rule, catches h/min swaps); total 1 … 86 400 | "Enter how long the run took." / "Use whole numbers for hours, minutes and seconds." / "Minutes and seconds must be between 0 and 59." / server's "Duration must be between 1 second and 24 hours." |
+| `started_at` | date + time required and real; start ≥ now − 30 days; start + duration ≤ now + 5 min (client clock; the server re-checks with the DB clock) | "Enter the date and time your run started." / "Enter a valid date and time." / server's "Run must have started within the last 30 days." / server's "Run can't end in the future." |
+
+Helpers: `validateRunLog(values, now?)`, `toRunPayload(values)` (`distance_km = distance_m / 1000`, integer `duration_seconds`, `started_at` via `toLocalISOWithOffset`, e.g. `2026-12-05T07:30:00+01:00`, DST-correct for that date), `getRunPreview(values)`, `runPointsFor(distance_m) = Math.floor(distance_m / 50)` (5.049 → 100, 5.050 → 101), `exceedsRunSpeedLimit(m, s) = m * 18 > s * 125` (identical to the server; exactly 25 km/h allowed), `parseDistanceInput`, `parseDurationInput`, `parseLocalStart`, `RUN_ERROR_MESSAGES`.
+
+### States (S2 UX note 3)
+| State | How it is driven | What the user sees |
+|---|---|---|
+| idle | `phase='idle'` | Distance (km), Duration (h / min / s), Start date + time (native pickers, bounds = last 30 days), live preview, Cancel + "Log run" |
+| live preview | from `values` | Avg speed (2 decimals, rounded like the server's `speed_kmh`), pace (m:ss /km), "You'll earn N PTS". Above 25 km/h: amber warning "That's faster than 25 km/h … will be rejected and no points will be awarded"; earn shows 0 PTS; **submit stays enabled** |
+| field errors | client errors on submit (focus moves to the first invalid field), or `phase='error'` + `VALIDATION_ERROR` with `fields` | inline errors under Distance / Duration group / Start group, `aria-invalid` |
+| submitting | `phase='submitting'` | inputs and buttons disabled, form `aria-busy`, button "Logging run…", modal not dismissible, repeat submits ignored |
+| retrying | `phase='retrying'` + `retryAttempt`/`maxRetries` | amber "Connection interrupted. Retrying safely… Attempt n of m. Your run will only be credited once." Locked |
+| success | `phase='success'` + `result` (201 **or** 200 replay, rendered identically) | "+N PTS credited" (`run.points_awarded`), "New balance" (`result.balance`), run summary (distance, duration, start in local time, avg speed, pace), "Log another run" + "Done" |
+| rejected `SPEED_LIMIT_EXCEEDED` | `phase='error'` | red banner "Run not credited: faster than 25 km/h. Your average speed was {speed_kmh} km/h. The limit is {max_speed_kmh} km/h. No points were awarded. Check the distance and duration, then submit again." Form stays editable |
+| `RUN_ALREADY_LOGGED` | `phase='error'` | banner "Run already logged … No points were awarded. If this is a different run, change the start time." + the server message inline on the Start group |
+| `ONBOARDING_INCOMPLETE` | `phase='error'` | own view "Finish setting up first", server message + "No points were awarded.", Close (+ "Complete setup" if `onCompleteOnboarding`) |
+| `ROLLED_BACK` | `phase='error'` | "Your run wasn't saved … No points were awarded. Trying again is safe …" + **Try again** |
+| `NETWORK_ERROR` | `phase='error'` | "We couldn't confirm your run … Trying again is safe …" + **Try again** (does not claim "no points", the request may have committed) |
+| `INTERNAL_ERROR` / `MALFORMED_JSON` | `phase='error'` | generic server error + **Try again** |
+| `IDEMPOTENCY_KEY_MISMATCH` (and `IDEMPOTENCY_KEY_REQUIRED` / `_INVALID`, unknown codes) | `phase='error'` | generic "Something went wrong. We couldn't log this run. No points were awarded. Check your run and submit again." No Try again |
+| `UNAUTHENTICATED` | `phase='error'` | "Your session has expired" (the global 401 handler in `api.ts` normally unmounts the app first) |
+
+Server errors appear as a banner at the top of the form that receives focus (`role="alert"`); the success heading and onboarding heading receive focus too.
+
+<a id="s2-ux-wiring"></a>
+### Wiring notes for Dev
+**1. Container.** Create `src/client/views/LogRunContainer.tsx`, rendered **once** inside `MainApp` (`src/client/App.tsx`) so it works from every section:
+```tsx
+// MainApp
+const [logRunOpen, setLogRunOpen] = useState(false);
+const [lastRun, setLastRun] = useState<RunLogResult | null>(null);
+<AppShell … onLogRun={() => setLogRunOpen(true)}>
+  {section === 'dashboard' ? <DashboardView … onLogRun={() => setLogRunOpen(true)} lastRun={lastRun} /> : null}
+  …
+</AppShell>
+<LogRunContainer open={logRunOpen} onClose={() => setLogRunOpen(false)}
+  onLogged={(r) => { onBalance(r.balance); setLastRun(r); }}
+  onCompleteOnboarding={/* optional: re-run GET /auth/me so App routes to onboarding */} />
+```
+`DashboardView` passes `onLogRun` to `ProfileHeader`.
+
+**2. Container state.** `values` (`createRunLogFormValues()`), `phase`, `error: RunLogError | null`, `result: RunLogResult | null`, `retryAttempt`; refs `keyRef: { key: string; sig: string } | null` and `payloadRef: RunPayload | null`. `sig = \`${Math.round(p.distance_km * 1000)}|${p.duration_seconds}|${Date.parse(p.started_at)}\`` (the server's "same payload" definition, R6.8).
+
+**3. Idempotency-key lifecycle (never rendered, never a prop).**
+- `onSubmit(payload)`: if `keyRef` is null or `keyRef.sig !== sig(payload)` → `keyRef = { key: newIdempotencyKey(), sig }` (reuse `newIdempotencyKey()` from `CatalogView`, i.e. `crypto.randomUUID()` with the hex fallback). Set `payloadRef = payload`, then `send()`.
+- Automatic retries inside `send()` and `onTryAgain()` → resend `payloadRef` with the **same** `keyRef.key`.
+- `onChange(values)`: `setValues(values)`; `keyRef = null` (any field change = new key); if `phase === 'error'` → `phase = 'idle'`, `error = null` (this also removes the Try again banner, so Try again can only ever resend the unchanged payload).
+- After success (201 or 200): `keyRef = null`, `payloadRef = null`.
+- After `IDEMPOTENCY_KEY_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED` or `IDEMPOTENCY_KEY_INVALID`: `keyRef = null` (the next submit gets a fresh key).
+- `onClose` / `onLogAnother`: reset `values = createRunLogFormValues()`, `phase = 'idle'`, `error = null`, `result = null`, `retryAttempt = 0`, `keyRef = null`, `payloadRef = null` (`onLogAnother` keeps the modal open). Closing after a `NETWORK_ERROR` and re-entering the same run gets a new key; if the first request had committed, the server answers `409 RUN_ALREADY_LOGGED` (R6.9), so it is still never double-credited.
+
+**4. The call.** Same pattern as `CatalogView.send()`:
+```ts
+const { data } = await api<RunLogResult>('/api/runs', {
+  method: 'POST',
+  body: { ...payloadRef.current, idempotency_key: key },
+  headers: { 'Idempotency-Key': key },
+  timeoutMs: 15_000,
+});
+```
+`phase = 'submitting'` before the first attempt. Up to `MAX_ATTEMPTS = 3`; on `ApiFailure` with code `NETWORK_ERROR` and attempts left: `phase = 'retrying'`, `retryAttempt = attempt`, back-off (800 ms × (attempt − 1)), retry with the same key. Pass `maxRetries={MAX_ATTEMPTS}`. Do not send `started_at` in UTC: send `payload.started_at` exactly as `toRunPayload` produced it.
+
+**5. Response → props.**
+| Response | Container action | Props |
+|---|---|---|
+| 201, or 200 with `replayed: true` | `onLogged(data)`; clear key/payload | `phase='success'`, `result=data` (do not branch on `replayed`; the UI is identical) |
+| 400 `VALIDATION_ERROR` | keep key | `phase='error'`, `error=body` (`fields.distance_km` / `duration_seconds` / `started_at` show inline) |
+| 422 `SPEED_LIMIT_EXCEEDED` | keep key (not consumed server-side; dropped anyway on the first edit) | `phase='error'`, `error=body` (`speed_kmh`, `max_speed_kmh` read from the body) |
+| 409 `RUN_ALREADY_LOGGED` | keep key | `phase='error'`, `error=body` |
+| 409 `ONBOARDING_INCOMPLETE` | – | `phase='error'`, `error=body`; optional `onCompleteOnboarding` |
+| 500 `ROLLED_BACK`, `NETWORK_ERROR` after the last retry, 500 `INTERNAL_ERROR`, 400 `MALFORMED_JSON` | keep key and payload for Try again | `phase='error'`, `error=body`; `onTryAgain` resends with the same key |
+| 422 `IDEMPOTENCY_KEY_MISMATCH`, 400 `IDEMPOTENCY_KEY_REQUIRED` / `_INVALID` | `keyRef = null` | `phase='error'`, `error=body` (generic copy) |
+| 401 `UNAUTHENTICATED` | nothing (`api()` already calls the session-expired handler) | `phase='error'`, `error=body` |
+Use `toApiError<RunLogError>(err)` for every failure (it creates a fresh object, so the banner focus effect re-runs).
+
+**6. Balance updates (S2 UX note 4).** Use `result.balance` exactly as returned (never `old balance + points_awarded`; the server's expiry pass may have changed it).
+- **AppShell pill**: `onLogged` → `onBalance(r.balance)` (already updates `session.balance`, which feeds `AppShell balance`).
+- **BalanceCard**: `DashboardView` currently feeds it `profile.balance`. Add a `lastRun?: RunLogResult | null` prop; in a `useEffect` on `lastRun`: `setProfile(p => p ? { ...p, balance: lastRun.balance } : p)` immediately, then reload `GET /api/profile` **silently** (do not set `status='loading'` when already `ready`, so the card does not flash a skeleton) so `LedgerList` shows the new "Run credit" row. If the user is on Catalog/Wallet when logging, the dashboard loads fresh data on its next mount anyway.
+
+**7. Render.**
+```tsx
+<LogRunModal open={open} onClose={reset+close} values={values} onChange={onChange} phase={phase} error={error}
+  retryAttempt={retryAttempt} maxRetries={MAX_ATTEMPTS} result={result}
+  onSubmit={onSubmit} onTryAgain={onTryAgain} onLogAnother={reset} onCompleteOnboarding={…} />
+```
+
+**8. Component tests (S2 DoD).** Pass `now={new Date('…')}` for deterministic window checks. Useful fixtures: 10.000 km + 0:24:00 → 25.00 km/h, no warning, 200 PTS; 10.000 km + 0:23:59 → warning, 25.02 km/h; 5.049 → 100 PTS; 5.050 → 101 PTS; `5.0001` → decimals error; start 31 days ago → "Run must have started within the last 30 days."
+
+### Design decisions
+1. The form lives in a modal (`LogRunModal`) so it can be opened from any section; `RunLogForm` also works on a page (`className` for padding; `onCancel` optional).
+2. Distance is a text input with `inputMode="decimal"` (not `type="number"`), so the validator sees exactly what was typed (e.g. 4 decimals) and `,` decimals work on European keyboards.
+3. Start is two native inputs (date + time) rather than `datetime-local`, for consistent browser support and clear "local time" labelling. Seconds are not collected (`HH:MM`, sent as `:00`).
+4. Errors keep the form editable (unlike Sprint 1's terminal error view) so the user can correct a rejected run in place; only `ONBOARDING_INCOMPLETE` replaces the form.
+5. The preview speed is never displayed as "25.00" for a run the server would reject (hairline case shown as 25.01); exactly 25 km/h shows "25.00 km/h" with no warning.
+6. "+20 PTS / Per kilometre" pill restored on the auth brand panel (replacing "+250 PTS Welcome bonus"; the Create Account subtitle still mentions the +250 bonus).
+
+### Not done / limits
+- **Not type-checked or rendered**: UX has no shell access in this session, so `tsc --noEmit` / `npm run lint` / a browser check have not been run on the new files. Dev's first lint run is the first compile.
+- No component tests written (S2 DoD item; Dev/QA owns tests).
+- No change under `src/server/`, `tests/integration/` or `src/client/views/`/`App.tsx` (container wiring is Dev's).
+
+<a id="s2-dev-deliverables"></a>
+## S2 Dev deliverables
+
+**Owner:** Dev · **Date:** 2026-12-06 · **Status:** READY FOR QA (on hold until PO approves): backend done, UI wired (see [Wiring pass](#s2-dev-wiring)) · Nothing has been committed to git.
+
+**Scope delivered (PO decision: backend only):** the `runs` table and its DB objects, the > 25 km/h anti-cheat gate, and `POST /api/runs` with the full contract and the 17-step algorithm. **Not built** (out of scope for Dev this sprint): `RunLogForm` and any other change under `src/client/`, the client validators in `shared/validation.ts` (UX owns them; the server validators live in `src/server/validation.ts`), GPS or activity-source sync, `GET /api/runs`, run edit or delete, and `tests/integration/08-runs.test.ts` (QA owns it).
+
+### Files changed
+| Path | Change |
+|---|---|
+| `src/server/schema.sql` | E6 DDL inserted **after `point_ledger`**, verbatim from "DB changes": table `runs`; CHECKs `runs_distance_chk`, `runs_duration_chk`, `runs_points_chk`, `runs_speed_chk`, `runs_idem_fmt`; UNIQUE `runs_ledger_id_key` with FK to `point_ledger(id) ON DELETE RESTRICT`; FK `user_id → users(id) ON DELETE RESTRICT`; unique indexes `idx_runs_user_idempotency`, `idx_runs_user_started_at`; function `runs_immutable()`; triggers `runs_no_update_delete` and `runs_no_truncate` (`RUN_IMMUTABLE`). Header comment updated to E1–E6. |
+| `src/server/runs.ts` (new) | `runsRouter` (`requireSession` on every route), `POST /` implementing steps 1–17, the `logRunInTransaction` helper (steps 6–15), and the `runHooks.afterLedgerInsert` test seam (same shape as `redeemHooks`: `(client) => Promise<void>`). |
+| `src/server/app.ts` | Mounts `api.use('/runs', runsRouter)`. |
+| `src/server/validation.ts` | Adds `RUN_LIMITS`, `parseDistanceKm` (R6.1/R6.2, returns integer `distance_m`), `durationSecondsError`, `parseStartedAt` (explicit offset required, real calendar date, normalized to a UTC ISO string), `validateRunInput` (collects all field errors), `exceedsSpeedLimit` (`distance_m * 18 > duration_seconds * 125`) and `runPoints` (`Math.floor(distance_m / 50)`). |
+| `src/server/rewards.ts` | `readIdempotencyKey` is now **exported** so runs reuse the R4.4 key transport unchanged. There is no behaviour change for redeem (the Sprint 1 suite is green). |
+
+### Implementation notes for QA
+- **Order of checks:** field validation (400 `VALIDATION_ERROR`, every bad field in one `fields` object), then key (400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`), then the speed gate (422 `SPEED_LIMIT_EXCEEDED` with `speed_kmh`, `max_speed_kmh: 25`; no DB access at all), then the fast-path replay, then the transaction.
+- **Transaction:** `BEGIN` → `SELECT is_onboarded FROM users WHERE id=$1 FOR UPDATE` → in-lock key re-check → onboarding (409) → time window with the DB `now()` (400 `fields.started_at`) → duplicate `started_at` guard (409 `RUN_ALREADY_LOGGED`) → `applyExpiryAdjustments` → `INSERT … point_ledger … 'run_credit', now() + interval '12 months'` → `runHooks.afterLedgerInsert` → `INSERT INTO runs … $2::int::numeric / 1000 …` → `SUM(delta)` → `COMMIT` → 201. Any other error: `ROLLBACK`, 500 `ROLLED_BACK`; the client is released in `finally`. Only the users lock is taken (no `reward_items`).
+- **Replays (fast path, in-lock, or the defensive 23505 on `idx_runs_user_idempotency`):** `ROLLBACK` first, then payload equality is checked (`distance_m`, `duration_seconds`, `started_at` as an epoch-ms instant). Equal: 200 with `replayed: true`, header `Idempotent-Replayed: true`, and `balance` = current settled balance (`settledBalance`, as Sprint 1 deviations 4/8). Different: 422 `IDEMPOTENCY_KEY_MISMATCH`.
+- **Server-authoritative:** the body is read only for `distance_km`, `duration_seconds`, `started_at` and `idempotency_key`; `user_id`, `points_awarded`, `ledger_id` etc. are ignored.
+- **Fault injection:** `import { runHooks } from 'src/server/runs.ts'`; set `runHooks.afterLedgerInsert = async () => { throw … }`, then reset it to `undefined`. Expected stderr: `[runs] rolled back: Error: …`.
+
+### Deviations / interpretations (with reasons)
+1. **`started_at` parsing details** (R6.1 leaves them open): the format is `YYYY-MM-DDTHH:MM[:SS[.f{1,3}]]` + `Z` or `±hh:mm`. Only an uppercase `T` and `Z` are accepted. Hour 24, a second of 60 (leap second), an offset hour > 23 and offset minutes > 59 are rejected. The validated instant is passed to SQL as a normalized UTC ISO string (`$n::timestamptz`), so PostgreSQL never parses the client's offset text.
+2. **Pre-DB sanity bounds on `started_at`:** an instant before 2000-01-01Z returns the R6.10 message "Run must have started within the last 30 days.", and an instant after 9000-01-01Z returns "Run can't end in the future." Both are 400 `VALIDATION_ERROR` with `fields.started_at`, as the DB check would give. The bounds keep JS `Date.UTC` year 0–99 mapping and out-of-range `timestamptz` years from turning into 500s. The authoritative 30-day / +5 min window still uses the DB clock inside the transaction (step 9).
+3. **Validation order:** when both the fields and the key are bad, `VALIDATION_ERROR` wins (same order as redeem). The ticket lists both in step 2 without an order.
+4. **Defensive 401:** if the session is valid but the `users` row is missing at step 6 (unreachable: `ON DELETE RESTRICT`/`CASCADE` on sessions), the response is 401 `UNAUTHENTICATED`.
+5. **Messages** not fixed by the ticket: `ROLLED_BACK` "The run could not be saved. No points were awarded."; `RUN_ALREADY_LOGGED` "You've already logged a run that started at this time."; `ONBOARDING_INCOMPLETE` "Please complete onboarding before logging a run."; `IDEMPOTENCY_KEY_MISMATCH` "This idempotency key was already used for a different run." `SPEED_LIMIT_EXCEEDED` uses the ticket's message verbatim.
+6. **`readIdempotencyKey` exported** from `rewards.ts` rather than duplicated, so the key rules for runs and redeem cannot drift.
+
+No deviation from the DDL: the object names, constraints and placement are exactly as in "DB changes".
+
+### Verification results (actual, 2026-12-06)
+| Check | Result |
+|---|---|
+| Schema idempotency (dev DB `rr-dev-pg`, PostgreSQL **16.15**, `running_rewards`) | `ensureSchema()` run twice: both OK. Catalog: constraints `runs_distance_chk, runs_duration_chk, runs_idem_fmt, runs_ledger_id_fkey, runs_ledger_id_key, runs_pkey, runs_points_chk, runs_speed_chk, runs_user_id_fkey`; indexes `idx_runs_user_idempotency, idx_runs_user_started_at, runs_ledger_id_key, runs_pkey`; triggers `runs_no_truncate, runs_no_update_delete`; function `runs_immutable`; FKs `ledger_id → point_ledger(id) ON DELETE RESTRICT`, `user_id → users(id) ON DELETE RESTRICT`. |
+| `npm run lint` (= typecheck, client + server) | **exit 0**, zero errors |
+| `npm run build` | **exit 0** (server via `tsc` plus `schema.sql` copy; client via Vite; the existing > 500 kB chunk warning only) |
+| `npm test` | **exit 0**, "No test files found" (unchanged; integration suites are excluded) |
+| Sprint 1 integration suite (`npm run test:integration`, `rr-qa-pg` PG 16.15, `rr_test`) | **7 files, 54 passed / 0 failed** (45.5 s) |
+| Grep gates | `grep -RniE "update\s+runs\|delete\s+from\s+runs\|truncate\s+runs" src/` and the `point_ledger` gate: **no matches** for either |
+| Manual smoke test of `POST /api/runs` (throwaway script **outside the repo**; in-process `createApp()` on an ephemeral port, real TCP, `rr_test` reset first) | **66 passed / 0 failed** |
+
+Smoke coverage (by AC; this is not a substitute for QA's suite):
+- 6.1: 5.25 km / 1800 s gives 201, 105 PTS, balance 355, the ledger row fields, a UTC `started_at`, and the injected `user_id`/`points_awarded` ignored.
+- 6.2: 5.000 → 100, 5.049 → 100, 5.050 → 101, 42.195 → 843, 0.100 → 2, 250 → 5000, 5.1 → 102.
+- 6.4: 10 km / 1440 s gives 201 with 200 PTS; 0.1 km / 15 s gives 201.
+- 6.5: 10 km / 1439 s gives 422 with `speed_kmh` 25.02 and `max_speed_kmh` 25; 0.1/14 and 42.195/3600 give 422. Ledger and runs counts and SUM are unchanged.
+- 6.6: a key rejected with 422 is then accepted with 201.
+- 6.7: the `runs_speed_chk` DB gate fails at 1439 and succeeds at 1440.
+- 6.8 – 6.10: every listed bad input gives 400 with the right `fields` key, including the multi-field case, 31 days old, start in the future, and an end more than 5 min in the future.
+- 6.11: no key, a bad key, and header ≠ body all give 400; a header-only key gives 201.
+- 6.12: 409 `ONBOARDING_INCOMPLETE`, no rows.
+- 6.13: no cookie or an unknown cookie gives 401.
+- 6.14: sequential replay ×3 with an identical `run`, the header, and 1 row.
+- 6.15: the same instant in a +01:30 offset replays.
+- 6.16: 422 mismatch.
+- 6.17: 10 parallel same-key requests ×5 give 1×201 + 9×200, one `run.id`, 1 run, 1 credit.
+- 6.18: the same key for two users gives 201/201.
+- 6.19: sequential 201 then 409; 5 parallel give 1×201 + 4×409.
+- 6.20: the hook gives 500 `ROLLED_BACK` with nothing persisted; the same key then gives 201.
+- 6.21: 5 parallel different runs give 5×201 with SUM correct.
+- 6.22: an expired +100 inside the run transaction gives balance 350 and one −100 adjustment.
+- 6.23: UPDATE, DELETE and TRUNCATE all raise `RUN_IMMUTABLE`.
+
+**Not verified:**
+- AC-6.3 (the combined run and redemption balance walk), the 30-day boundary at the exact edge, and the performance target (< 500 ms) were not measured.
+- No browser or UI checks, because there is no UI.
+- The smoke run reset `rr_test` on the QA container, which every QA run does anyway.
+
+### Notes for UX (wiring `RunLogForm`)
+- `POST /api/runs` with `credentials: 'include'`. CORS already allows `Idempotency-Key` and exposes `Idempotent-Replayed`.
+- On 201 or 200 replay, use `body.balance` for the balance pill and `body.run.points_awarded` for "+N PTS".
+- Error `fields` keys match the input names: `distance_km`, `duration_seconds`, `started_at`.
+- Send `started_at` with the browser's local offset, e.g. `2026-12-05T07:30:00+01:00`. The server rejects naive timestamps.
+
+<a id="s2-dev-wiring"></a>
+### Wiring pass (UI → `POST /api/runs`, 2026-12-06)
+**Owner:** Dev · Nothing committed to git. No change under `src/server/` (no server bug found).
+
+#### Files changed
+| Path | Change |
+|---|---|
+| `src/client/views/LogRunContainer.tsx` (new) | Container for `LogRunModal`. Owns `values`, `phase`, `error`, `result`, `retryAttempt`; refs `keyRef: { key, sig }` (sig = `distance_m|duration_seconds|epoch ms of started_at`), `payloadRef`, `phaseRef` (synchronous double-submit guard) and `genRef` (responses that arrive after a reset are ignored). `POST /api/runs` with `{ ...payload, idempotency_key }` + `Idempotency-Key` header, 3 attempts, 15 s timeout, network failures retried with the same key after 800 ms × (attempt − 1), `retrying` phase. 201 and 200 replay → `success` + `onLogged`; key/payload cleared. Any field change → key dropped, `error` → `idle`. `IDEMPOTENCY_KEY_*` → key dropped. Close / "Log another run" → full reset. |
+| `src/client/views/idempotency.ts` (new) | `newIdempotencyKey()` moved out of `CatalogView` (identical code) so both views share it. |
+| `src/client/views/CatalogView.tsx` | Imports `newIdempotencyKey` from `./idempotency` (local copy removed). No behaviour change. |
+| `src/client/App.tsx` | `MainApp`: `logRunOpen` + `lastRun` state; `AppShell onLogRun`; `DashboardView onLogRun` + `lastRun`; `<LogRunContainer>` rendered once next to `AppShell`; `onLogged` → `onBalance(r.balance)` (AppShell pill = server balance) + `setLastRun(r)`; `onCompleteOnboarding` → new `onReloadSession` prop = App's `loadMe()` (re-reads `/auth/me`, App routes to `OnboardingView`). |
+| `src/client/views/DashboardView.tsx` | New props `onLogRun` (→ `ProfileHeader onLogRun`) and `lastRun`. On a new `lastRun`: `profile.balance = lastRun.balance` at once, then `load(true)` (quiet: no `loading` skeleton, failures ignored) so `LedgerList` shows the new "Run credit" row. The `lastRun` present at mount is skipped (the mount load already covers it). |
+
+#### UX compile fixes
+**None needed.** `npm run lint` (tsc on all of `src/client`, which includes `components/Runs/`) and `npm run build` both passed on the UX code exactly as delivered. No UX file was edited in this pass.
+
+#### Verification results (actual, 2026-12-06)
+| Check | Result |
+|---|---|
+| `npm run lint` before wiring (UX code as delivered) | exit 0, zero errors |
+| `npm run lint` after wiring | exit 0, zero errors |
+| `npm run build` after wiring | exit 0 (the existing > 500 kB chunk warning only) |
+| `npm test` | exit 0, "No test files found" (unchanged) |
+| Sprint 1 integration suite (`npm run test:integration`, `rr-qa-pg`, `rr_test`) | **7 files, 54 passed / 0 failed** (44.0 s) |
+| UI ↔ real API wiring check (throwaway script kept **outside the repo**; not the S2 test suite) | **2/2 scenarios passed**, see below |
+
+Wiring check setup: the real `<App />` rendered in jsdom (Vitest + Testing Library), against a separate real API process (`tsx src/server/index.ts`, port 4100, `rr_test` reset first; the docker stack on :4000 was not touched). A `fetch` wrapper kept the `rr_session` cookie and recorded each `/api/runs` request; for the network cases it let the request reach the server and then dropped the response. Each step also asserted DB rows. Results:
+1. Valid run (Dashboard "Log a run"; 3 entry points found: sidebar, mobile header, weekly-goal card): preview "105 PTS"; request `{"distance_km":5.25,"duration_seconds":1800,"started_at":"2026-12-06T17:18:00+05:30"}` + key, header key = body key → **201**; "+105 PTS credited", New balance 355; after Done the pill and BalanceCard show 355 and the "Run credit" row appears; DB SUM 355, 1 run, 1 credit. Key not in the DOM.
+2. 10 km in 0:23:59: preview warning shown → **422 SPEED_LIMIT_EXCEEDED**, `speed_kmh` 25.02; banner "Your average speed was 25.02 km/h. The limit is 25 km/h. No points were awarded. …"; DB unchanged.
+3. Field change after that error: banner cleared at once (idle); resubmit at 0:24:00 used a **new key** → 201, +200, balance 555.
+4. "Log another run" (form reset): first response dropped → "Retrying safely… Attempt 2 of 3" → same key → **200 replay** → success "+100 PTS", balance 655; DB 3 runs / 3 credits (no double credit).
+5. All 3 responses dropped → "We couldn't confirm your run" + Try again → same key → 200 replay → success (+60); requests 201(lost), 200(lost), 200(lost), 200, one key; DB 4 runs.
+6. Same start instant as run 1, different distance → **409 RUN_ALREADY_LOGGED** banner.
+7. Simulated `422 IDEMPOTENCY_KEY_MISMATCH` (mocked response): generic banner, no Try again; resubmitting identical values used a **new key** → 201 (+80).
+8. Re-submitting the same rejected (> 25 km/h) values without editing reused the same key (not consumed server-side) → 422 again.
+9. Final: DB SUM 795, 5 runs, 5 credits, 5 "Run credit" rows on screen; pill and card 795; no UUID anywhere in the DOM.
+10. `is_onboarded` set to false in the DB after the dashboard loaded → **409 ONBOARDING_INCOMPLETE** view "Finish setting up first"; "Complete setup" closed the modal, re-read `/auth/me` and App showed onboarding; no points.
+
+**Not verified:** no real browser (no Playwright/Puppeteer installed), so no visual/layout, mobile bottom-sheet or focus check in a real engine; the 15 s timeout path (the jsdom `AbortSignal` is not accepted by Node's `fetch`, so the wrapper dropped the signal); `500 ROLLED_BACK` from the UI (the fault hook is in-process only); `VALIDATION_ERROR` returned by the server (client validation stops those first); 401 mid-modal.
+
+#### Deviations from the wiring notes
+1. `newIdempotencyKey()` moved to `views/idempotency.ts` instead of being exported from `CatalogView` (same code, shared by both views).
+2. Added a `phaseRef` double-submit guard and a `genRef` generation counter (stale responses after a reset are ignored). Neither changes the documented behaviour.
+3. `onTryAgain` with no key (cannot happen in normal use, since Try again is only offered for errors that keep the key) creates one for the stored payload instead of doing nothing.
+4. "Complete setup" closes and resets the modal, then calls `onCompleteOnboarding` (App `loadMe()`).
+
+#### Observations for UX / PO (not changed)
+- **Catalog balance:** `CatalogView` keeps its own `balance` state, so if a run is logged while on Catalog, the catalog's affordability ("Need N more points") stays stale until the catalog reloads (the pill is correct; the server stays authoritative on redeem). The wiring notes only cover Dashboard; a small follow-up could pass `lastRun` to `CatalogView` as well.
+- In the onboarding-incomplete view the modal's visually hidden title and the visible `h3` both read "Finish setting up first" (announced twice by screen readers).
+- In MainApp, a user whose `is_onboarded` flips to false is normally routed to onboarding by the next `/profile` load, before the modal can be used; the 409 view is a fallback.
+
+### Follow-up fixes before QA (PO request, 2026-12-06)
+1. **Stale catalog balance: fixed.** `CatalogView` takes a new optional `lastRun` prop (passed from `MainApp`). When a run is logged while the catalog is open, its local balance is set to the run's returned `balance` (never old + points), so the "Need N more points" figures and item detail update. The `lastRun` present at mount is ignored, because the catalog fetches a fresher balance on load.
+2. **Duplicate screen-reader heading: fixed.** In `LogRunModal`, the onboarding-incomplete view keeps the dialog's screen-reader-only title as "Log a run"; the visible `h3` "Finish setting up first" is now the only place that text appears.
+- Verification: `npm run lint` exit 0, `npm run build` exit 0 (existing >500 kB chunk warning only). Client-only changes; the integration suite was not re-run for this step (QA re-runs it).
+
+<a id="s2-qa-results"></a>
+## S2 QA results
+*(QA appends here.)*
+
+---
+---
+
+# ARCHIVE — Sprint 1 ticket (closed 2026-12-06; read-only reference for §0 and R-rules)
+
 # Sprint 1 — Auth, Onboarding, Profile/Ledger, Atomic Redemption, My Rewards Wallet
 
 | Field | Value |

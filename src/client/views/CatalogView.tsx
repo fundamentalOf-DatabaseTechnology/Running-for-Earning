@@ -11,12 +11,16 @@ import {
   type RedeemResult,
   type RedemptionPhase,
   type RewardItemDetail,
+  type RunLogResult,
   type ShippingAddress,
 } from '../components';
 import { api, ApiFailure, toApiError } from '../api';
+import { newIdempotencyKey } from './idempotency';
 
 interface CatalogViewProps {
   onBalance: (balance: number) => void;
+  /** Sprint 2: the most recent logged run; its settled `balance` refreshes the catalog's "need N more" figures. */
+  lastRun?: RunLogResult | null;
   onRedeemed: () => void;
   onViewWallet: () => void;
 }
@@ -26,15 +30,7 @@ const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 15_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function newIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  // Fallback for non-secure contexts: random hex in the allowed key alphabet.
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-export function CatalogView({ onBalance, onRedeemed, onViewWallet }: CatalogViewProps) {
+export function CatalogView({ onBalance, onRedeemed, onViewWallet, lastRun }: CatalogViewProps) {
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [items, setItems] = useState<CatalogItem[] | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
@@ -79,6 +75,15 @@ export function CatalogView({ onBalance, onRedeemed, onViewWallet }: CatalogView
   useEffect(() => {
     void loadCatalog();
   }, []);
+
+  // A run logged while this view is open: use the server's settled balance (never old + points).
+  // The value present at mount is skipped, because loadCatalog fetches a fresher balance.
+  const seenRunRef = useRef(lastRun);
+  useEffect(() => {
+    if (!lastRun || lastRun === seenRunRef.current) return;
+    seenRunRef.current = lastRun;
+    setBalance(lastRun.balance);
+  }, [lastRun]);
 
   const loadDetail = useCallback(
     async (id: number) => {

@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from './errors.js';
 import { onboardingRouter } from './onboarding.js';
 import { profileRouter } from './profile.js';
 import { rewardsRouter } from './rewards.js';
+import { runsRouter } from './runs.js';
 
 /** Builds the Express app (no listen, no DB connect): importable by integration tests. */
 export function createApp(): express.Express {
@@ -33,6 +34,7 @@ export function createApp(): express.Express {
   api.use('/onboarding', onboardingRouter);
   api.use('/profile', profileRouter);
   api.use('/rewards', rewardsRouter);
+  api.use('/runs', runsRouter);
   api.use(notFoundHandler);
   app.use('/api', api);
 

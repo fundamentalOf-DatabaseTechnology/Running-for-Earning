@@ -4,13 +4,14 @@
  * Any 401 UNAUTHENTICATED from a guarded call drops the session and shows the session-expired notice.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, AppShell, Button, Spinner, type AppSection, type User } from './components';
+import { Alert, AppShell, Button, Spinner, type AppSection, type RunLogResult, type User } from './components';
 import { api, ApiFailure, setSessionExpiredHandler } from './api';
 import { AuthView } from './views/AuthView';
 import { OnboardingView } from './views/OnboardingView';
 import { DashboardView } from './views/DashboardView';
 import { CatalogView } from './views/CatalogView';
 import { WalletView } from './views/WalletView';
+import { LogRunContainer } from './views/LogRunContainer';
 
 export interface Session {
   user: User;
@@ -118,6 +119,7 @@ export function App() {
       onBalance={(balance) => setSession((s) => (s ? { ...s, balance } : s))}
       onUser={(user) => setSession((s) => (s ? { ...s, user } : s))}
       onLogout={logout}
+      onReloadSession={() => void loadMe()}
     />
   );
 }
@@ -127,12 +129,18 @@ interface MainAppProps {
   onBalance: (balance: number) => void;
   onUser: (user: User) => void;
   onLogout: () => Promise<void>;
+  /** Re-read GET /auth/me; App then routes to onboarding if the user is not onboarded. */
+  onReloadSession: () => void;
 }
 
-function MainApp({ session, onBalance, onUser, onLogout }: MainAppProps) {
+function MainApp({ session, onBalance, onUser, onLogout, onReloadSession }: MainAppProps) {
   const [section, setSection] = useState<AppSection>('dashboard');
   const [loggingOut, setLoggingOut] = useState(false);
   const [activeVoucherCount, setActiveVoucherCount] = useState<number | undefined>(undefined);
+  // Sprint 2: the Log-a-run dialog works over every section.
+  const [logRunOpen, setLogRunOpen] = useState(false);
+  const [lastRun, setLastRun] = useState<RunLogResult | null>(null);
+  const openLogRun = useCallback(() => setLogRunOpen(true), []);
 
   // Nav badge: count of Active vouchers (refreshed by the wallet view and after redemptions).
   const refreshVoucherCount = useCallback(async () => {
@@ -153,28 +161,48 @@ function MainApp({ session, onBalance, onUser, onLogout }: MainAppProps) {
   };
 
   return (
-    <AppShell
-      current={section}
-      onNavigate={setSection}
-      balance={session.balance}
-      user={session.user}
-      onLogout={() => void handleLogout()}
-      loggingOut={loggingOut}
-      activeVoucherCount={activeVoucherCount}
-    >
-      {section === 'dashboard' ? (
-        <DashboardView user={session.user} onBalance={onBalance} onUser={onUser} onNavigate={setSection} />
-      ) : null}
-      {section === 'catalog' ? (
-        <CatalogView
-          onBalance={onBalance}
-          onRedeemed={() => void refreshVoucherCount()}
-          onViewWallet={() => setSection('wallet')}
-        />
-      ) : null}
-      {section === 'wallet' ? (
-        <WalletView onVouchersChanged={setActiveVoucherCount} onBrowseCatalog={() => setSection('catalog')} />
-      ) : null}
-    </AppShell>
+    <>
+      <AppShell
+        current={section}
+        onNavigate={setSection}
+        balance={session.balance}
+        user={session.user}
+        onLogout={() => void handleLogout()}
+        loggingOut={loggingOut}
+        activeVoucherCount={activeVoucherCount}
+        onLogRun={openLogRun}
+      >
+        {section === 'dashboard' ? (
+          <DashboardView
+            user={session.user}
+            onBalance={onBalance}
+            onUser={onUser}
+            onNavigate={setSection}
+            onLogRun={openLogRun}
+            lastRun={lastRun}
+          />
+        ) : null}
+        {section === 'catalog' ? (
+          <CatalogView
+            onBalance={onBalance}
+            lastRun={lastRun}
+            onRedeemed={() => void refreshVoucherCount()}
+            onViewWallet={() => setSection('wallet')}
+          />
+        ) : null}
+        {section === 'wallet' ? (
+          <WalletView onVouchersChanged={setActiveVoucherCount} onBrowseCatalog={() => setSection('catalog')} />
+        ) : null}
+      </AppShell>
+      <LogRunContainer
+        open={logRunOpen}
+        onClose={() => setLogRunOpen(false)}
+        onLogged={(r) => {
+          onBalance(r.balance); // AppShell pill: the server's settled balance, never old + points
+          setLastRun(r);
+        }}
+        onCompleteOnboarding={onReloadSession}
+      />
+    </>
   );
 }

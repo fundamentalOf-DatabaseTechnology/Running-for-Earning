@@ -129,3 +129,109 @@ export function validateAddress(raw: unknown): { address: ShippingAddress | null
   }
   return Object.keys(fields).length ? { address: null, fields } : { address: out, fields };
 }
+
+/* ------------------------------------------------------------------ E6 runs (R6.1, R6.2) */
+
+export const RUN_LIMITS = {
+  distance_m: { min: 100, max: 250_000 }, // 0.1 km .. 250 km
+  duration_seconds: { min: 1, max: 86_400 },
+  max_speed_kmh: 25,
+} as const;
+
+export interface RunInput {
+  /** Integer metres: Math.round(distance_km * 1000) (R6.2). */
+  distance_m: number;
+  duration_seconds: number;
+  /** Normalized ISO-8601 UTC string of the start instant (safe to pass as $n::timestamptz). */
+  started_at: string;
+  /** The start instant in epoch milliseconds (for idempotent payload comparison). */
+  started_at_ms: number;
+}
+
+/** R6.1/R6.2: strict JSON number, at most 3 decimals, 0.1..250 km. Returns integer metres or an error. */
+export function parseDistanceKm(raw: unknown): { value: number } | { error: string } {
+  if (raw === undefined || raw === null) return { error: 'Distance is required.' };
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return { error: 'Distance must be a number (km).' };
+  const scaled = raw * 1000;
+  const metres = Math.round(scaled);
+  if (Math.abs(scaled - metres) >= 1e-9) return { error: 'Distance can have at most 3 decimal places.' };
+  if (metres < RUN_LIMITS.distance_m.min || metres > RUN_LIMITS.distance_m.max) {
+    return { error: 'Distance must be between 0.1 and 250 km.' };
+  }
+  return { value: metres };
+}
+
+/** R6.1: strict JSON integer, 1..86400 seconds. */
+export function durationSecondsError(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return 'Duration is required.';
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 'Duration must be a whole number of seconds.';
+  if (!Number.isInteger(raw)) return 'Duration must be a whole number of seconds.';
+  if (raw < RUN_LIMITS.duration_seconds.min || raw > RUN_LIMITS.duration_seconds.max) {
+    return 'Duration must be between 1 second and 24 hours.';
+  }
+  return undefined;
+}
+
+// YYYY-MM-DDTHH:MM[:SS[.fff]] followed by Z or ±hh:mm (an explicit offset is mandatory).
+const STARTED_AT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2}))$/;
+// Sanity bounds before the DB time window (R6.10) runs: keeps absurd years away from timestamptz parsing.
+const STARTED_AT_MIN_MS = Date.UTC(2000, 0, 1);
+const STARTED_AT_MAX_MS = Date.UTC(9000, 0, 1);
+
+/** R6.1: ISO-8601 with an explicit offset, a real calendar date and time. Returns the instant or an error. */
+export function parseStartedAt(raw: unknown): { ms: number; iso: string } | { error: string } {
+  if (raw === undefined || raw === null || raw === '') return { error: 'Start time is required.' };
+  const invalid = { error: 'Start time must be an ISO-8601 date and time with an offset, e.g. 2026-12-05T07:30:00+01:00.' };
+  if (typeof raw !== 'string') return invalid;
+  const m = STARTED_AT_RE.exec(raw);
+  if (!m) return invalid;
+  const [y, mo, d, h, mi] = [1, 2, 3, 4, 5].map((i) => Number(m[i]));
+  const s = m[6] === undefined ? 0 : Number(m[6]);
+  const ms = m[7] === undefined ? 0 : Number(m[7].padEnd(3, '0'));
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return invalid;
+  const local = new Date(Date.UTC(2000, mo - 1, d, h, mi, s, ms));
+  local.setUTCFullYear(y); // avoids Date.UTC's 0..99 => 1900.. year mapping
+  if (local.getUTCFullYear() !== y || local.getUTCMonth() !== mo - 1 || local.getUTCDate() !== d) return invalid; // e.g. Feb 30
+  let offsetMin = 0;
+  if (m[8] !== 'Z') {
+    const oh = Number(m[10]);
+    const om = Number(m[11]);
+    if (oh > 23 || om > 59) return invalid;
+    offsetMin = (m[9] === '-' ? -1 : 1) * (oh * 60 + om);
+  }
+  const instant = local.getTime() - offsetMin * 60_000;
+  if (instant < STARTED_AT_MIN_MS) return { error: 'Run must have started within the last 30 days.' };
+  if (instant > STARTED_AT_MAX_MS) return { error: "Run can't end in the future." };
+  return { ms: instant, iso: new Date(instant).toISOString() };
+}
+
+/** R6.1/R6.2: validates the whole body, collecting every field error. */
+export function validateRunInput(body: Record<string, unknown>): { input: RunInput | null; fields: FieldErrors } {
+  const fields: FieldErrors = {};
+  const dist = parseDistanceKm(body.distance_km);
+  if ('error' in dist) fields.distance_km = dist.error;
+  const durErr = durationSecondsError(body.duration_seconds);
+  if (durErr) fields.duration_seconds = durErr;
+  const start = parseStartedAt(body.started_at);
+  if ('error' in start) fields.started_at = start.error;
+  if (Object.keys(fields).length || 'error' in dist || 'error' in start) return { input: null, fields };
+  return {
+    input: {
+      distance_m: dist.value,
+      duration_seconds: body.duration_seconds as number,
+      started_at: start.iso,
+      started_at_ms: start.ms,
+    },
+    fields,
+  };
+}
+
+/** R6.3: exact integer anti-cheat test. True iff the average speed is strictly above 25 km/h. */
+export function exceedsSpeedLimit(distance_m: number, duration_seconds: number): boolean {
+  return distance_m * 18 > duration_seconds * 125;
+}
+
+/** R6.5: 1 point per full 50 m (= FLOOR(distance_km * 20)), never rounded up. */
+export function runPoints(distance_m: number): number {
+  return Math.floor(distance_m / 50);
+}

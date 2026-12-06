@@ -8,10 +8,12 @@ export interface ProfileHeaderProps {
   /** `weekly_goal_progress_pct` from GET /profile (0 placeholder). */
   weekly_goal_progress_pct: number;
   onEditProfile: () => void;
+  /** Sprint 2: "Log a run" in the weekly-goal card (opens `LogRunModal`). Omit to hide. */
+  onLogRun?: () => void;
 }
 
 /** R3.7 profile card: avatar initial, name, email, body stats, Edit Profile, weekly goal placeholder. */
-export function ProfileHeader({ user, weekly_goal_progress_pct, onEditProfile }: ProfileHeaderProps) {
+export function ProfileHeader({ user, weekly_goal_progress_pct, onEditProfile, onLogRun }: ProfileHeaderProps) {
   const stats = [user.height_cm != null ? `${user.height_cm} cm` : null, user.weight_kg != null ? `${user.weight_kg} kg` : null].filter(Boolean);
   return (
     <section aria-label="Profile" className="flex flex-col justify-between space-y-5 rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm">
@@ -33,7 +35,7 @@ export function ProfileHeader({ user, weekly_goal_progress_pct, onEditProfile }:
           Edit Profile
         </Button>
       </div>
-      <WeeklyGoalProgress weekly_goal_km={user.weekly_goal_km} progress_pct={weekly_goal_progress_pct} />
+      <WeeklyGoalProgress weekly_goal_km={user.weekly_goal_km} progress_pct={weekly_goal_progress_pct} onLogRun={onLogRun} />
     </section>
   );
 }

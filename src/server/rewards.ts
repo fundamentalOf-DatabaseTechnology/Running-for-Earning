@@ -149,7 +149,8 @@ class ReplaySignal {
   constructor(public readonly redemptionId: number, public readonly itemId: number) {}
 }
 
-function readIdempotencyKey(req: Request, body: Record<string, unknown>): string {
+/** R4.4 key transport (body `idempotency_key` or header `Idempotency-Key`; equal if both). Shared with E6 runs. */
+export function readIdempotencyKey(req: Request, body: Record<string, unknown>): string {
   const header = req.get('Idempotency-Key');
   const fromBody = body.idempotency_key;
   const hasHeader = header !== undefined;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BalanceCard,
   createEditProfileValues,
@@ -13,6 +13,7 @@ import {
   type LedgerItem,
   type LoadStatus,
   type ProfileError,
+  type RunLogResult,
   type User,
 } from '../components';
 import { api, toApiError } from '../api';
@@ -30,9 +31,13 @@ interface DashboardViewProps {
   onBalance: (balance: number) => void;
   onUser: (user: User) => void;
   onNavigate: (section: AppSection) => void;
+  /** Sprint 2: opens the Log-a-run dialog (ProfileHeader "Log a run"). */
+  onLogRun?: () => void;
+  /** Sprint 2: latest logged run (201 or 200 replay); patches the balance and quietly reloads the ledger. */
+  lastRun?: RunLogResult | null;
 }
 
-export function DashboardView({ user, onBalance, onUser, onNavigate }: DashboardViewProps) {
+export function DashboardView({ user, onBalance, onUser, onNavigate, onLogRun, lastRun }: DashboardViewProps) {
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [profile, setProfile] = useState<ProfilePayload | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -40,8 +45,9 @@ export function DashboardView({ user, onBalance, onUser, onNavigate }: Dashboard
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<ProfileError | null>(null);
 
-  const load = useCallback(async () => {
-    setStatus('loading');
+  /** `quiet`: keep the current data on screen (no skeleton) and ignore failures (background refresh). */
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setStatus('loading');
     try {
       const { data } = await api<ProfilePayload>('/api/profile');
       setProfile(data);
@@ -49,13 +55,23 @@ export function DashboardView({ user, onBalance, onUser, onNavigate }: Dashboard
       onBalance(data.balance);
       onUser(data.user);
     } catch {
-      setStatus('error');
+      if (!quiet) setStatus('error');
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A run was logged (S2 UX note 4): show the returned balance at once, then reload /profile quietly so
+  // the new "Run credit" ledger row appears. Skips the value present at mount (the mount load covers it).
+  const seenRunRef = useRef(lastRun ?? null);
+  useEffect(() => {
+    if (!lastRun || lastRun === seenRunRef.current) return;
+    seenRunRef.current = lastRun;
+    setProfile((p) => (p ? { ...p, balance: lastRun.balance } : p));
+    void load(true);
+  }, [lastRun, load]);
 
   const currentUser = profile?.user ?? user;
 
@@ -88,6 +104,7 @@ export function DashboardView({ user, onBalance, onUser, onNavigate }: Dashboard
             user={currentUser}
             weekly_goal_progress_pct={profile?.weekly_goal_progress_pct ?? 0}
             onEditProfile={openEdit}
+            onLogRun={onLogRun}
           />
         </div>
         <div className="lg:col-span-5">

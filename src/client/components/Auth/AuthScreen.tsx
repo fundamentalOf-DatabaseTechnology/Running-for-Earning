@@ -1,4 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { RUN_LIMITS } from '../constants';
 import { BrandMark, DEFAULT_APP_NAME } from '../shared/BrandMark';
 import { cx } from '../shared/cx';
 
@@ -54,8 +55,9 @@ export function AuthScreen({ tab, onTabChange, notice, children, appName = DEFAU
           </p>
           <ul className="hidden grid-cols-3 gap-3 pt-2 sm:grid">
             <li className="rounded-2xl border border-white/10 bg-white/5 p-3.5">
-              <p className="font-mono text-lg font-extrabold text-volt-400">+250 PTS</p>
-              <p className="mt-0.5 text-xs text-slate-300">Welcome bonus</p>
+              {/* Sprint 2: restored from the Mock now that run logging earns points (S2 UX note 5). */}
+              <p className="font-mono text-lg font-extrabold text-volt-400">+{RUN_LIMITS.points_per_km} PTS</p>
+              <p className="mt-0.5 text-xs text-slate-300">Per kilometre</p>
             </li>
             <li className="rounded-2xl border border-white/10 bg-white/5 p-3.5">
               <p className="font-mono text-lg font-extrabold text-white">12 Mos</p>

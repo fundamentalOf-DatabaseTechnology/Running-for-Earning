@@ -1,4 +1,4 @@
-import type { Gender, LedgerReason, ProfileFormValues, ShippingAddress, User, EditProfileValues } from './types';
+import type { Gender, LedgerReason, ProfileFormValues, RunLogFormValues, ShippingAddress, User, EditProfileValues } from './types';
 
 /** Gender select options (handoff R2.3; order follows the mockup). */
 export const GENDER_OPTIONS: ReadonlyArray<{ value: Gender; label: string }> = [
@@ -26,6 +26,27 @@ export const LIMITS = {
   height_cm: { min: 50, max: 272 },
   weekly_goal_km: { min: 1, max: 200 },
   dob_min: '1900-01-01',
+} as const;
+
+/**
+ * Run-logging limits (handoff R6.1, R6.3, R6.5, R6.10). Mirrors `RUN_LIMITS` in src/server/validation.ts.
+ * Display and client validation only: the server is authoritative (R6.13).
+ */
+export const RUN_LIMITS = {
+  /** 0.1 km .. 250 km, in integer metres (R6.2). */
+  distance_m: { min: 100, max: 250_000 },
+  distance_max_decimals: 3,
+  /** 1 s .. 24 h. */
+  duration_seconds: { min: 1, max: 86_400 },
+  /** Reject iff the average speed is strictly above this (exactly 25 is allowed). */
+  max_speed_kmh: 25,
+  /** 20 PTS per km = 1 PTS per full 50 m, always rounded down. */
+  points_per_km: 20,
+  metres_per_point: 50,
+  /** started_at >= now - 30 days. */
+  backfill_days: 30,
+  /** started_at + duration <= now + 5 minutes (client clock skew tolerance). */
+  future_tolerance_minutes: 5,
 } as const;
 
 /** Onboarding weekly-goal slider (mockup: 5–60 km, step 5, default 15). */
@@ -60,6 +81,17 @@ export function createProfileFormValues(user?: Pick<User, 'display_name'> | null
     height_cm: '',
     weekly_goal_km: WEEKLY_GOAL_SLIDER.default,
   };
+}
+
+/**
+ * Initial run-logging form values: empty distance/duration/time, start date = local today.
+ * Use for a fresh form and after "Log another run".
+ */
+export function createRunLogFormValues(now: Date = new Date()): RunLogFormValues {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return { distance_km: '', duration_h: '', duration_min: '', duration_s: '', start_date: `${y}-${m}-${d}`, start_time: '' };
 }
 
 /** Initial Edit Profile values from the current user (R3.8). */

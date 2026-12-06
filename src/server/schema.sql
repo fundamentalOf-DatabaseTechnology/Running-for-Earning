@@ -1,5 +1,5 @@
--- Running & Earning: Sprint 1 schema (PostgreSQL 16).
--- Source of truth: .agents/work/handoff.md (E1-E5 DDL). Idempotent: applied at every server start by ensureSchema().
+-- Running & Earning: Sprint 1 + Sprint 2 schema (PostgreSQL 16).
+-- Source of truth: .agents/work/handoff.md (E1-E6 DDL). Idempotent: applied at every server start by ensureSchema().
 -- Greenfield: no backfill statements. point_ledger is append-only (never UPDATE/DELETE/TRUNCATE it).
 
 -- ---------------------------------------------------------------- E1: users, sessions, login_attempts
@@ -76,6 +76,41 @@ CREATE TRIGGER point_ledger_no_update_delete BEFORE UPDATE OR DELETE ON point_le
 DROP TRIGGER IF EXISTS point_ledger_no_truncate ON point_ledger;
 CREATE TRIGGER point_ledger_no_truncate BEFORE TRUNCATE ON point_ledger
   FOR EACH STATEMENT EXECUTE FUNCTION point_ledger_append_only();
+
+-- ---------------------------------------------------------------- E6 (Sprint 2): runs (immutable; 1:1 with its run_credit ledger row)
+CREATE TABLE IF NOT EXISTS runs (
+  id                SERIAL       PRIMARY KEY,
+  user_id           INT          NOT NULL REFERENCES users(id) ON DELETE RESTRICT,           -- as point_ledger (Q-19)
+  distance_km       NUMERIC(6,3) NOT NULL
+                      CONSTRAINT runs_distance_chk CHECK (distance_km >= 0.1 AND distance_km <= 250), -- positive (R6.1)
+  duration_seconds  INT          NOT NULL
+                      CONSTRAINT runs_duration_chk CHECK (duration_seconds > 0 AND duration_seconds <= 86400),
+  started_at        TIMESTAMPTZ  NOT NULL,
+  points_awarded    INT          NOT NULL
+                      CONSTRAINT runs_points_chk CHECK (points_awarded > 0 AND points_awarded = FLOOR(distance_km * 20)),
+  ledger_id         INT          NOT NULL CONSTRAINT runs_ledger_id_key UNIQUE
+                      REFERENCES point_ledger(id) ON DELETE RESTRICT,
+  idempotency_key   VARCHAR(128) NOT NULL
+                      CONSTRAINT runs_idem_fmt CHECK (idempotency_key ~ '^[A-Za-z0-9_-]{1,128}$'),
+  created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  -- R6.3 anti-cheat, defence in depth: average speed <= 25 km/h  <=>  distance_km * 144 <= duration_seconds
+  CONSTRAINT runs_speed_chk CHECK (distance_km * 144 <= duration_seconds)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_user_idempotency ON runs (user_id, idempotency_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_user_started_at  ON runs (user_id, started_at);   -- R6.9; also serves per-user history by start time
+
+-- R6.12: runs are immutable
+CREATE OR REPLACE FUNCTION runs_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'RUN_IMMUTABLE: % on runs is not allowed', TG_OP
+    USING ERRCODE = 'P0001';
+END $$;
+DROP TRIGGER IF EXISTS runs_no_update_delete ON runs;
+CREATE TRIGGER runs_no_update_delete BEFORE UPDATE OR DELETE ON runs
+  FOR EACH ROW EXECUTE FUNCTION runs_immutable();
+DROP TRIGGER IF EXISTS runs_no_truncate ON runs;
+CREATE TRIGGER runs_no_truncate BEFORE TRUNCATE ON runs
+  FOR EACH STATEMENT EXECUTE FUNCTION runs_immutable();
 
 -- ---------------------------------------------------------------- E4: reward_items, redemptions
 CREATE TABLE IF NOT EXISTS reward_items (

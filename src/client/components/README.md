@@ -12,7 +12,7 @@ Everything is exported from `src/client/components/index.ts`.
 - **Submitting**: every action has a `submitting`/`saving`/`loading` prop that disables the button (sets `aria-busy` and prevents a double submit). Modals become non-dismissible while busy.
 - **Accessibility**: labelled inputs, `aria-invalid` with `aria-describedby` errors, ARIA tabs (Auth), `role="switch"` toggles, progressbars, `role="alert"` for errors. `Modal` traps focus, closes on Escape, restores focus on close and locks body scroll.
 - **Responsive and mobile-first**: modals render as bottom sheets on small screens and centered cards from `sm`. Grids use 1, 2 or 3 columns. The app shell uses a sidebar at `lg` and a top bar with pill nav below that.
-- **Never displayed**: the idempotency key, and the mockup's demo/QA controls (Simulate Failed Login, Unlock Account, One-Click Demo Logins, Log Sample Run, QA drawer).
+- **Never displayed**: the idempotency key, and the mockup's demo/QA controls (Simulate Failed Login, Unlock Account, One-Click Demo Logins, Log Sample Run, QA drawer). Sprint 2 replaces "Log Sample Run" with the real `LogRunModal`.
 
 ## Components by area → handoff screen / state
 
@@ -89,6 +89,17 @@ Draft (R2.8): store `{ step, slide, profile: ProfileFormValues, permissions }` u
 | `MarkUsedConfirmModal` | `open`, `voucher`, `submitting`, `error?`, `onConfirm`, `onCancel` | confirm, submitting (locked), error with Try again |
 
 `WalletVoucher` uses the same fields as the handoff's `redemption` object (`redemption_code`, `voucher_code`, `voucher_expires_at`, `status`, `used_at`, `item.image`, `cost`, `address`). The status is computed by the server; the UI only displays it.
+
+### Runs/ (Sprint 2, E6: S2 UX notes 1–3)
+| Component | Props | States covered |
+|---|---|---|
+| `RunLogForm` | `values`, `onChange`, `phase`, `error?`, `retryAttempt?`, `maxRetries?`, `result?`, `onSubmit(payload)`, `onTryAgain`, `onCancel?`, `onDone`, `onLogAnother?`, `onCompleteOnboarding?`, `now?` | idle; field errors (client + server `fields` keyed `distance_km` / `duration_seconds` / `started_at`); submitting (locked, `aria-busy`); retrying; success (+N PTS, new balance, summary; 200 replay identical); `SPEED_LIMIT_EXCEEDED` (speed, 25 km/h limit, "No points were awarded", form editable); `RUN_ALREADY_LOGGED` (banner + inline on start); `ONBOARDING_INCOMPLETE` (own view); `ROLLED_BACK` / `NETWORK_ERROR` / `INTERNAL_ERROR` / `MALFORMED_JSON` with Try again; `IDEMPOTENCY_KEY_MISMATCH` and other codes as a generic error |
+| `LogRunModal` | `RunLogForm` props minus `onCancel`/`onDone`/`className`, plus `open`, `onClose` | the form in a `Modal`, locked while busy |
+| `RunPreview` | `preview` (from `getRunPreview`) | avg speed, pace, "You'll earn N PTS"; > 25 km/h warning (submit stays enabled) |
+| `DurationField` / `StartDateTimeField` | part values, `onChange(part, value)`, `error`, `disabled` | h / min / s group; local date + time group (picker bounds: last 30 days) |
+| `RunSummary` | `run` | distance, duration, start (local), avg speed, pace |
+
+Helpers in `shared/validation.ts`: `validateRunLog`, `toRunPayload`, `getRunPreview`, `runPointsFor`, `exceedsRunSpeedLimit`, `parseDistanceInput`, `parseDurationInput`, `parseLocalStart`, `toLocalISOWithOffset`, `RUN_ERROR_MESSAGES`. Constants: `RUN_LIMITS`, `createRunLogFormValues()`. Entry points: `AppShell onLogRun`, `ProfileHeader onLogRun` (→ `WeeklyGoalProgress`). Wiring notes for Dev are in the handoff ("S2 UX deliverables").
 
 ## Composition sketch (Dev)
 

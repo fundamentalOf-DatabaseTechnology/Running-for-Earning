@@ -199,6 +199,51 @@ export type CatalogErrorCode =
   | NetworkErrorCode;
 export type CatalogError = ApiError<CatalogErrorCode>;
 
+/* ------------------------------------------------------------------ */
+/* Runs (Sprint 2, E6)                                                 */
+/* ------------------------------------------------------------------ */
+
+/** `POST /api/runs` → `run` (201 new, 200 replay). `started_at` / `created_at` are ISO-8601 UTC. */
+export interface LoggedRun {
+  id: number;
+  distance_km: number;
+  duration_seconds: number;
+  started_at: ISODateTime;
+  points_awarded: number;
+  ledger_id: number;
+  created_at: ISODateTime;
+}
+
+/** Full `POST /api/runs` success body. A 200 replay (`replayed: true`) is rendered exactly like a 201. */
+export interface RunLogResult {
+  run: LoggedRun;
+  /** Settled balance after the credit (201) or the current settled balance (200 replay). */
+  balance: number;
+  replayed: boolean;
+}
+
+export type RunLogErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'IDEMPOTENCY_KEY_REQUIRED'
+  | 'IDEMPOTENCY_KEY_INVALID'
+  | 'UNAUTHENTICATED'
+  | 'ONBOARDING_INCOMPLETE'
+  | 'RUN_ALREADY_LOGGED'
+  | 'SPEED_LIMIT_EXCEEDED'
+  | 'IDEMPOTENCY_KEY_MISMATCH'
+  | 'ROLLED_BACK'
+  | GenericServerErrorCode
+  | NetworkErrorCode;
+
+/**
+ * `POST /api/runs` errors. VALIDATION_ERROR carries `fields` keyed `distance_km`,
+ * `duration_seconds`, `started_at`. SPEED_LIMIT_EXCEEDED adds `speed_kmh` and `max_speed_kmh` (25).
+ */
+export interface RunLogError extends ApiError<RunLogErrorCode> {
+  speed_kmh?: number;
+  max_speed_kmh?: number;
+}
+
 /** Generic async-data status used by list/detail components. */
 export type LoadStatus = 'loading' | 'ready' | 'error';
 
@@ -262,6 +307,31 @@ export interface ProfilePatch {
 export interface PermissionChoices {
   fitness_tracking: boolean;
   push_notifications: boolean;
+}
+
+/**
+ * Run-logging form (Sprint 2). Every input stays a string while editing.
+ * Duration is entered as h / min / s and converted to `duration_seconds`.
+ * Start is a local date + local time; `toRunPayload()` sends it as ISO-8601 with the local offset.
+ */
+export interface RunLogFormValues {
+  /** Kilometres, up to 3 decimals. "," is accepted as the decimal separator. */
+  distance_km: string;
+  duration_h: string;
+  duration_min: string;
+  duration_s: string;
+  /** Local calendar date "YYYY-MM-DD" (input type="date"). */
+  start_date: string;
+  /** Local wall-clock time "HH:MM" or "HH:MM:SS" (input type="time"). */
+  start_time: string;
+}
+
+/** POST /api/runs body without the idempotency key (the container adds it; it is never rendered). */
+export interface RunPayload {
+  distance_km: number;
+  duration_seconds: number;
+  /** ISO-8601 with the browser's local offset, e.g. "2026-12-05T07:30:00+01:00". */
+  started_at: string;
 }
 
 export type OnboardingStep = 1 | 2 | 3;

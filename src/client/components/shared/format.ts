@@ -41,6 +41,30 @@ export function formatCountdown(totalSeconds: number): string {
   return `${mm}:${ss}`;
 }
 
+/** 5.25 → "5.25 km", 5 → "5 km", 42.195 → "42.195 km" (up to 3 decimals, no trailing zeros). */
+export function formatDistanceKm(km: number, locale: string = DEFAULT_LOCALE): string {
+  return `${km.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 3 })} km`;
+}
+
+/** 1800 → "30:00", 3930 → "1:05:30" (h:mm:ss from 1 hour). */
+export function formatDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.round(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** 343 (seconds per km) → "5:43 /km"; ≥ 1 h → "1:02:05 /km". */
+export function formatPace(secondsPerKm: number): string {
+  return `${formatDuration(secondsPerKm)} /km`;
+}
+
+/** 25 → "25.00 km/h" (always 2 decimals). */
+export function formatSpeedKmh(kmh: number, locale: string = DEFAULT_LOCALE): string {
+  return `${kmh.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km/h`;
+}
+
 /** "Alex Rivera" → "A" (avatar initial, R3.7). */
 export function getInitial(name: string | null | undefined): string {
   const ch = (name ?? '').trim().charAt(0);

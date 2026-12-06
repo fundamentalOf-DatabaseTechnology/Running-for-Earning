@@ -17,8 +17,16 @@ export interface AppShellProps {
   /** Number of Active vouchers, shown as a nav badge. Omit to hide. */
   activeVoucherCount?: number;
   appName?: string;
+  /**
+   * Sprint 2: opens the Log-a-run dialog (`LogRunModal`). Renders a "Log a run" button under the
+   * balance in the desktop sidebar and a compact "Log run" button in the mobile header, so a run can be
+   * logged from any section. Omit to hide.
+   */
+  onLogRun?: () => void;
   children: ReactNode;
 }
+
+const PLUS_ICON = 'M12 4v16m8-8H4';
 
 const NAV: ReadonlyArray<{ id: AppSection; label: string; short: string; icon: string }> = [
   {
@@ -48,6 +56,7 @@ export function AppShell({
   loggingOut = false,
   activeVoucherCount,
   appName = DEFAULT_APP_NAME,
+  onLogRun,
   children,
 }: AppShellProps) {
   const balanceText = balance == null ? '—' : formatPoints(balance);
@@ -66,6 +75,18 @@ export function AppShell({
               <span className="font-mono text-xs font-bold text-volt-400">PTS</span>
             </div>
           </div>
+          {onLogRun ? (
+            <button
+              type="button"
+              onClick={onLogRun}
+              className="-mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-volt-400 px-3.5 py-3 text-sm font-bold text-slate-950 shadow-md transition hover:bg-volt-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d={PLUS_ICON} />
+              </svg>
+              Log a run
+            </button>
+          ) : null}
           <nav aria-label="Primary" className="space-y-1.5">
             {NAV.map((item) => {
               const active = item.id === current;
@@ -130,6 +151,19 @@ export function AppShell({
               <div className="rounded-xl border border-indigo-100 bg-indigo-50 px-2.5 py-1 font-mono text-xs font-extrabold text-indigo-700" aria-label={balanceLabel} role="group">
                 <span aria-hidden="true">{balanceText} PTS</span>
               </div>
+              {onLogRun ? (
+                <button
+                  type="button"
+                  onClick={onLogRun}
+                  aria-label="Log a run"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-indigo-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+                >
+                  <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d={PLUS_ICON} />
+                  </svg>
+                  <span aria-hidden="true">Log run</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={onLogout}

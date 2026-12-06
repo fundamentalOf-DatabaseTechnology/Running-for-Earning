@@ -74,3 +74,12 @@ export { VoucherDetail, type VoucherDetailProps } from './Wallet/VoucherDetail';
 export { VoucherQrCode, type VoucherQrCodeProps } from './Wallet/VoucherQrCode';
 export { MarkUsedConfirmModal, type MarkUsedConfirmModalProps } from './Wallet/MarkUsedConfirmModal';
 export { voucherValidityText } from './Wallet/voucherDates';
+
+// Runs (Sprint 2, E6)
+export { RunLogForm, type RunLogFormProps, type RunLogPhase } from './Runs/RunLogForm';
+export { LogRunModal, type LogRunModalProps } from './Runs/LogRunModal';
+export { RunPreview, type RunPreviewProps } from './Runs/RunPreview';
+export { RunSummary, type RunSummaryProps } from './Runs/RunSummary';
+export { DurationField, type DurationFieldProps } from './Runs/DurationField';
+export { StartDateTimeField, type StartDateTimeFieldProps } from './Runs/StartDateTimeField';
+export { getRunErrorCopy, type RunErrorCopy } from './Runs/runErrorCopy';
