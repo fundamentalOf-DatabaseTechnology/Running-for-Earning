@@ -90,6 +90,12 @@ export default function SettingsScreen() {
         </Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {[
+            {
+              key: 'redeem',
+              icon: 'gift-outline',
+              label: t('redeem.title'),
+              href: '/(app)/redeem',
+            },
             { key: 'clubs', icon: 'people-outline', label: t('clubs.title'), href: '/(app)/clubs' },
             { key: 'events', icon: 'calendar-outline', label: t('events.title'), href: '/(app)/events' },
             {

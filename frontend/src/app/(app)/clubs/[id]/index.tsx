@@ -900,6 +900,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 18,
     gap: 12,
+    // The dismiss layer is absolutely positioned and would otherwise paint
+    // above this in-flow card on web.
+    zIndex: 1,
   },
   sheetTitle: { fontSize: 17, fontWeight: '700' },
   sheetMember: { flexDirection: 'row', alignItems: 'center', gap: 8 },

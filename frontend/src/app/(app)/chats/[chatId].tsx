@@ -18,29 +18,34 @@ import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
 import {
+  decryptGroupMessage,
   decryptMessage,
+  encryptGroupMessage,
   encryptMessage,
   ensureChatIdentity,
   safetyNumber,
   type ChatKeyPair,
+  type GroupEnvelope,
   type MessageEnvelope,
 } from '@/lib/e2ee';
 import type { ThemeColors } from '@/lib/theme';
 import {
+  fetchChat,
   fetchChatMessages,
-  fetchChats,
   sendChatMessage,
   type ChatMessage,
-  type ChatUser,
+  type ChatSummary,
 } from '@/services/api';
 
 const POLL_INTERVAL_MS = 5000;
 const MAX_TEXT_LENGTH = 2000;
 
+type AnyEnvelope = MessageEnvelope | GroupEnvelope;
+
 /** A message plus its locally decrypted text and delivery state. */
 type LocalMessage = ChatMessage & {
   plaintext: string | null;
-  envelope?: MessageEnvelope;
+  envelope?: AnyEnvelope;
   pending?: boolean;
   failed?: boolean;
 };
@@ -69,10 +74,10 @@ export default function ChatRoomScreen() {
   const myId = user?._id ?? user?.id ?? '';
   const listRef = useRef<ComponentRef<typeof FlatList<LocalMessage>>>(null);
 
+  const [chat, setChat] = useState<ChatSummary | null>(null);
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [keys, setKeys] = useState<ChatKeyPair | null>(null);
   const [keyStatus, setKeyStatus] = useState<'loading' | 'ready' | 'unusable'>('loading');
-  const [otherUser, setOtherUser] = useState<ChatUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -80,35 +85,33 @@ export default function ChatRoomScreen() {
   const [title, setTitle] = useState(nameParam ?? t('chats.title'));
   const [showSafety, setShowSafety] = useState(false);
 
+  const isGroup = (chat?.kind ?? 'direct') !== 'direct';
+  const otherUser = chat?.otherUser ?? null;
+
   const decryptList = useCallback(
-    (
-      list: ChatMessage[],
-      identity: ChatKeyPair,
-      viewerId: string,
-      fallbackSenderKey: string | null
-    ) =>
+    (list: ChatMessage[], identity: ChatKeyPair, viewerId: string, grouped: boolean) =>
       list.map<LocalMessage>((message) => {
         const isMine = message.senderId === viewerId;
-        const senderKey = isMine ? null : message.sender?.chatPublicKey ?? fallbackSenderKey;
+        const senderKey = isMine ? null : message.sender?.chatPublicKey ?? null;
 
         return {
           ...message,
-          plaintext: decryptMessage(message, identity, senderKey, isMine),
+          plaintext: grouped
+            ? decryptGroupMessage(message, identity, senderKey, isMine, viewerId)
+            : decryptMessage(message, identity, senderKey, isMine),
         };
       }),
     []
   );
 
   const load = useCallback(async () => {
-    const [incoming, chats] = await Promise.all([
+    const [incoming, summary] = await Promise.all([
       fetchChatMessages(token, chatId),
-      fetchChats(token),
+      fetchChat(token, chatId),
     ]);
 
-    const chat = chats.find((entry) => entry.id === chatId) ?? null;
-    const other = chat?.otherUser ?? null;
-    setOtherUser(other);
-    if (other?.username) setTitle(other.username);
+    setChat(summary);
+    setTitle(summary.name ?? summary.otherUser?.username ?? t('chats.title'));
 
     const identity = await ensureChatIdentity(myId, token, user?.chatPublicKey ?? null);
 
@@ -126,11 +129,11 @@ export default function ChatRoomScreen() {
     setMessages((current) =>
       mergeMessages(
         current,
-        decryptList(incoming, identityKeys, myId, other?.chatPublicKey ?? null)
+        decryptList(incoming, identityKeys, myId, summary.kind !== 'direct')
       )
     );
     setError(null);
-  }, [token, chatId, myId, user?.chatPublicKey, decryptList]);
+  }, [token, chatId, myId, user?.chatPublicKey, decryptList, t]);
 
   useEffect(() => {
     let active = true;
@@ -161,7 +164,7 @@ export default function ChatRoomScreen() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const deliver = async (optimistic: LocalMessage, envelope: MessageEnvelope) => {
+  const deliver = async (optimistic: LocalMessage, envelope: AnyEnvelope) => {
     try {
       const saved = await sendChatMessage(token, chatId, envelope);
       setMessages((current) =>
@@ -180,23 +183,46 @@ export default function ChatRoomScreen() {
     }
   };
 
+  // Everyone except me, with the identity key needed to wrap the content key.
+  const otherMembers = (chat?.participants ?? []).filter(
+    (participant) => participant.id !== myId
+  );
+  const membersWithKeys = otherMembers.filter((participant) => participant.chatPublicKey);
+  const membersWithoutKeys = otherMembers.length - membersWithKeys.length;
+
+  const canSend = Boolean(keys) && (isGroup ? membersWithKeys.length > 0 : Boolean(otherUser?.chatPublicKey));
+
   const handleSend = async () => {
     const text = draft.trim();
     if (!text || isSending) return;
 
-    if (!keys || !otherUser?.chatPublicKey) {
-      setError(t('chats.recipientNoKey', { name: otherUser?.username ?? t('chats.unknownUser') }));
+    if (!keys || !canSend) {
+      if (!isGroup && otherUser) {
+        setError(t('chats.recipientNoKey', { name: otherUser.username }));
+      }
       return;
     }
 
-    let envelope: MessageEnvelope;
+    let envelope: AnyEnvelope;
 
     try {
-      envelope = encryptMessage(text, keys, otherUser.chatPublicKey);
+      envelope = isGroup
+        ? encryptGroupMessage(
+            text,
+            keys,
+            myId,
+            membersWithKeys.map((member) => ({
+              userId: member.id,
+              publicKey: member.chatPublicKey as string,
+            }))
+          )
+        : encryptMessage(text, keys, otherUser?.chatPublicKey as string);
     } catch {
       setError(t('chats.encryptError'));
       return;
     }
+
+    const wrapped = 'wrappedKeys' in envelope ? envelope.wrappedKeys : [];
 
     const optimistic: LocalMessage = {
       id: `local-${Date.now()}`,
@@ -207,8 +233,9 @@ export default function ChatRoomScreen() {
       ciphertext: envelope.ciphertext,
       nonce: envelope.nonce,
       senderKey: envelope.senderKey,
-      wrappedKey: envelope.wrappedKey,
-      keyNonce: envelope.keyNonce,
+      wrappedKey: 'wrappedKey' in envelope ? envelope.wrappedKey : '',
+      keyNonce: 'keyNonce' in envelope ? envelope.keyNonce : '',
+      wrappedKeys: wrapped,
       readBy: [],
       createdAt: new Date().toISOString(),
       plaintext: text,
@@ -240,7 +267,9 @@ export default function ChatRoomScreen() {
   };
 
   const fingerprint =
-    keys && otherUser?.chatPublicKey ? safetyNumber(keys.publicKey, otherUser.chatPublicKey) : null;
+    !isGroup && keys && otherUser?.chatPublicKey
+      ? safetyNumber(keys.publicKey, otherUser.chatPublicKey)
+      : null;
 
   if (isLoading) {
     return (
@@ -251,8 +280,6 @@ export default function ChatRoomScreen() {
       </View>
     );
   }
-
-  const canSend = Boolean(keys) && Boolean(otherUser?.chatPublicKey);
 
   return (
     <KeyboardAvoidingView
@@ -273,6 +300,10 @@ export default function ChatRoomScreen() {
               >
                 <Ionicons name="lock-closed" size={18} color={colors.accent} />
               </Pressable>
+            ) : isGroup ? (
+              <Text style={[styles.headerMeta, { color: colors.muted }]}>
+                {t('chats.members', { count: chat?.participantCount ?? 0 })}
+              </Text>
             ) : null,
         }}
       />
@@ -296,11 +327,20 @@ export default function ChatRoomScreen() {
         </View>
       ) : null}
 
-      {otherUser && !otherUser.chatPublicKey ? (
+      {!isGroup && otherUser && !otherUser.chatPublicKey ? (
         <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
           <Ionicons name="key-outline" size={16} color={colors.muted} />
           <Text style={[styles.noticeText, { color: colors.muted }]}>
             {t('chats.recipientNoKey', { name: otherUser.username })}
+          </Text>
+        </View>
+      ) : null}
+
+      {isGroup && membersWithoutKeys > 0 ? (
+        <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
+          <Ionicons name="key-outline" size={16} color={colors.muted} />
+          <Text style={[styles.noticeText, { color: colors.muted }]}>
+            {t('chats.membersWithoutKey', { count: membersWithoutKeys })}
           </Text>
         </View>
       ) : null}
@@ -322,7 +362,7 @@ export default function ChatRoomScreen() {
                 {t('chats.roomEmptyTitle')}
               </Text>
               <Text style={[styles.emptyText, { color: colors.muted }]}>
-                {t('chats.roomEmptyBody')}
+                {isGroup ? t('chats.roomEmptyGroupBody') : t('chats.roomEmptyBody')}
               </Text>
             </View>
           )
@@ -332,6 +372,7 @@ export default function ChatRoomScreen() {
             message={item}
             isMine={item.senderId === myId}
             colors={colors}
+            senderName={isGroup && item.senderId !== myId ? item.sender?.username ?? null : null}
             failedLabel={t('chats.failedTapToRetry')}
             lockedLabel={t('chats.cannotRead')}
             onRetry={() => handleRetry(item)}
@@ -433,6 +474,7 @@ type MessageBubbleProps = {
   message: LocalMessage;
   isMine: boolean;
   colors: ThemeColors;
+  senderName: string | null;
   failedLabel: string;
   lockedLabel: string;
   onRetry: () => void;
@@ -442,6 +484,7 @@ function MessageBubble({
   message,
   isMine,
   colors,
+  senderName,
   failedLabel,
   lockedLabel,
   onRetry,
@@ -454,39 +497,47 @@ function MessageBubble({
     : '';
 
   const content = (
-    <View
-      style={[
-        styles.bubble,
-        isMine ? styles.bubbleMine : styles.bubbleTheirs,
-        { backgroundColor: bubbleColor, borderColor: isMine ? colors.accent : colors.border },
-        message.pending && styles.bubblePending,
-        message.failed && { borderColor: colors.danger },
-      ]}
-    >
-      <Text
+    <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
+      <View
         style={[
-          styles.bubbleText,
-          { color: isLocked ? (isMine ? colors.onAccent : colors.muted) : textColor },
-          isLocked && styles.bubbleTextLocked,
+          styles.bubble,
+          isMine ? styles.bubbleMine : styles.bubbleTheirs,
+          { backgroundColor: bubbleColor, borderColor: isMine ? colors.accent : colors.border },
+          message.pending && styles.bubblePending,
+          message.failed && { borderColor: colors.danger },
         ]}
       >
-        {message.plaintext ?? lockedLabel}
-      </Text>
-      <View style={styles.bubbleMetaRow}>
-        <Ionicons
-          name={isLocked ? 'lock-closed' : 'lock-closed-outline'}
-          size={9}
-          color={isMine ? colors.onAccent : colors.muted}
-        />
+        {senderName ? (
+          <Text style={[styles.bubbleSender, { color: colors.accent }]} numberOfLines={1}>
+            {senderName}
+          </Text>
+        ) : null}
+
         <Text
           style={[
-            styles.bubbleMeta,
-            { color: isMine ? colors.onAccent : colors.muted },
-            message.pending && styles.bubbleMetaPending,
+            styles.bubbleText,
+            { color: isLocked ? (isMine ? colors.onAccent : colors.muted) : textColor },
+            isLocked && styles.bubbleTextLocked,
           ]}
         >
-          {message.failed ? failedLabel : stamp}
+          {message.plaintext ?? lockedLabel}
         </Text>
+        <View style={styles.bubbleMetaRow}>
+          <Ionicons
+            name={isLocked ? 'lock-closed' : 'lock-closed-outline'}
+            size={9}
+            color={isMine ? colors.onAccent : colors.muted}
+          />
+          <Text
+            style={[
+              styles.bubbleMeta,
+              { color: isMine ? colors.onAccent : colors.muted },
+              message.pending && styles.bubbleMetaPending,
+            ]}
+          >
+            {message.failed ? failedLabel : stamp}
+          </Text>
+        </View>
       </View>
     </View>
   );
@@ -506,6 +557,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   centeredText: { fontSize: 14, marginTop: 12 },
+  headerMeta: { fontSize: 12 },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -523,63 +575,59 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 22,
     alignItems: 'center',
-    gap: 6,
-    marginTop: 24,
+    gap: 8,
+    marginTop: 20,
   },
   emptyTitle: { fontSize: 15, fontWeight: '700' },
   emptyText: { fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  bubbleRow: { flexDirection: 'row', marginBottom: 8 },
+  bubbleRowMine: { justifyContent: 'flex-end' },
+  bubbleRowTheirs: { justifyContent: 'flex-start' },
   bubble: {
-    maxWidth: '78%',
+    maxWidth: '82%',
     borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginVertical: 4,
-    gap: 2,
-  },
-  bubbleMine: { alignSelf: 'flex-end', borderBottomRightRadius: 6 },
-  bubbleTheirs: { alignSelf: 'flex-start', borderBottomLeftRadius: 6 },
-  bubblePending: { opacity: 0.7 },
-  bubbleText: { fontSize: 15, lineHeight: 20 },
-  bubbleTextLocked: { fontStyle: 'italic' },
-  bubbleMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-end',
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     gap: 3,
-    opacity: 0.8,
   },
-  bubbleMeta: { fontSize: 10 },
+  bubbleMine: { borderBottomRightRadius: 6 },
+  bubbleTheirs: { borderBottomLeftRadius: 6 },
+  bubblePending: { opacity: 0.75 },
+  bubbleSender: { fontSize: 11, fontWeight: '700' },
+  bubbleText: { fontSize: 15, lineHeight: 21 },
+  bubbleTextLocked: { fontStyle: 'italic' },
+  bubbleMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end' },
+  bubbleMeta: { fontSize: 10, opacity: 0.8 },
   bubbleMetaPending: { fontStyle: 'italic' },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 16,
-    borderTopWidth: 1,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   input: {
     flex: 1,
     maxHeight: 120,
-    minHeight: 44,
     borderRadius: 13,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 12,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
     fontSize: 15,
   },
   sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendButtonMuted: { opacity: 0.9 },
-  sendButtonDisabled: { opacity: 0.5 },
+  sendButtonMuted: { opacity: 0.85 },
+  sendButtonDisabled: { opacity: 0.45 },
   sheetBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -588,7 +636,17 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   sheetDismiss: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: { width: '100%', maxWidth: 420, borderRadius: 18, borderWidth: 1, padding: 18, gap: 10 },
+  sheet: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 18,
+    gap: 10,
+    // The dismiss layer is absolutely positioned and would otherwise paint
+    // above this in-flow card on web.
+    zIndex: 1,
+  },
   sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sheetTitle: { fontSize: 16, fontWeight: '700' },
   sheetBody: { fontSize: 13, lineHeight: 18 },
@@ -597,16 +655,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 22,
     letterSpacing: 1.2,
-    fontWeight: '600',
-    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   sheetFootnote: { fontSize: 11, lineHeight: 16 },
   sheetAction: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 10,
+    borderRadius: 13,
     borderWidth: 1,
-    paddingVertical: 11,
+    paddingVertical: 12,
   },
-  sheetActionText: { fontSize: 14, fontWeight: '600' },
+  sheetActionText: { fontSize: 15, fontWeight: '700' },
 });

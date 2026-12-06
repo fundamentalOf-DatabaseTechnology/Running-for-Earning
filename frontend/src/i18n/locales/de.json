@@ -2,7 +2,9 @@
   "tabs": {
     "dashboard": "Übersicht",
     "redeem": "Einlösen",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "chats": "Chats",
+    "settingsShort": "Optionen"
   },
   "dashboard": {
     "greeting": "Hallo, %{name}",
@@ -24,7 +26,18 @@
     "retry": "Erneut versuchen",
     "points": "Punkte",
     "logRun": "Lauf erfassen",
-    "myProfile": "Mein Profil"
+    "myProfile": "Mein Profil",
+    "weekLabel": "Diese Woche",
+    "weekMeta": {
+      "one": "%{count} Lauf · %{time}",
+      "other": "%{count} Läufe · %{time}"
+    },
+    "weekGoalLine": "%{done} von %{goal} km",
+    "weekGoalReached": "Wochenziel erreicht — starke Woche!",
+    "weekNoGoal": "Wochenziel festlegen",
+    "allTime": "Gesamt",
+    "quickActions": "Schnellzugriff",
+    "vouchers": "Gutscheine"
   },
   "redeem": {
     "title": "Einlösen",
@@ -314,6 +327,9 @@
     "reset": "Neuer Lauf",
     "distance": "Distanz",
     "currentPace": "Aktuelle Pace",
+    "currentLocation": "Aktueller Standort",
+    "waitingGps": "Warte auf GPS…",
+    "locate": "Auf meinen Standort zentrieren",
     "splits": "Kilometersplits",
     "km": "KM",
     "hint": "Deine GPS-Route wird aufgezeichnet, solange die Zeit läuft.",
@@ -321,7 +337,16 @@
     "permissionDenied": "Für die Aufzeichnung ist eine Standortfreigabe nötig.",
     "genericError": "Lauf konnte nicht gespeichert werden. Bitte versuche es erneut.",
     "mapWeb": "Routenkarte",
-    "pointsTracked": "%{count} GPS-Punkte"
+    "pointsTracked": "%{count} GPS-Punkte",
+    "back": "Zurück",
+    "statusReady": "Bereit",
+    "statusTracking": "Aufzeichnung",
+    "statusPaused": "Pausiert",
+    "statusFinished": "Beendet",
+    "addRun": "Lauf hinzufügen",
+    "addTrackHint": "Live mit GPS und Timer aufzeichnen",
+    "addLogHint": "Distanz und Dauer manuell eingeben",
+    "cancel": "Abbrechen"
   },
   "activity": {
     "title": "Aktivität",
@@ -590,7 +615,36 @@
     "timeMinutes": "vor %{count} Min.",
     "timeNow": "jetzt",
     "title": "Nachrichten",
-    "unknownUser": "Unbekannter Nutzer"
+    "unknownUser": "Unbekannter Nutzer",
+    "newChat": "Neuer Chat",
+    "friends": "Freunde",
+    "friendsHint": "Personen, denen du folgst und die dir zurückfolgen.",
+    "noFriends": "Folge Läufer:innen, die dir zurückfolgen, um einen Chat zu starten.",
+    "continueChat": "Unterhaltung öffnen",
+    "newGroup": "Neue Gruppe",
+    "groupName": "Gruppenname",
+    "groupNamePlaceholder": "Sonntagsläufe",
+    "selectMembers": "Wähle einen Namen und mindestens einen Freund.",
+    "groupNoFriends": "Du brauchst mindestens einen Freund, um eine Gruppe zu erstellen. Folge Läufern, die dir zurückfolgen.",
+    "createGroup": "Gruppe erstellen",
+    "creating": "Wird erstellt…",
+    "groupError": "Die Gruppe konnte nicht erstellt werden.",
+    "clubChats": "Vereins-Chats",
+    "clubChatsHint": "Ein Raum pro Verein, offen für alle bestätigten Mitglieder.",
+    "noManagedClubs": "Du kannst einen Vereins-Chat starten, sobald du einen Verein besitzt oder verwaltest.",
+    "openClubChat": "Vereins-Chat öffnen",
+    "startClubChat": "Vereins-Chat starten",
+    "clubChatError": "Der Vereins-Chat konnte nicht geöffnet werden.",
+    "unknownGroup": "Gruppenchat",
+    "members": {
+      "one": "%{count} Mitglied",
+      "other": "%{count} Mitglieder"
+    },
+    "membersWithoutKey": {
+      "one": "%{count} Mitglied hat den Chat noch nicht geöffnet und kann neue Nachrichten nicht lesen.",
+      "other": "%{count} Mitglieder haben den Chat noch nicht geöffnet und können neue Nachrichten nicht lesen."
+    },
+    "roomEmptyGroupBody": "Sag Hallo in die Runde — Nachrichten bleiben Ende-zu-Ende verschlüsselt."
   },
   "notifications": {
     "title": "Benachrichtigungen",

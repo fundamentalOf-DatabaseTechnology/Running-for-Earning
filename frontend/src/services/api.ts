@@ -66,11 +66,24 @@ export type RunnerStats = {
   totalTimeMinutes: number;
 };
 
+export type WeekProgress = {
+  startsAt: string;
+  endsAt: string;
+  runs: number;
+  distanceKm: number;
+  timeMinutes: number;
+  /** 0 when the runner never set a goal. */
+  goalKm: number;
+  /** 0..1, or null when there is no goal. */
+  progress: number | null;
+};
+
 export type RunnerStatsResponse = {
   username: string;
   role: Role;
   points: number;
   stats: RunnerStats;
+  week?: WeekProgress | null;
 };
 
 export type Product = {
@@ -279,6 +292,7 @@ type StatsPayload = {
   role?: Role;
   points?: number;
   stats?: Partial<RunnerStats>;
+  week?: WeekProgress | null;
   user?: {
     username?: string;
     role?: Role;
@@ -302,6 +316,7 @@ export async function fetchRunnerStats(
       totalDistanceKm: Number(rawStats.totalDistanceKm) || EMPTY_STATS.totalDistanceKm,
       totalTimeMinutes: Number(rawStats.totalTimeMinutes) || EMPTY_STATS.totalTimeMinutes,
     },
+    week: data.week ?? null,
   };
 }
 
@@ -1356,6 +1371,8 @@ export type ChatUser = {
   chatPublicKey: string | null;
 };
 
+export type ChatKind = 'direct' | 'group' | 'organization';
+
 /** Opaque encrypted message; only the participants' devices can open it. */
 export type ChatEnvelope = {
   scheme: string;
@@ -1366,15 +1383,36 @@ export type ChatEnvelope = {
   keyNonce: string;
 };
 
+/** Groups wrap one random content key per member instead of a single one. */
+export type ChatKeyWrap = {
+  userId: string;
+  key: string;
+  nonce: string;
+};
+
+export type GroupEnvelope = {
+  scheme: string;
+  ciphertext: string;
+  nonce: string;
+  senderKey: string;
+  wrappedKeys: ChatKeyWrap[];
+};
+
 export type ChatLastMessage = ChatEnvelope & {
   id: string;
   senderId: string | null;
   createdAt: string | null;
+  wrappedKeys?: ChatKeyWrap[];
 };
 
 export type ChatSummary = {
   id: string;
+  kind: ChatKind;
+  name: string | null;
+  organizationId: string | null;
+  createdBy: string | null;
   participants: ChatUser[];
+  participantCount: number;
   otherUser: ChatUser | null;
   lastMessage: ChatLastMessage | null;
   updatedAt: string | null;
@@ -1385,13 +1423,36 @@ export type ChatMessage = ChatEnvelope & {
   chatId: string;
   senderId: string | null;
   sender: ChatUser | null;
+  wrappedKeys: ChatKeyWrap[];
   readBy: string[];
   createdAt: string | null;
 };
 
+/** Someone you follow who follows you back — the only 1:1 chat candidates. */
+export type ChatContact = {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+  chatId: string | null;
+};
+
+/** A club the caller can run a chat for (owner or manager). */
+export type ChatOrganization = {
+  id: string;
+  name: string;
+  logoUrl: string | null;
+  orgRole: string;
+  chatId: string | null;
+};
+
 type ChatPayload = {
   id?: string;
+  kind?: ChatKind;
+  name?: string | null;
+  organizationId?: string | null;
+  createdBy?: string | null;
   participants?: ChatUser[];
+  participantCount?: number;
   otherUser?: ChatUser | null;
   lastMessage?: ChatLastMessage | null;
   updatedAt?: string | null;
@@ -1408,6 +1469,7 @@ type MessagePayload = {
   senderKey?: string;
   wrappedKey?: string;
   keyNonce?: string;
+  wrappedKeys?: ChatKeyWrap[];
   readBy?: string[];
   createdAt?: string | null;
 };
@@ -1415,7 +1477,12 @@ type MessagePayload = {
 function toChatSummary(chat: ChatPayload): ChatSummary {
   return {
     id: chat.id ?? '',
+    kind: chat.kind ?? 'direct',
+    name: chat.name ?? null,
+    organizationId: chat.organizationId ?? null,
+    createdBy: chat.createdBy ?? null,
     participants: chat.participants ?? [],
+    participantCount: chat.participantCount ?? (chat.participants ?? []).length,
     otherUser: chat.otherUser ?? null,
     lastMessage: chat.lastMessage ?? null,
     updatedAt: chat.updatedAt ?? null,
@@ -1434,6 +1501,7 @@ function toChatMessage(message: MessagePayload): ChatMessage {
     senderKey: message.senderKey ?? '',
     wrappedKey: message.wrappedKey ?? '',
     keyNonce: message.keyNonce ?? '',
+    wrappedKeys: message.wrappedKeys ?? [],
     readBy: message.readBy ?? [],
     createdAt: message.createdAt ?? null,
   };
@@ -1444,12 +1512,65 @@ export async function fetchChats(token?: string | null): Promise<ChatSummary[]> 
   return (data.chats ?? []).map(toChatSummary);
 }
 
+export async function fetchChat(
+  token: string | null | undefined,
+  chatId: string
+): Promise<ChatSummary> {
+  const data = await getJson<{ chat: ChatPayload }>(`/api/chats/${chatId}`, token);
+  return toChatSummary(data.chat);
+}
+
+/** Mutual follows, so "new chat" only offers people who can reply. */
+export async function fetchChatContacts(
+  token?: string | null
+): Promise<ChatContact[]> {
+  const data = await getJson<{ contacts?: ChatContact[] }>('/api/chats/contacts', token);
+  return data.contacts ?? [];
+}
+
+/** Clubs the caller owns or manages — the only ones they can start a chat for. */
+export async function fetchChatOrganizations(
+  token?: string | null
+): Promise<ChatOrganization[]> {
+  const data = await getJson<{ organizations?: ChatOrganization[] }>(
+    '/api/chats/organizations',
+    token
+  );
+  return data.organizations ?? [];
+}
+
 /** Opens the 1-on-1 room with a user; the API reuses it when it exists. */
 export async function openChat(
   token: string | null | undefined,
   recipientId: string
 ): Promise<ChatSummary> {
   const data = await postJson<{ chat: ChatPayload }>('/api/chats', { recipientId }, token);
+  return toChatSummary(data.chat);
+}
+
+export async function createGroupChat(
+  token: string | null | undefined,
+  name: string,
+  memberIds: string[]
+): Promise<ChatSummary> {
+  const data = await postJson<{ chat: ChatPayload }>(
+    '/api/chats/group',
+    { name, memberIds },
+    token
+  );
+  return toChatSummary(data.chat);
+}
+
+/** Owners/managers open the club room; every approved member is added. */
+export async function openOrganizationChat(
+  token: string | null | undefined,
+  organizationId: string
+): Promise<ChatSummary> {
+  const data = await postJson<{ chat: ChatPayload }>(
+    '/api/chats/organization',
+    { organizationId },
+    token
+  );
   return toChatSummary(data.chat);
 }
 
@@ -1467,7 +1588,7 @@ export async function fetchChatMessages(
 export async function sendChatMessage(
   token: string | null | undefined,
   chatId: string,
-  envelope: ChatEnvelope
+  envelope: ChatEnvelope | GroupEnvelope
 ): Promise<ChatMessage> {
   const data = await postJson<{ message: MessagePayload }>(
     `/api/chats/${chatId}/messages`,

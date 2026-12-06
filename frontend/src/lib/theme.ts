@@ -13,6 +13,10 @@ export type ThemeColors = {
   danger: string;
   dangerSoft: string;
   shadow: string;
+  /** Translucent surfaces: gradient stops + hairline border for "glass" cards. */
+  glassFrom: string;
+  glassTo: string;
+  glassBorder: string;
 };
 
 export const lightColors: ThemeColors = {
@@ -28,6 +32,9 @@ export const lightColors: ThemeColors = {
   danger: '#d9534f',
   dangerSoft: '#fdecec',
   shadow: '#1b2a4a',
+  glassFrom: 'rgba(255, 255, 255, 0.96)',
+  glassTo: 'rgba(228, 238, 253, 0.88)',
+  glassBorder: 'rgba(79, 125, 249, 0.16)',
 };
 
 export const darkColors: ThemeColors = {
@@ -43,6 +50,9 @@ export const darkColors: ThemeColors = {
   danger: '#ff8a85',
   dangerSoft: '#3a1f24',
   shadow: '#000000',
+  glassFrom: 'rgba(56, 74, 108, 0.62)',
+  glassTo: 'rgba(22, 30, 46, 0.86)',
+  glassBorder: 'rgba(140, 170, 230, 0.22)',
 };
 
 export function getColors(mode: ThemeMode): ThemeColors {

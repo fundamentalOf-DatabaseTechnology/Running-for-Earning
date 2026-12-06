@@ -2,7 +2,9 @@
   "tabs": {
     "dashboard": "Dashboard",
     "redeem": "Redeem",
-    "settings": "Settings"
+    "settings": "Settings",
+    "chats": "Chats",
+    "settingsShort": "Settings"
   },
   "dashboard": {
     "greeting": "Hi, %{name}",
@@ -24,7 +26,18 @@
     "retry": "Try again",
     "points": "Points",
     "logRun": "Log run",
-    "myProfile": "My profile"
+    "myProfile": "My profile",
+    "weekLabel": "This week",
+    "weekMeta": {
+      "one": "%{count} run · %{time}",
+      "other": "%{count} runs · %{time}"
+    },
+    "weekGoalLine": "%{done} of %{goal} km",
+    "weekGoalReached": "Weekly goal reached — strong week!",
+    "weekNoGoal": "Set a weekly goal",
+    "allTime": "All time",
+    "quickActions": "Quick actions",
+    "vouchers": "Vouchers"
   },
   "redeem": {
     "title": "Redeem",
@@ -314,6 +327,9 @@
     "reset": "New run",
     "distance": "Distance",
     "currentPace": "Current pace",
+    "currentLocation": "Current location",
+    "waitingGps": "Waiting for GPS…",
+    "locate": "Centre on my location",
     "splits": "Splits",
     "km": "KM",
     "hint": "Your GPS route is recorded while the timer runs.",
@@ -321,7 +337,16 @@
     "permissionDenied": "Location permission is required to track a run.",
     "genericError": "Could not save this run. Please try again.",
     "mapWeb": "Route map",
-    "pointsTracked": "%{count} GPS points"
+    "pointsTracked": "%{count} GPS points",
+    "back": "Back",
+    "statusReady": "Ready",
+    "statusTracking": "Recording",
+    "statusPaused": "Paused",
+    "statusFinished": "Finished",
+    "addRun": "Add a run",
+    "addTrackHint": "Record live with GPS and the timer",
+    "addLogHint": "Enter distance and duration by hand",
+    "cancel": "Cancel"
   },
   "activity": {
     "title": "Activity",
@@ -590,7 +615,36 @@
     "timeMinutes": "%{count}m",
     "timeNow": "now",
     "title": "Messages",
-    "unknownUser": "Unknown user"
+    "unknownUser": "Unknown user",
+    "newChat": "New chat",
+    "friends": "Friends",
+    "friendsHint": "People you follow who follow you back.",
+    "noFriends": "Follow runners and have them follow you back to start a chat.",
+    "continueChat": "Open conversation",
+    "newGroup": "New group",
+    "groupName": "Group name",
+    "groupNamePlaceholder": "Sunday long runs",
+    "selectMembers": "Pick a name and at least one friend.",
+    "groupNoFriends": "You need at least one friend to create a group. Follow runners and have them follow you back.",
+    "createGroup": "Create group",
+    "creating": "Creating…",
+    "groupError": "Could not create the group.",
+    "clubChats": "Club chats",
+    "clubChatsHint": "One room per club, open to every approved member.",
+    "noManagedClubs": "You can start a club chat once you own or manage a club.",
+    "openClubChat": "Open club chat",
+    "startClubChat": "Start club chat",
+    "clubChatError": "Could not open the club chat.",
+    "unknownGroup": "Group chat",
+    "members": {
+      "one": "%{count} member",
+      "other": "%{count} members"
+    },
+    "membersWithoutKey": {
+      "one": "%{count} member hasn’t opened chat yet and cannot read new messages.",
+      "other": "%{count} members haven’t opened chat yet and cannot read new messages."
+    },
+    "roomEmptyGroupBody": "Say hello to the group — messages stay encrypted end to end."
   },
   "notifications": {
     "title": "Notifications",

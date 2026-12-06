@@ -16,7 +16,12 @@ import { FadeIn, PageFadeIn, PressableScale } from '@/components/animations';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
-import { decryptMessage, ensureChatIdentity, type ChatIdentity } from '@/lib/e2ee';
+import {
+  decryptGroupMessage,
+  decryptMessage,
+  ensureChatIdentity,
+  type ChatIdentity,
+} from '@/lib/e2ee';
 import { getTimeAgo } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import { fetchChats, type ChatSummary } from '@/services/api';
@@ -57,12 +62,15 @@ export default function ChatListScreen() {
         }
 
         const isMine = message.senderId === myId;
-        const text = decryptMessage(
-          message,
-          id.keys,
-          isMine ? null : chat.otherUser?.chatPublicKey ?? null,
-          isMine
-        );
+        const senderKey = isMine
+          ? null
+          : chat.participants.find((participant) => participant.id === message.senderId)
+              ?.chatPublicKey ?? chat.otherUser?.chatPublicKey ?? null;
+
+        const text =
+          chat.kind === 'direct'
+            ? decryptMessage(message, id.keys, senderKey, isMine)
+            : decryptGroupMessage(message, id.keys, senderKey, isMine, myId);
 
         entries[chat.id] = { text, locked: text === null };
       }
@@ -123,30 +131,44 @@ export default function ChatListScreen() {
             />
           }
           ListHeaderComponent={
-            error || keyWarning ? (
-              <View style={styles.header}>
-                {error ? (
-                  <View style={[styles.notice, { backgroundColor: colors.dangerSoft }]}>
-                    <Ionicons name="alert-circle" size={18} color={colors.danger} />
-                    <View style={styles.noticeBody}>
-                      <Text style={[styles.noticeText, { color: colors.danger }]}>{error}</Text>
-                      <Pressable onPress={load} accessibilityRole="button">
-                        <Text style={[styles.noticeAction, { color: colors.danger }]}>
-                          {t('chats.retry')}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ) : null}
-
-                {keyWarning ? (
-                  <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
-                    <Ionicons name="lock-closed" size={18} color={colors.muted} />
-                    <Text style={[styles.noticeText, { color: colors.muted }]}>{keyWarning}</Text>
-                  </View>
-                ) : null}
+            <View style={styles.header}>
+              <View style={styles.headerRow}>
+                <Text style={[styles.headerTitle, { color: colors.text }]}>{t('chats.title')}</Text>
+                <PressableScale
+                  scaleTo={0.94}
+                  style={[styles.newButton, { backgroundColor: colors.accent }]}
+                  onPress={() => router.push('/(app)/chats/new')}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('chats.newChat')}
+                >
+                  <Ionicons name="add" size={18} color={colors.onAccent} />
+                  <Text style={[styles.newButtonText, { color: colors.onAccent }]}>
+                    {t('chats.newChat')}
+                  </Text>
+                </PressableScale>
               </View>
-            ) : undefined
+
+              {error ? (
+                <View style={[styles.notice, { backgroundColor: colors.dangerSoft }]}>
+                  <Ionicons name="alert-circle" size={18} color={colors.danger} />
+                  <View style={styles.noticeBody}>
+                    <Text style={[styles.noticeText, { color: colors.danger }]}>{error}</Text>
+                    <Pressable onPress={load} accessibilityRole="button">
+                      <Text style={[styles.noticeAction, { color: colors.danger }]}>
+                        {t('chats.retry')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
+              {keyWarning ? (
+                <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
+                  <Ionicons name="lock-closed" size={18} color={colors.muted} />
+                  <Text style={[styles.noticeText, { color: colors.muted }]}>{keyWarning}</Text>
+                </View>
+              ) : null}
+            </View>
           }
           ListEmptyComponent={
             error ? undefined : (
@@ -160,6 +182,20 @@ export default function ChatListScreen() {
                 <Text style={[styles.emptyText, { color: colors.muted }]}>
                   {t('chats.emptyBody')}
                 </Text>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.emptyAction,
+                    { backgroundColor: colors.accent },
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => router.push('/(app)/chats/new')}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="add" size={16} color={colors.onAccent} />
+                  <Text style={[styles.emptyActionText, { color: colors.onAccent }]}>
+                    {t('chats.newChat')}
+                  </Text>
+                </Pressable>
               </View>
             )
           }
@@ -182,7 +218,10 @@ type ChatRowProps = {
 
 function ChatRow({ chat, colors, preview }: ChatRowProps) {
   const { t } = useI18n();
-  const name = chat.otherUser?.username ?? t('chats.unknownUser');
+  const isGroup = chat.kind !== 'direct';
+  const name = isGroup
+    ? chat.name ?? t('chats.unknownGroup')
+    : chat.otherUser?.username ?? t('chats.unknownUser');
   const stamp = chat.lastMessage?.createdAt ?? chat.updatedAt;
 
   // Same coarse units as the feed, translated through chats.time*.
@@ -207,13 +246,27 @@ function ChatRow({ chat, colors, preview }: ChatRowProps) {
       accessibilityRole="button"
       accessibilityLabel={name}
     >
-      {chat.otherUser?.avatarUrl ? (
+      {!isGroup && chat.otherUser?.avatarUrl ? (
         <Image source={{ uri: chat.otherUser.avatarUrl }} style={styles.avatar} resizeMode="cover" />
       ) : (
-        <View style={[styles.avatar, styles.avatarPlaceholder, { backgroundColor: colors.accentSoft }]}>
-          <Text style={[styles.avatarInitial, { color: colors.accent }]}>
-            {name.slice(0, 1).toUpperCase()}
-          </Text>
+        <View
+          style={[
+            styles.avatar,
+            styles.avatarPlaceholder,
+            { backgroundColor: isGroup ? colors.cardMuted : colors.accentSoft },
+          ]}
+        >
+          {isGroup ? (
+            <Ionicons
+              name={chat.kind === 'organization' ? 'people' : 'people-outline'}
+              size={20}
+              color={colors.accent}
+            />
+          ) : (
+            <Text style={[styles.avatarInitial, { color: colors.accent }]}>
+              {name.slice(0, 1).toUpperCase()}
+            </Text>
+          )}
         </View>
       )}
 
@@ -227,6 +280,12 @@ function ChatRow({ chat, colors, preview }: ChatRowProps) {
           ) : null}
         </View>
         <View style={styles.rowPreviewLine}>
+          {isGroup ? (
+            <Text style={[styles.rowMeta, { color: colors.muted }]}>
+              {t('chats.members', { count: chat.participantCount })}
+            </Text>
+          ) : null}
+          {isGroup ? <Text style={[styles.rowMeta, { color: colors.muted }]}>·</Text> : null}
           {hasMessage ? (
             <Ionicons
               name={locked ? 'lock-closed' : 'lock-closed-outline'}
@@ -259,6 +318,17 @@ const styles = StyleSheet.create({
   centeredText: { fontSize: 14, marginTop: 12 },
   content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, flexGrow: 1 },
   header: { gap: 10, marginBottom: 8 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerTitle: { fontSize: 24, fontWeight: '700', letterSpacing: -0.3 },
+  newButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  newButtonText: { fontSize: 13, fontWeight: '700' },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -279,6 +349,17 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: 15, fontWeight: '700' },
   emptyText: { fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  emptyAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 13,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    marginTop: 6,
+  },
+  emptyActionText: { fontSize: 14, fontWeight: '700' },
+  pressed: { opacity: 0.85 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -294,6 +375,7 @@ const styles = StyleSheet.create({
   rowName: { flex: 1, fontSize: 16, fontWeight: '700' },
   rowTime: { fontSize: 11 },
   rowPreviewLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  rowMeta: { fontSize: 12 },
   rowPreview: { flexShrink: 1, fontSize: 13 },
   rowPreviewEmpty: { fontStyle: 'italic' },
 });

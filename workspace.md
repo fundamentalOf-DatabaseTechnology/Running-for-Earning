@@ -39,6 +39,7 @@ backend/
   scripts/check-redemption-flow.js  redemption + hash-chain E2E check (dev server)
   utils/ledger.js               getBalance / getBalances (+ re-exports addLedgerEntry)
   utils/antiCheat.js            pace/no-data validation for submitted runs
+  utils/weekStats.js            startOfIsoWeek + current-week totals for the dashboard
   utils/hashChain.js            generateHash, addLedgerEntry, verifyLedgerChain,
                                 per-user write lock
   utils/r2Client.js             Cloudflare R2 S3 client + presigned PUT URLs
@@ -51,13 +52,14 @@ frontend/
     _layout.tsx                 Theme > I18n > Auth providers, Stack.Protected
     (auth)/                     login, register
     (app)/_layout.tsx           authenticated Stack + role screens
-    (app)/(tabs)/               index (dashboard), redeem, settings
+    (app)/(tabs)/               index (dashboard), feed, chats, settings
     (app)/log-run.tsx           modal form
+    (app)/redeem.tsx            reward catalogue (stack page, linked from Settings)
     (app)/redemptions.tsx       redemption history
     (app)/clubs/                index (discovery), new (create), [id]/index (detail), [id]/requests (approve/reject)
     (app)/events/                index (discovery), new (create), my (my registrations), [id]/index (detail)
     (app)/comments/[id].tsx      feed comments (modal)
-    (app)/track-run.tsx          live GPS tracking (modal)
+    (app)/track-run.tsx          live GPS tracking (full-screen map page)
     (app)/activities/[id].tsx    activity detail with map + splits
     (app)/achievements.tsx       earned badge grid (pull to refresh, empty state)
     (app)/profile/[id].tsx       public/own profile: bio, follow, stats, health, badges
@@ -66,7 +68,8 @@ frontend/
     (app)/my-qr.tsx              modal with the runner's QR code (encodes the user id)
     (app)/scanner.tsx            organizer QR scanner + manual id fallback
     (app)/notifications.tsx      notification inbox (unread styling, mark read / mark all)
-    (app)/chats/[chatId].tsx     E2EE chat room (optimistic send, 5s polling)
+    (app)/chats/new.tsx          start a chat: friends, new group, club rooms
+    (app)/chats/[chatId].tsx     E2EE chat room, direct or group (optimistic send, 5s polling)
   src/context/NotificationContext.tsx
                                inbox state + Socket.io subscription + push listener
   src/lib/socket.ts            Socket.io client (JWT authenticate, reconnect, auth errors)
@@ -81,6 +84,8 @@ frontend/
                                PrimaryButton, FormBanner, FooterLink — shared by auth screens
   components/BrandSplash.tsx    branded splash while the stored session is restored
   components/AlertModal.tsx     themed blocking alert (tone + icon + one dismiss button)
+  components/GlassCard.tsx      frosted surface (gradient sheen + hairline, light-only shadow)
+  components/AppTabBar.tsx      custom floating tab bar + built-in log-run action
   assets/                       bolt icon, light/dark splash marks, favicon, adaptive icon (app.json)
   src/lib/                      auth context, storage, theme palette, formatters,
                                 validation, geo, location, e2ee (chat keys,
@@ -238,17 +243,24 @@ badge can only be earned once; index `{ userId: 1, awardedAt: -1 }` for the prof
 list. `User.badges` mirrors the awarded badge ids so a profile reads in one query,
 while `UserBadge` stays the source of truth for award time and event.
 
-**Chat** — `participants` (exactly two User refs), `pairKey`, `lastMessage` →
-Message. `pairKey` is the two user ids sorted and joined with `:`, with a **unique**
-index; it is derived in a `pre('validate')` hook, so a room per pair exists exactly
-once. A unique multikey index on `participants` cannot do this — each id appears in
-many rooms, so it would allow only one chat per user. Index
-`{ participants: 1, updatedAt: -1 }` serves the inbox.
+**Chat** — `kind` (`direct` | `group` | `organization`, default `direct`,
+indexed), `participants` (User refs), `name` (group label), `organizationId` (club
+rooms), `createdBy`, `pairKey`, `lastMessage` → Message. `pairKey` is what carries
+the **unique** index, and it is derived in a `pre('validate')` hook so the kind
+decides the shape: a direct room takes exactly two participants and the sorted ids
+joined with `:`, an `organization` room takes `org:<organizationId>` (one room per
+club, however many members), a `group` room takes a random `group:<ObjectId>`. A
+unique multikey index on `participants` cannot express this — each id appears in
+many rooms, so it would allow only one chat per user. Arity is enforced per kind in
+the same hook; club rooms accept a single participant because a brand-new club has
+only its owner approved. Index `{ participants: 1, updatedAt: -1 }` serves the
+inbox.
 
 **Message** — `chatId` → Chat, `senderId` → User, `scheme` (`x25519-v1`),
 `ciphertext`, `nonce`, `senderKey` (per-message ephemeral public key),
-`wrappedKey` + `keyNonce` (the message key sealed for the sender), `readBy`.
-Index `{ chatId: 1, createdAt: 1 }` for the oldest-first thread.
+`wrappedKey` + `keyNonce` (direct rooms: the content key sealed for the peer),
+`wrappedKeys` (`{ userId, key, nonce }[]`, group rooms: one wrap per participant),
+`readBy`. Index `{ chatId: 1, createdAt: 1 }` for the oldest-first thread.
 **There is no plaintext column** — the server can neither read nor search
 messages, and a `text` payload is rejected by the API.
 
@@ -270,7 +282,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | ------------------------ | ------------- | --------- |
 | `POST /auth/register`    | public        | 201 `{ token, user }`; 409 duplicate email |
 | `POST /auth/login`       | public        | 200 `{ token, role, user }` |
-| `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt }, points, balance }` — balance is computed from the ledger |
+| `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt }, week, points, balance }` — `week` is `{ startsAt, endsAt, runs, distanceKm, timeMinutes, goalKm, progress }` for the current Monday-based UTC week (`progress` is 0..1, `null` when no goal); balance is computed from the ledger |
 | `GET /activities/recent` | any           | `{ activities }`, newest 5 |
 | `POST /activities`       | any           | 201 `{ activity (+ earnedPoints), earnedPoints, stats, points, balance }`; 400 `{ message, code }` for `Invalid run data.` (`code: invalid_data`) or a pace under 2.8 min/km (`code: impossible_pace`); optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
 | `GET /activities/:id/route` | owner or admin | `{ routeGeoJSON, splits }` only; 403 for anyone else |
@@ -313,10 +325,15 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `POST /activities/:id/comments` | any    | `{ text }` ≤ 500 chars → 201 `{ comment }` |
 | `DELETE /comments/:id`   | owner or admin | `{ success, message }`; 403 for other users |
 | `PUT /users/me/chat-key` | any          | body `{ chatPublicKey }` (base64 X25519, 44 chars); 200 on set or idempotent re-send, **409 when a different key is already registered** (replacing it would orphan existing history), 400 malformed |
-| `POST /chats`           | any           | body `{ recipientId }` → 201 when a room is created, 200 when it already existed (same `chat` shape: `{ id, participants, otherUser, lastMessage, createdAt, updatedAt }`); 400 self/invalid id, 404 unknown recipient |
-| `GET /chats`            | any           | `{ chats }` for the caller, **newest `updatedAt` first**, each with the populated `otherUser` (`username`, `avatarUrl`) and a `lastMessage` preview (`text`, `createdAt`, `senderId`) |
+| `POST /chats`           | any           | body `{ recipientId }` → 201 when a room is created, 200 when it already existed (same `chat` shape: `{ id, kind, name, participants, otherUser, participantCount, lastMessage, createdAt, updatedAt }`); 400 self/invalid id, 404 unknown recipient |
+| `GET /chats`            | any           | `{ chats }` for the caller, **newest `updatedAt` first**, each with `kind`/`name`/`participantCount`, the populated `otherUser` (`username`, `avatarUrl`, `chatPublicKey`; `null` for group rooms) and a `lastMessage` preview |
+| `GET /chats/contacts`   | any           | `{ contacts }` — users the caller **follows and who follow back**, each with `chatId` when a room already exists; the "start a conversation" list |
+| `GET /chats/organizations` | owner / manager / admin | `{ organizations }` — clubs the caller can open a room for, each with `chatId` once the room exists; 403 otherwise |
+| `POST /chats/group`     | any           | body `{ name, participantIds }` → 201 `{ chat }`; caller is added automatically, 400 for a missing name / no members / unknown ids |
+| `POST /chats/organization` | owner / manager / admin | body `{ organizationId }` → 200 `{ chat }` with the existing club room or 201 when created; participants are synced to the **current approved members** on every call, 403 unless the caller is the club's owner/manager (or global admin) |
+| `GET /chats/:chatId`    | participant   | `{ chat }` with `kind`, `name`, `participantCount` and `participants[]` (`username`, `avatarUrl`, `chatPublicKey`); 403 non-participant |
 | `GET /chats/:chatId/messages` | participant | `{ messages }` oldest first with the envelope and `sender.chatPublicKey`; 403 for a non-participant, 404 unknown chat |
-| `POST /chats/:chatId/messages` | participant | body `{ ciphertext, nonce, senderKey, wrappedKey, keyNonce, scheme? }` → 201 `{ message }`; stores the envelope, sets the chat's `lastMessage` and bumps `updatedAt`; **400 for a `text` payload** or an incomplete/oversized envelope, 403 non-participant |
+| `POST /chats/:chatId/messages` | participant | direct: body `{ ciphertext, nonce, senderKey, wrappedKey, keyNonce, scheme? }`; group: the same plus `wrappedKeys[]` (`userId`, `key`, `nonce`, each a participant) → 201 `{ message }`; stores the envelope, sets `lastMessage` and bumps `updatedAt`; **400 for a `text` payload**, an incomplete/oversized envelope, a missing wrap for a participant, or a wrap aimed at a non-participant; 403 non-participant |
 | `POST /users/device-token` | any        | body `{ deviceToken }` → `{ success, deviceToken }`; `null`/`""` clears it, 400 when shorter than 10 or longer than 4096 chars. Used for FCM push |
 | `GET /notifications`    | any           | `{ notifications, unreadCount, limit }`, newest first (`?unread=true`, `?limit=` max 100) |
 | `PUT /notifications/:id/read` | recipient | `{ notification }` with `readAt` set; 404 for someone else's notification |
@@ -459,12 +476,16 @@ a runner may publish only for a club where their approved membership is `owner`
 or `manager` (checked by `utils/organizationRoles.js`), so a plain `member` gets
 403 and a runner must pass `organizationId`.
 
-**Chats** — a room is created the first time either side opens it and reused after
-that (`POST /chats` answers 200 with the existing room, 201 when it creates one);
-only the two participants can read or post, and each message bumps the chat's
-`updatedAt` so the inbox sorts by recent activity. Everything on the wire is an
-envelope: the server stores, transports and orders ciphertext, and even the inbox
-preview is decrypted on the device.
+**Chats** — three kinds share one collection. A **direct** room is created the first
+time either side opens it and reused after that (`POST /chats` answers 200 with the
+existing room, 201 when it creates one). A **group** room is created from a name
+plus the chosen friends (`POST /chats/group`), and a **club** room from
+`POST /chats/organization` — one room per club, which only the club's owner or
+manager (or a global admin) can open, and whose participant list is re-synced to
+the current approved members on every call. Only participants can read or post, and
+each message bumps the chat's `updatedAt` so the inbox sorts by recent activity.
+Everything on the wire is an envelope: the server stores, transports and orders
+ciphertext, and even the inbox preview is decrypted on the device.
 
 **Notifications** — `sendNotification({ recipientId, type, title, body, data })`
 always writes the row first, then delivers **exactly once**: over Socket.io when the
@@ -524,16 +545,57 @@ rather than everyone rolling back. Cancelling is a soft status change to
 - **Role entry points** (`ROLE_HOME` in `src/lib/auth.tsx`):
   `runner` → `/(app)/(tabs)`, `third_party` → `/(app)/third-party-home`,
   `admin` → `/(app)/admin-home`.
-- **Tabs** — Dashboard, Feed, Messages, Redeem, Settings. Runner-only: the tabs layout
+- **Tabs** — Dashboard, Feed, Messages, Settings. Runner-only: the tabs layout
   redirects any other role to its own home, so a typed `/feed` cannot open the
-  runner experience for an admin or partner.
+  runner experience for an admin or partner. Redeem is no longer a tab: it is a stack
+  page at `(app)/redeem.tsx` (route `/redeem`, own header + back), reachable from
+  Settings → Explore and from the dashboard's quick actions.
+- **Navigation bar** — a custom `AppTabBar` (passed as the navigator's `tabBar`)
+  replaces the default bar with a floating frosted pill: 16px side margins, 10px above
+  the safe area, `GlassCard` radius 26, capped at 560px and centred on tablets. Four
+  tabs sit either side of a centre accent **+** that opens a bottom sheet with both
+  ways to record a run — *Track run* (live GPS) and *Log run* (manual, the existing
+  modal). Active tabs get an accent-soft chip, a filled icon, an accent label and the
+  spring scale animation. Press handling mirrors React Navigation
+  (`emitter.emit('tabPress')`, honour `defaultPrevented`, skip the focused tab); each
+  tab advertises `accessibilityRole="tab"` + `aria-selected`, the latter set explicitly
+  because this RN version does not map `accessibilityState.selected` onto the DOM
+  attribute. The sheet card needs `zIndex: 1` so the absolutely positioned dismiss layer
+  does not paint over it on web.
+- **Live tracking** — `(app)/track-run` is a normal pushed page (`headerShown: false`,
+  not a modal). `RouteMap` is rendered with `fill` so the map *is* the background, and
+  every control floats on top inside a `SafeAreaView` with `pointerEvents="box-none"`:
+  a glass back button, a status pill (Ready / Recording / Paused / Finished), a glass
+  stats card (timer, distance, pace, plus a *Current location* line with the live
+  lat/long and a re-centre button), the start/pause/stop controls and — once finished
+  — a scrollable splits card plus reset/save. The position comes from a one-shot
+  `getCurrentPosition()` on mount and from every GPS sample once recording, and it is
+  handed to the map: natively `showsUserLocation` draws the OS "you are here" dot and
+  `centerSignal` (a counter) re-centres via `animateToRegion`. On web
+  `RouteMap.web.tsx` draws the recorded track as an SVG polyline projected into the
+  view, with the current fix as a dot inside the same bounding box, so the route and
+  your position are visible even without `react-native-maps`.
 - **Auth** — `AuthProvider` persists token + user via `expo-secure-store`,
   with a `localStorage` fallback on web (`src/lib/storage.ts`).
 - **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a
-  mode; the override is persisted. Palette in `src/lib/theme.ts`.
+  mode; the override is persisted. Palette in `src/lib/theme.ts`. Besides the flat
+  card tokens the palette carries `glassFrom` / `glassTo` / `glassBorder`, consumed by
+  `components/GlassCard.tsx` (gradient sheen + hairline border, soft shadow in light
+  mode only). No `BlurView` anywhere: blur is unreliable on web and expensive on
+  Android.
+- **Dashboard** — `(tabs)/index` renders a frosted *This week* hero (distance,
+  runs/time, an SVG goal ring from `week.progress`, goal line or a *Set a weekly goal*
+  link, points chip), an *All time* 2×2 metric grid, a *Quick actions* 2×2 grid
+  (Events, Clubs, Redeem, Achievements, Vouchers, QR) and the recent-runs list.
+  Sections and cards fade in with `FadeIn` delays; there are no floating buttons left,
+  so the list simply ends above the nav bar.
 - **i18n** — `expo-localization` detects the device language, `i18n-js` renders;
-  `en.json` and `de.json` currently hold 541 matching keys each (14 of them for the
-  notification inbox, 4 for the anti-cheat alert).
+  `en.json` and `de.json` currently hold 589 matching keys each (14 of them for the
+  notification inbox, 4 for the anti-cheat alert, 8 for the dashboard's weekly hero and
+  quick actions, 12 for live tracking's status labels, location line and add-run sheet,
+  55 for chats including groups and club rooms). Tab labels use
+  the short `tabs.chats` / `tabs.settingsShort` keys so the slots fit at phone width in
+  both languages.
 - **Data** — all network access goes through `src/services/api.ts`
   (`request`/`getJson`/`postJson`, `ApiError` carrying `status` **and the API's
   `code`**). The base URL is `process.env.EXPO_PUBLIC_API_URL` when set, otherwise
@@ -609,7 +671,13 @@ through `PUT /users/me/chat-key`. A message is sealed with
 and XSalsa20-Poly1305, plus a second box wrapping `K` under a key derived from the
 sender's own identity pair, so the sender can re-read their history after a page
 reload. The recipient needs no extra request: `sender.chatPublicKey` travels with
-every message. The header lock opens the 60-digit safety number
+every message. A group message instead picks a random content key, wraps it once per
+participant with the same derivation (the sender wraps for itself too, so history
+stays readable), and ships the wraps as `wrappedKeys[]` — the server validates that
+each wrap belongs to a participant before storing. A member who has not opened chat
+on a device yet has no public key, so they get no wrap: the room warns
+"1 member hasn't opened chat yet" and their bubbles show the locked placeholder.
+The header lock opens the 60-digit safety number
 (`SHA512(sorted(keys))`) that both sides compare out of band — that step is what
 turns encrypted into verified. When this device has no matching key the thread
 renders `Encrypted message — can't be read on this device` instead of failing, and
@@ -619,16 +687,22 @@ sending is blocked until the recipient has published a key.
 the runner tab at `(tabs)/chats.tsx` (route `/chats`) and, because the tabs layout
 redirects non-runners, a stack twin at `(app)/messages/index.tsx` (route
 `/messages`) that the third-party home links to. It refetches on focus, so a
-returning conversation updates the preview. The room at
-`(app)/chats/[chatId].tsx` (route `/chats/:chatId`) renders plain `FlatList`
-bubbles — accent/onAccent on the right, cardMuted/text on the left — and keeps
-the thread live by polling `GET /chats/:chatId/messages` every 5 s and merging by
-id, so a send in flight is never clobbered. Sending is optimistic: the bubble is
-appended immediately, replaced by the server message on success and marked
-*Not sent — tap to retry* on failure (the API being offline leaves the text in
-place for one tap). The header title comes from the `name` query param when a
-profile opens the chat, otherwise from the inbox. *Message* on another user's
-profile calls `POST /chats` and pushes the room.
+returning conversation updates the preview; a group row shows the member count and
+decrypts its preview with the group scheme. The *New chat* header action opens
+`(app)/chats/new.tsx`: mutually-followed friends (each row opens or creates the
+direct room via `router.replace`), a *New group* form (name + member checkboxes +
+Create), and the club rooms the caller may open — with a hint instead of the list
+when they manage none. The room at `(app)/chats/[chatId].tsx` (route
+`/chats/:chatId`) renders plain `FlatList` bubbles — accent/onAccent on the right,
+cardMuted/text on the left, sender name above the first bubble of each speaker in a
+group — and keeps the thread live by polling `GET /chats/:chatId/messages` every 5 s
+and merging by id, so a send in flight is never clobbered. Sending is optimistic:
+the bubble is appended immediately, replaced by the server message on success and
+marked *Not sent — tap to retry* on failure (the API being offline leaves the text
+in place for one tap). The header title comes from the `name` query param when a
+profile opens the chat, otherwise from the inbox; for a group it shows the member
+count instead of the lock. *Message* on another user's profile calls `POST /chats`
+and pushes the room.
 
 **Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
   used by every ScrollView screen), `FadeIn` (staggered list cards) and

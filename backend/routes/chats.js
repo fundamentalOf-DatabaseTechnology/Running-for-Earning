@@ -2,10 +2,14 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Chat = require('../models/Chat');
 const Message = require('../models/Message');
+const Organization = require('../models/Organization');
+const OrganizationMember = require('../models/OrganizationMember');
 const User = require('../models/User');
 const { requireAuth } = require('../middleware/auth');
 const {
+  createGroupChat,
   findOrCreateChat,
+  findOrCreateOrganizationChat,
   isParticipant,
   toChatSummary,
   toMessagePayload
@@ -14,9 +18,17 @@ const {
 const router = express.Router();
 
 const MAX_ENVELOPE_FIELD_LENGTH = 12000;
+const MAX_GROUP_MEMBERS = 50;
 const SUPPORTED_SCHEME = 'x25519-v1';
+const POPULATE_PARTICIPANTS = { path: 'participants', select: 'username avatarUrl chatPublicKey' };
+const POPULATE_LAST_MESSAGE = {
+  path: 'lastMessage',
+  select: 'scheme ciphertext nonce senderKey wrappedKey keyNonce wrappedKeys createdAt senderId'
+};
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
+
+const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !== '';
 
 /** Loads a chat for the caller, or sends the matching 400/404/403 response. */
 async function loadChatForCaller(req, res) {
@@ -40,6 +52,125 @@ async function loadChatForCaller(req, res) {
   return chat;
 }
 
+async function respondWithChat(res, chat, viewerId, status, created) {
+  await chat.populate([POPULATE_PARTICIPANTS, POPULATE_LAST_MESSAGE]);
+
+  return res.status(status).json({
+    chat: toChatSummary(chat, viewerId),
+    created
+  });
+}
+
+/** Rejects ids that are not users, and drops the caller + duplicates. */
+async function resolveMembers(rawIds, callerId) {
+  const ids = Array.isArray(rawIds)
+    ? [...new Set(rawIds.filter(isValidId).map(String))].filter((id) => id !== String(callerId))
+    : [];
+
+  if (ids.length === 0) {
+    return { error: 'Select at least one other member' };
+  }
+
+  if (ids.length + 1 > MAX_GROUP_MEMBERS) {
+    return { error: `A chat can have at most ${MAX_GROUP_MEMBERS} members` };
+  }
+
+  const users = await User.find({ _id: { $in: ids } }).select('_id');
+
+  if (users.length !== ids.length) {
+    return { error: 'One or more members do not exist' };
+  }
+
+  return { ids };
+}
+
+// GET /api/chats/contacts — people you follow who follow you back.
+router.get('/contacts', requireAuth, async (req, res) => {
+  try {
+    const me = await User.findById(req.user._id).select('following followers').lean();
+    const followingIds = new Set((me?.following ?? []).map(String));
+    const mutualIds = (me?.followers ?? [])
+      .map(String)
+      .filter((id) => followingIds.has(id));
+
+    if (mutualIds.length === 0) {
+      return res.json({ contacts: [] });
+    }
+
+    const [contacts, directChats] = await Promise.all([
+      User.find({ _id: { $in: mutualIds } })
+        .select('username avatarUrl')
+        .sort({ username: 1 }),
+      Chat.find({
+        kind: 'direct',
+        participants: { $all: [req.user._id, ...mutualIds] }
+      }).select('participants')
+    ]);
+
+    const chatByUser = new Map();
+    for (const chat of directChats) {
+      const other = chat.participants
+        .map(String)
+        .find((participantId) => participantId !== String(req.user._id));
+      if (other) chatByUser.set(other, String(chat._id));
+    }
+
+    return res.json({
+      contacts: contacts.map((contact) => ({
+        id: String(contact._id),
+        username: contact.username,
+        avatarUrl: contact.avatarUrl ?? null,
+        chatId: chatByUser.get(String(contact._id)) ?? null
+      }))
+    });
+  } catch (err) {
+    console.error('List chat contacts error:', err);
+    return res.status(500).json({ message: 'Failed to load contacts' });
+  }
+});
+
+// GET /api/chats/organizations — clubs this user can run a chat for.
+router.get('/organizations', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.user.role === 'admin';
+    const memberships = await OrganizationMember.find({
+      userId: req.user._id,
+      status: 'approved',
+      ...(isAdmin ? {} : { orgRole: { $in: ['owner', 'manager'] } })
+    }).select('organizationId orgRole');
+
+    if (memberships.length === 0) {
+      return res.json({ organizations: [] });
+    }
+
+    const organizationIds = memberships.map((membership) => membership.organizationId);
+    const [organizations, chats] = await Promise.all([
+      Organization.find({ _id: { $in: organizationIds } }).select('name logoUrl'),
+      Chat.find({ organizationId: { $in: organizationIds } }).select('organizationId participants')
+    ]);
+
+    const chatByOrg = new Map(
+      chats.map((chat) => [String(chat.organizationId), String(chat._id)])
+    );
+    const roleByOrg = new Map(
+      memberships.map((membership) => [String(membership.organizationId), membership.orgRole])
+    );
+
+    return res.json({
+      organizations: organizations.map((organization) => ({
+        id: String(organization._id),
+        name: organization.name,
+        logoUrl: organization.logoUrl ?? null,
+        orgRole: roleByOrg.get(String(organization._id)) ?? 'member',
+        chatId: chatByOrg.get(String(organization._id)) ?? null
+      }))
+    });
+  } catch (err) {
+    console.error('List chat organizations error:', err);
+    return res.status(500).json({ message: 'Failed to load clubs' });
+  }
+});
+
 // POST /api/chats — open (or reuse) the 1-on-1 room with another user.
 router.post('/', requireAuth, async (req, res) => {
   const { recipientId } = req.body || {};
@@ -61,21 +192,96 @@ router.post('/', requireAuth, async (req, res) => {
 
     const { chat, created } = await findOrCreateChat(req.user._id, recipient._id);
 
-    await chat.populate([
-      { path: 'participants', select: 'username avatarUrl chatPublicKey' },
-      {
-        path: 'lastMessage',
-        select: 'scheme ciphertext nonce senderKey wrappedKey keyNonce createdAt senderId'
-      }
-    ]);
-
-    return res.status(created ? 201 : 200).json({
-      chat: toChatSummary(chat, req.user._id),
-      created
-    });
+    return respondWithChat(res, chat, req.user._id, created ? 201 : 200, created);
   } catch (err) {
     console.error('Open chat error:', err);
     return res.status(500).json({ message: 'Failed to open the chat' });
+  }
+});
+
+// POST /api/chats/group — start an ad-hoc group chat.
+router.post('/group', requireAuth, async (req, res) => {
+  const { name, memberIds } = req.body || {};
+  const trimmedName = typeof name === 'string' ? name.trim() : '';
+
+  if (!trimmedName) {
+    return res.status(400).json({ message: 'name is required' });
+  }
+
+  if (trimmedName.length > 60) {
+    return res.status(400).json({ message: 'name must be 60 characters or fewer' });
+  }
+
+  try {
+    const { ids, error } = await resolveMembers(memberIds, req.user._id);
+
+    if (error) {
+      return res.status(400).json({ message: error });
+    }
+
+    const chat = await createGroupChat({
+      name: trimmedName,
+      participantIds: [req.user._id, ...ids],
+      createdBy: req.user._id
+    });
+
+    return respondWithChat(res, chat, req.user._id, 201, true);
+  } catch (err) {
+    console.error('Create group chat error:', err);
+    return res.status(500).json({ message: 'Failed to create the group chat' });
+  }
+});
+
+// POST /api/chats/organization — open the club room (owners/managers only).
+router.post('/organization', requireAuth, async (req, res) => {
+  const { organizationId } = req.body || {};
+
+  if (!isValidId(organizationId)) {
+    return res.status(400).json({ message: 'organizationId must be a valid id' });
+  }
+
+  try {
+    const membership = await OrganizationMember.findOne({
+      organizationId,
+      userId: req.user._id,
+      status: 'approved'
+    }).select('orgRole');
+
+    const isAdmin = req.user.role === 'admin';
+
+    if (!isAdmin && (!membership || !['owner', 'manager'].includes(membership.orgRole))) {
+      return res
+        .status(403)
+        .json({ message: 'Only club owners or managers can start the club chat' });
+    }
+
+    const organization = await Organization.findById(organizationId).select('name');
+
+    if (!organization) {
+      return res.status(404).json({ message: 'Organization not found' });
+    }
+
+    // Everyone approved in the club joins, so membership stays in sync on every open.
+    const approved = await OrganizationMember.find({
+      organizationId,
+      status: 'approved'
+    }).select('userId');
+
+    const participantIds = [
+      ...new Set([String(req.user._id), ...approved.map((member) => String(member.userId))])
+    ];
+
+    const { chat, created } = await findOrCreateOrganizationChat({
+      organizationId,
+      name: organization.name,
+      participantIds,
+      createdBy: req.user._id
+    });
+
+    return respondWithChat(res, chat, req.user._id, created ? 201 : 200, created);
+  } catch (err) {
+    console.error('Open club chat error:', err);
+    return res.status(500).json({ message: 'Failed to open the club chat' });
   }
 });
 
@@ -84,16 +290,28 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const chats = await Chat.find({ participants: req.user._id })
       .sort({ updatedAt: -1 })
-      .populate('participants', 'username avatarUrl chatPublicKey')
-      .populate(
-        'lastMessage',
-        'scheme ciphertext nonce senderKey wrappedKey keyNonce createdAt senderId'
-      );
+      .populate(POPULATE_PARTICIPANTS)
+      .populate(POPULATE_LAST_MESSAGE);
 
     return res.json({ chats: chats.map((chat) => toChatSummary(chat, req.user._id)) });
   } catch (err) {
     console.error('List chats error:', err);
     return res.status(500).json({ message: 'Failed to load chats' });
+  }
+});
+
+// GET /api/chats/:chatId — one room's summary (title, members, last message).
+router.get('/:chatId', requireAuth, async (req, res) => {
+  try {
+    const chat = await loadChatForCaller(req, res);
+    if (!chat) return undefined;
+
+    await chat.populate([POPULATE_PARTICIPANTS, POPULATE_LAST_MESSAGE]);
+
+    return res.json({ chat: toChatSummary(chat, req.user._id) });
+  } catch (err) {
+    console.error('Get chat error:', err);
+    return res.status(500).json({ message: 'Failed to load the chat' });
   }
 });
 
@@ -117,16 +335,14 @@ router.get('/:chatId/messages', requireAuth, async (req, res) => {
 // POST /api/chats/:chatId/messages — store an encrypted message envelope.
 router.post('/:chatId/messages', requireAuth, async (req, res) => {
   const envelope = req.body || {};
-  const { scheme, ciphertext, nonce, senderKey, wrappedKey, keyNonce } = envelope;
+  const { scheme, ciphertext, nonce, senderKey, wrappedKey, keyNonce, wrappedKeys } = envelope;
 
   if (scheme !== undefined && scheme !== SUPPORTED_SCHEME) {
     return res.status(400).json({ message: `scheme must be "${SUPPORTED_SCHEME}"` });
   }
 
-  const fields = { ciphertext, nonce, senderKey, wrappedKey, keyNonce };
-  const missing = Object.keys(fields).filter(
-    (key) => typeof fields[key] !== 'string' || fields[key].trim() === ''
-  );
+  const required = { ciphertext, nonce, senderKey };
+  const missing = Object.keys(required).filter((key) => !isNonEmptyString(required[key]));
 
   if (missing.length > 0) {
     return res.status(400).json({
@@ -134,8 +350,8 @@ router.post('/:chatId/messages', requireAuth, async (req, res) => {
     });
   }
 
-  const tooLong = Object.keys(fields).filter(
-    (key) => fields[key].length > MAX_ENVELOPE_FIELD_LENGTH
+  const tooLong = Object.keys(required).filter(
+    (key) => required[key].length > MAX_ENVELOPE_FIELD_LENGTH
   );
 
   if (tooLong.length > 0) {
@@ -148,6 +364,55 @@ router.post('/:chatId/messages', requireAuth, async (req, res) => {
     const chat = await loadChatForCaller(req, res);
     if (!chat) return undefined;
 
+    const isDirect = (chat.kind ?? 'direct') === 'direct';
+    const wraps = Array.isArray(wrappedKeys) ? wrappedKeys : [];
+
+    let keyEntries = [];
+
+    if (isDirect) {
+      if (!isNonEmptyString(wrappedKey) || !isNonEmptyString(keyNonce)) {
+        return res
+          .status(400)
+          .json({ message: 'Encrypted message envelope incomplete: wrappedKey, keyNonce' });
+      }
+
+      if (wrappedKey.length > MAX_ENVELOPE_FIELD_LENGTH || keyNonce.length > MAX_ENVELOPE_FIELD_LENGTH) {
+        return res
+          .status(400)
+          .json({ message: 'Encrypted message envelope too large: wrappedKey, keyNonce' });
+      }
+    } else {
+      if (wraps.length === 0) {
+        return res
+          .status(400)
+          .json({ message: 'Encrypted message envelope incomplete: wrappedKeys' });
+      }
+
+      const participantIds = new Set((chat.participants ?? []).map(String));
+      const invalid = wraps.some(
+        (entry) =>
+          !entry ||
+          !isValidId(entry.userId) ||
+          !participantIds.has(String(entry.userId)) ||
+          !isNonEmptyString(entry.key) ||
+          !isNonEmptyString(entry.nonce) ||
+          entry.key.length > MAX_ENVELOPE_FIELD_LENGTH ||
+          entry.nonce.length > MAX_ENVELOPE_FIELD_LENGTH
+      );
+
+      if (invalid) {
+        return res.status(400).json({
+          message: 'wrappedKeys must hold a sealed key for participants of this chat'
+        });
+      }
+
+      keyEntries = wraps.map((entry) => ({
+        userId: entry.userId,
+        key: entry.key.trim(),
+        nonce: entry.nonce.trim()
+      }));
+    }
+
     const message = await Message.create({
       chatId: chat._id,
       senderId: req.user._id,
@@ -155,8 +420,9 @@ router.post('/:chatId/messages', requireAuth, async (req, res) => {
       ciphertext: ciphertext.trim(),
       nonce: nonce.trim(),
       senderKey: senderKey.trim(),
-      wrappedKey: wrappedKey.trim(),
-      keyNonce: keyNonce.trim(),
+      wrappedKey: isDirect ? wrappedKey.trim() : null,
+      keyNonce: isDirect ? keyNonce.trim() : null,
+      wrappedKeys: keyEntries,
       // The sender has obviously seen their own message.
       readBy: [req.user._id]
     });

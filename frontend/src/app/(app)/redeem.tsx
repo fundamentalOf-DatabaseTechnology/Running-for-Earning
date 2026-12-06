@@ -164,7 +164,7 @@ export default function RedeemScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['bottom']}>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={colors.accent} />
           <Text style={[styles.centeredText, { color: colors.muted }]}>{t('redeem.loading')}</Text>
@@ -175,7 +175,7 @@ export default function RedeemScreen() {
 
   if (error && products.length === 0) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['bottom']}>
         <View style={styles.centered}>
           <View style={[styles.errorIcon, { backgroundColor: colors.dangerSoft }]}>
             <Ionicons name="cloud-offline-outline" size={28} color={colors.danger} />
@@ -199,7 +199,7 @@ export default function RedeemScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['bottom']}>
       <PageFadeIn>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -214,7 +214,6 @@ export default function RedeemScreen() {
         }
       >
         <View style={styles.headerRow}>
-          <Text style={[styles.screenTitle, { color: colors.text }]}>{t('redeem.title')}</Text>
           <Pressable
             style={({ pressed }) => [styles.historyButton, pressed && styles.pressed]}
             onPress={() => router.push('/(app)/redemptions')}
@@ -415,12 +414,7 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  screenTitle: {
-    fontSize: 26,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    justifyContent: 'flex-end',
   },
   historyButton: {
     flexDirection: 'row',

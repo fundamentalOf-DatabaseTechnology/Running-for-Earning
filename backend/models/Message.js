@@ -1,5 +1,25 @@
 const mongoose = require('mongoose');
 
+const wrappedKeySchema = new mongoose.Schema(
+  {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
+    },
+    // The per-message content key, sealed to this participant's identity key.
+    key: {
+      type: String,
+      required: true
+    },
+    nonce: {
+      type: String,
+      required: true
+    }
+  },
+  { _id: false }
+);
+
 const messageSchema = new mongoose.Schema(
   {
     chatId: {
@@ -16,11 +36,11 @@ const messageSchema = new mongoose.Schema(
     },
     // Messages are stored as opaque ciphertext: the server never sees plaintext.
     // Envelope produced by frontend/src/lib/e2ee.ts:
-    //   K          = SHA256(DH(senderIdentity, recipientIdentity) ||
-    //                       DH(ephemeral, recipientIdentity))
-    //   ciphertext = XSalsa20-Poly1305(K, nonce, plaintext)
-    //   wrappedKey = XSalsa20-Poly1305(SHA256(DH(senderIdentity, senderIdentity)),
-    //                                  keyNonce, K)   <- the sender's own copy
+    //   direct: K = SHA512(DH(senderIdentity, recipientIdentity) ||
+    //                      DH(ephemeral, recipientIdentity))[0..32]
+    //           wrappedKey = K sealed to the sender's own identity key
+    //   group:  K is random per message and wrapped once per participant in
+    //           `wrappedKeys`, each under the same static+ephemeral DH scheme.
     scheme: {
       type: String,
       enum: ['x25519-v1'],
@@ -40,14 +60,19 @@ const messageSchema = new mongoose.Schema(
       type: String,
       required: true
     },
-    // The message key sealed for the sender so they can re-read their history.
+    // Direct chats: the message key sealed for the sender's own log.
     wrappedKey: {
       type: String,
-      required: true
+      default: null
     },
     keyNonce: {
       type: String,
-      required: true
+      default: null
+    },
+    // Groups and club chats: one sealed copy of the content key per participant.
+    wrappedKeys: {
+      type: [wrappedKeySchema],
+      default: []
     },
     readBy: [
       {

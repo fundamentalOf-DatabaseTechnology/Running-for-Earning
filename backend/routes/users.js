@@ -4,6 +4,7 @@ const Activity = require('../models/Activity');
 const User = require('../models/User');
 const UserBadge = require('../models/UserBadge');
 const { getBalance } = require('../utils/ledger');
+const { getWeekProgress } = require('../utils/weekStats');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -62,6 +63,7 @@ router.get('/me/stats', requireAuth, async (req, res) => {
     ]);
 
     const balance = await getBalance(req.user._id);
+    const week = await getWeekProgress(req.user._id, req.user.healthProfile?.weeklyGoalKm);
 
     const stats = {
       totalRuns: aggregation?.totalRuns ?? 0,
@@ -73,6 +75,7 @@ router.get('/me/stats', requireAuth, async (req, res) => {
     return res.json({
       user: req.user.toJSON(),
       stats,
+      week,
       points: balance,
       balance
     });

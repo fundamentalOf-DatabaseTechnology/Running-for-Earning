@@ -40,6 +40,7 @@ export default function AppLayout() {
       <Stack.Screen name="admin/users" options={{ title: t('admin.usersTitle') }} />
       <Stack.Screen name="third-party-home" options={{ title: t('products.title') }} />
       <Stack.Screen name="redemptions" options={{ title: t('redemptions.title') }} />
+      <Stack.Screen name="redeem" options={{ title: t('redeem.title') }} />
       <Stack.Screen
         name="log-run"
         options={{ title: t('logRun.title'), presentation: 'modal', animation: 'slide_from_bottom' }}
@@ -64,7 +65,7 @@ export default function AppLayout() {
       />
       <Stack.Screen
         name="track-run"
-        options={{ title: t('track.title'), presentation: 'modal', animation: 'slide_from_bottom' }}
+        options={{ title: t('track.title'), headerShown: false, animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="activities/[id]" options={{ title: t('activity.title') }} />
       <Stack.Screen name="achievements" options={{ title: t('achievements.title') }} />
@@ -78,6 +79,7 @@ export default function AppLayout() {
       />
       <Stack.Screen name="profile/connections" options={{ title: t('profile.followers') }} />
       <Stack.Screen name="messages/index" options={{ title: t('chats.title') }} />
+      <Stack.Screen name="chats/new" options={{ title: t('chats.newChat') }} />
       <Stack.Screen name="chats/[chatId]" options={{ title: t('chats.title') }} />
       <Stack.Screen name="my-qr" options={{ title: t('myQr.title'), presentation: 'modal', animation: 'slide_from_bottom' }} />
       <Stack.Screen name="scanner" options={{ title: t('scanner.title') }} />

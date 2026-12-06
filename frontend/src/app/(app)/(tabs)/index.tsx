@@ -12,12 +12,14 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle } from 'react-native-svg';
 
+import { FadeIn, PageFadeIn, PressableScale } from '@/components/animations';
+import { GlassCard } from '@/components/GlassCard';
+import { useNotifications } from '@/context/NotificationContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
-import { useNotifications } from '@/context/NotificationContext';
-import { PageFadeIn, PressableScale } from '@/components/animations';
 import { formatDistance, formatDuration, formatPace, formatRunDate } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import {
@@ -25,6 +27,7 @@ import {
   fetchRunnerStats,
   type RecentActivity,
   type RunnerStats,
+  type WeekProgress,
 } from '@/services/api';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
@@ -35,6 +38,11 @@ const EMPTY_STATS: RunnerStats = {
   totalTimeMinutes: 0,
 };
 
+const RING_SIZE = 84;
+const RING_STROKE = 8;
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
 export default function RunnerDashboardScreen() {
   const { user, token } = useAuth();
   const { colors } = useTheme();
@@ -42,6 +50,7 @@ export default function RunnerDashboardScreen() {
   const { unreadCount } = useNotifications();
 
   const [stats, setStats] = useState<RunnerStats | null>(null);
+  const [week, setWeek] = useState<WeekProgress | null>(null);
   const [points, setPoints] = useState(0);
   const [activities, setActivities] = useState<RecentActivity[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -49,8 +58,7 @@ export default function RunnerDashboardScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchDashboard = useCallback(
-    () =>
-      Promise.all([fetchRunnerStats(token), fetchRecentActivities(token)]),
+    () => Promise.all([fetchRunnerStats(token), fetchRecentActivities(token)]),
     [token]
   );
 
@@ -64,6 +72,7 @@ export default function RunnerDashboardScreen() {
         .then(([statsResponse, recent]) => {
           if (!active) return;
           setStats(statsResponse.stats);
+          setWeek(statsResponse.week ?? null);
           setPoints(statsResponse.points);
           setActivities(recent);
           setError(null);
@@ -96,6 +105,7 @@ export default function RunnerDashboardScreen() {
       try {
         const [statsResponse, recent] = await fetchDashboard();
         setStats(statsResponse.stats);
+        setWeek(statsResponse.week ?? null);
         setPoints(statsResponse.points);
         setActivities(recent);
       } catch (err) {
@@ -131,7 +141,7 @@ export default function RunnerDashboardScreen() {
           label: t('dashboard.stats.avgPace'),
           value: hasDistance
             ? formatPace((summary.totalTimeMinutes * 60) / summary.totalDistanceKm)
-            : '–',
+            : '-',
           icon: 'speedometer-outline',
         },
         {
@@ -143,6 +153,25 @@ export default function RunnerDashboardScreen() {
       ],
       [t, summary, hasDistance]
     );
+
+  const quickActions: { key: string; label: string; icon: IoniconName; href: string }[] = [
+    { key: 'events', label: t('events.title'), icon: 'calendar-outline', href: '/(app)/events' },
+    { key: 'clubs', label: t('clubs.title'), icon: 'people-outline', href: '/(app)/clubs' },
+    { key: 'redeem', label: t('redeem.title'), icon: 'gift-outline', href: '/(app)/redeem' },
+    {
+      key: 'achievements',
+      label: t('achievements.title'),
+      icon: 'ribbon-outline',
+      href: '/(app)/achievements',
+    },
+    {
+      key: 'redemptions',
+      label: t('dashboard.vouchers'),
+      icon: 'receipt-outline',
+      href: '/(app)/redemptions',
+    },
+    { key: 'qr', label: t('myQr.button'), icon: 'qr-code-outline', href: '/(app)/my-qr' },
+  ];
 
   if (isLoading) {
     return (
@@ -189,228 +218,293 @@ export default function RunnerDashboardScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <PageFadeIn>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={() => load('refresh')}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-          />
-        }
-      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={() => load('refresh')}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+            />
+          }
+        >
           <View style={styles.headerRow}>
-          <Text style={[styles.greeting, styles.greetingFlex, { color: colors.text }]} numberOfLines={1}>
-            {t('dashboard.greeting', { name: user?.username ?? '' })}
-          </Text>
-          <PressableScale
-            scaleTo={0.92}
-            style={[
-              styles.bellButton,
-              { backgroundColor: colors.accentSoft, borderColor: colors.border },
-            ]}
-            onPress={() => router.push('/(app)/notifications')}
-            accessibilityRole="button"
-            accessibilityLabel={
-              unreadCount > 0
-                ? t('notifications.bellWithCount', { count: unreadCount })
-                : t('notifications.title')
-            }
-          >
-            <Ionicons name="notifications-outline" size={19} color={colors.accent} />
-            {unreadCount > 0 ? (
-              <View style={[styles.bellBadge, { backgroundColor: colors.danger }]}>
-                <Text style={styles.bellBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
-              </View>
-            ) : null}
-          </PressableScale>
-          <PressableScale
-            scaleTo={0.92}
-            style={[
-              styles.avatarButton,
-              { backgroundColor: colors.accentSoft, borderColor: colors.border },
-            ]}
-            onPress={() => router.push(`/(app)/profile/${user?.id ?? user?._id ?? ''}`)}
-            accessibilityRole="button"
-            accessibilityLabel={t('dashboard.myProfile')}
-          >
-            {user?.avatarUrl ? (
-              <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
-            ) : (
-              <Text style={[styles.avatarInitial, { color: colors.accent }]}>
-                {(user?.username ?? '?').slice(0, 1).toUpperCase()}
+            <View style={styles.headerText}>
+              <Text style={[styles.greeting, { color: colors.text }]} numberOfLines={1}>
+                {t('dashboard.greeting', { name: user?.username ?? '' })}
               </Text>
-            )}
-          </PressableScale>
-          <View
-            style={[styles.pointsBadge, { backgroundColor: colors.accentSoft }]}
-            accessibilityLabel={`${points} ${t('dashboard.points')}`}
-          >
-            <Ionicons name="star" size={16} color={colors.accent} />
-            <View>
-              <Text style={[styles.pointsValue, { color: colors.accent }]}>{points}</Text>
-              <Text style={[styles.pointsLabel, { color: colors.accent }]}>
-                {t('dashboard.points')}
+              <Text style={[styles.subtitle, { color: colors.muted }]} numberOfLines={1}>
+                {t('dashboard.subtitle')}
               </Text>
             </View>
-          </View>
-        </View>
-        <Text style={[styles.subtitle, { color: colors.muted }]}>
-          {t('dashboard.subtitle')}
-        </Text>
 
-        <View style={styles.statGrid}>
-          {statCards.map((stat) => (
-            <View
-              key={stat.key}
-              style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            <PressableScale
+              scaleTo={0.92}
+              style={[
+                styles.circleButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+              onPress={() => router.push('/(app)/notifications')}
+              accessibilityRole="button"
+              accessibilityLabel={
+                unreadCount > 0
+                  ? t('notifications.bellWithCount', { count: unreadCount })
+                  : t('notifications.title')
+              }
             >
-              <View style={[styles.statIcon, { backgroundColor: colors.accentSoft }]}>
-                <Ionicons name={stat.icon} size={18} color={colors.accent} />
-              </View>
-              <Text style={[styles.statValue, { color: colors.text }]}>{stat.value}</Text>
-              <Text style={[styles.statLabel, { color: colors.muted }]}>{stat.label}</Text>
+              <Ionicons name="notifications-outline" size={19} color={colors.text} />
+              {unreadCount > 0 ? (
+                <View style={[styles.bellBadge, { backgroundColor: colors.danger }]}>
+                  <Text style={styles.bellBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+                </View>
+              ) : null}
+            </PressableScale>
+
+            <PressableScale
+              scaleTo={0.92}
+              style={[
+                styles.circleButton,
+                { backgroundColor: colors.accentSoft, borderColor: colors.border },
+              ]}
+              onPress={() => router.push(`/(app)/profile/${user?.id ?? user?._id ?? ''}`)}
+              accessibilityRole="button"
+              accessibilityLabel={t('dashboard.myProfile')}
+            >
+              {user?.avatarUrl ? (
+                <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
+              ) : (
+                <Text style={[styles.avatarInitial, { color: colors.accent }]}>
+                  {(user?.username ?? '?').slice(0, 1).toUpperCase()}
+                </Text>
+              )}
+            </PressableScale>
+          </View>
+
+          <FadeIn delay={40}>
+            <WeekHero
+              week={week}
+              points={points}
+              colors={colors}
+              onSetGoal={() => router.push('/(app)/profile/edit')}
+            />
+          </FadeIn>
+
+          {error ? (
+            <View style={[styles.inlineError, { backgroundColor: colors.dangerSoft }]}>
+              <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
+              <Text style={[styles.inlineErrorText, { color: colors.danger }]}>{error}</Text>
             </View>
-          ))}
-        </View>
+          ) : null}
 
-        {error ? (
-          <View style={[styles.inlineError, { backgroundColor: colors.dangerSoft }]}>
-            <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
-            <Text style={[styles.inlineErrorText, { color: colors.danger }]}>{error}</Text>
-          </View>
-        ) : null}
-
-        <PressableScale
-          style={({ pressed }) => [
-            styles.clubsCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-            pressed && styles.pressed,
-          ]}
-          onPress={() => router.push('/(app)/events')}
-          accessibilityRole="button"
-        >
-          <View style={[styles.clubsIcon, { backgroundColor: colors.accentSoft }]}>
-            <Ionicons name="calendar-outline" size={20} color={colors.accent} />
-          </View>
-          <View style={styles.clubsText}>
-            <Text style={[styles.clubsTitle, { color: colors.text }]}>{t('events.title')}</Text>
-            <Text style={[styles.clubsSubtitle, { color: colors.muted }]}>
-              {t('events.emptyHint')}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </PressableScale>
-
-        <PressableScale
-          style={({ pressed }) => [
-            styles.clubsCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-            pressed && styles.pressed,
-          ]}
-          onPress={() => router.push('/(app)/clubs')}
-          accessibilityRole="button"
-        >
-          <View style={[styles.clubsIcon, { backgroundColor: colors.accentSoft }]}>
-            <Ionicons name="people-outline" size={20} color={colors.accent} />
-          </View>
-          <View style={styles.clubsText}>
-            <Text style={[styles.clubsTitle, { color: colors.text }]}>{t('clubs.title')}</Text>
-            <Text style={[styles.clubsSubtitle, { color: colors.muted }]}>{t('clubs.discover')}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </PressableScale>
-
-        <View style={styles.actionRow}>
-          <PressableScale
-            scaleTo={0.95}
-            style={({ pressed }) => [
-              styles.actionTile,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}
-            onPress={() => router.push('/(app)/achievements')}
-            accessibilityRole="button"
-          >
-            <View style={[styles.actionIcon, { backgroundColor: colors.accentSoft }]}>
-              <Ionicons name="ribbon-outline" size={19} color={colors.accent} />
-            </View>
-            <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>
-              {t('achievements.title')}
-            </Text>
-          </PressableScale>
-
-          <PressableScale
-            scaleTo={0.95}
-            style={({ pressed }) => [
-              styles.actionTile,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}
-            onPress={() => router.push('/(app)/my-qr')}
-            accessibilityRole="button"
-          >
-            <View style={[styles.actionIcon, { backgroundColor: colors.accentSoft }]}>
-              <Ionicons name="qr-code-outline" size={19} color={colors.accent} />
-            </View>
-            <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={1}>
-              {t('myQr.button')}
-            </Text>
-          </PressableScale>
-        </View>
-
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          {t('dashboard.recentRuns')}
-        </Text>
-
-        {activities.length === 0 ? (
-          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.emptyText, { color: colors.muted }]}>
-              {t('dashboard.emptyRuns')}
-            </Text>
-          </View>
-        ) : (
-          activities.map((activity) => (
-            <RunRow key={activity._id} activity={activity} colors={colors} />
-          ))
-        )}
-      </ScrollView>
-      </PageFadeIn>
-
-      <View style={styles.fabColumn}>
-        <PressableScale
-          style={({ pressed }) => [
-            styles.fabSecondary,
-            { backgroundColor: colors.card, borderColor: colors.border },
-            pressed && styles.pressed,
-          ]}
-          onPress={() => router.push('/(app)/track-run')}
-          accessibilityRole="button"
-          accessibilityLabel={t('track.title')}
-        >
-          <Ionicons name="navigate" size={18} color={colors.accent} />
-          <Text style={[styles.fabSecondaryText, { color: colors.accent }]}>
-            {t('track.start')}
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {t('dashboard.allTime')}
           </Text>
-        </PressableScale>
 
-        <PressableScale
-          style={({ pressed }) => [
-            styles.fab,
-            { backgroundColor: colors.accent, shadowColor: colors.shadow },
-            pressed && styles.pressed,
-          ]}
-          onPress={() => router.push('/(app)/log-run')}
-          accessibilityRole="button"
-          accessibilityLabel={t('dashboard.logRun')}
-        >
-          <Ionicons name="add" size={22} color={colors.onAccent} />
-          <Text style={[styles.fabText, { color: colors.onAccent }]}>{t('dashboard.logRun')}</Text>
-        </PressableScale>
-      </View>
+          <View style={styles.grid}>
+            {statCards.map((stat, index) => (
+              <FadeIn key={stat.key} delay={80 + index * 45} style={styles.gridCell}>
+                <View
+                  style={[
+                    styles.metricCard,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <View style={[styles.metricIcon, { backgroundColor: colors.accentSoft }]}>
+                    <Ionicons name={stat.icon} size={17} color={colors.accent} />
+                  </View>
+                  <View style={styles.metricText}>
+                    <Text style={[styles.metricValue, { color: colors.text }]} numberOfLines={1}>
+                      {stat.value}
+                    </Text>
+                    <Text style={[styles.metricLabel, { color: colors.muted }]} numberOfLines={1}>
+                      {stat.label}
+                    </Text>
+                  </View>
+                </View>
+              </FadeIn>
+            ))}
+          </View>
+
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {t('dashboard.quickActions')}
+          </Text>
+
+          <View style={styles.grid}>
+            {quickActions.map((action, index) => (
+              <FadeIn key={action.key} delay={120 + index * 45} style={styles.gridCell}>
+                <PressableScale
+                  scaleTo={0.96}
+                  style={({ pressed }) => [
+                    styles.actionCard,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => router.push(action.href as never)}
+                  accessibilityRole="button"
+                >
+                  <View style={[styles.actionIcon, { backgroundColor: colors.accentSoft }]}>
+                    <Ionicons name={action.icon} size={19} color={colors.accent} />
+                  </View>
+                  <Text style={[styles.actionLabel, { color: colors.text }]} numberOfLines={1}>
+                    {action.label}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={15} color={colors.muted} />
+                </PressableScale>
+              </FadeIn>
+            ))}
+          </View>
+
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {t('dashboard.recentRuns')}
+          </Text>
+
+          {activities.length === 0 ? (
+            <View
+              style={[
+                styles.emptyCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <View style={[styles.emptyIcon, { backgroundColor: colors.accentSoft }]}>
+                <Ionicons name="walk-outline" size={22} color={colors.accent} />
+              </View>
+              <Text style={[styles.emptyText, { color: colors.muted }]}>
+                {t('dashboard.emptyRuns')}
+              </Text>
+            </View>
+          ) : (
+            activities.map((activity, index) => (
+              <FadeIn key={activity._id} delay={index * 45}>
+                <RunRow activity={activity} colors={colors} />
+              </FadeIn>
+            ))
+          )}
+        </ScrollView>
+      </PageFadeIn>
     </SafeAreaView>
+  );
+}
+
+type WeekHeroProps = {
+  week: WeekProgress | null;
+  points: number;
+  colors: ThemeColors;
+  onSetGoal: () => void;
+};
+
+/** Frosted "this week" card: distance, goal ring and the points balance. */
+function WeekHero({ week, points, colors, onSetGoal }: WeekHeroProps) {
+  const { t } = useI18n();
+
+  const distanceKm = week?.distanceKm ?? 0;
+  const runs = week?.runs ?? 0;
+  const goalKm = week?.goalKm ?? 0;
+  const progress = week?.progress ?? null;
+  const goalReached = progress !== null && progress >= 1;
+
+  return (
+    <GlassCard style={styles.hero} contentStyle={styles.heroContent}>
+      <View style={styles.heroTop}>
+        <View style={styles.heroText}>
+          <Text style={[styles.overline, { color: colors.accent }]}>
+            {t('dashboard.weekLabel')}
+          </Text>
+          <View style={styles.heroValueRow}>
+            <Text style={[styles.heroValue, { color: colors.text }]}>
+              {formatDistance(distanceKm)}
+            </Text>
+            <Text style={[styles.heroUnit, { color: colors.muted }]}>
+              {t('dashboard.units.km')}
+            </Text>
+          </View>
+          <Text style={[styles.heroMeta, { color: colors.muted }]}>
+            {t('dashboard.weekMeta', {
+              count: runs,
+              time: formatDuration((week?.timeMinutes ?? 0) * 60),
+            })}
+          </Text>
+        </View>
+
+        {progress !== null ? (
+          <ProgressRing progress={progress} colors={colors} />
+        ) : (
+          <View style={[styles.ringEmpty, { borderColor: colors.glassBorder }]}>
+            <Ionicons name="flag-outline" size={22} color={colors.accent} />
+          </View>
+        )}
+      </View>
+
+      <View style={[styles.heroDivider, { backgroundColor: colors.glassBorder }]} />
+
+      <View style={styles.heroFooter}>
+        {goalKm > 0 ? (
+          <Text
+            style={[styles.heroGoal, { color: goalReached ? colors.accent : colors.muted }]}
+            numberOfLines={2}
+          >
+            {goalReached
+              ? t('dashboard.weekGoalReached')
+              : t('dashboard.weekGoalLine', {
+                  done: formatDistance(distanceKm),
+                  goal: formatDistance(goalKm),
+                })}
+          </Text>
+        ) : (
+          <Pressable onPress={onSetGoal} accessibilityRole="button" style={styles.heroGoalLink}>
+            <Ionicons name="add-circle-outline" size={15} color={colors.accent} />
+            <Text style={[styles.heroGoal, { color: colors.accent }]}>
+              {t('dashboard.weekNoGoal')}
+            </Text>
+          </Pressable>
+        )}
+
+        <View style={[styles.pointsChip, { backgroundColor: colors.accentSoft }]}>
+          <Ionicons name="star" size={13} color={colors.accent} />
+          <Text style={[styles.pointsValue, { color: colors.accent }]}>{points}</Text>
+          <Text style={[styles.pointsLabel, { color: colors.accent }]}>
+            {t('dashboard.points')}
+          </Text>
+        </View>
+      </View>
+    </GlassCard>
+  );
+}
+
+function ProgressRing({ progress, colors }: { progress: number; colors: ThemeColors }) {
+  const clamped = Math.max(0, Math.min(1, progress));
+
+  return (
+    <View style={styles.ringWrap}>
+      <Svg width={RING_SIZE} height={RING_SIZE}>
+        <Circle
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          stroke={colors.glassBorder}
+          strokeWidth={RING_STROKE}
+          fill="none"
+        />
+        <Circle
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          stroke={colors.accent}
+          strokeWidth={RING_STROKE}
+          strokeLinecap="round"
+          strokeDasharray={`${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
+          strokeDashoffset={RING_CIRCUMFERENCE * (1 - clamped)}
+          transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+          fill="none"
+        />
+      </Svg>
+      <View style={styles.ringCenter} pointerEvents="none">
+        <Text style={[styles.ringValue, { color: colors.text }]}>
+          {Math.round(clamped * 100)}%
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -426,7 +520,7 @@ function RunRow({ activity, colors }: RunRowProps) {
     activity.averagePace ||
     (activity.distanceKm > 0
       ? formatPace((activity.durationMinutes * 60) / activity.distanceKm)
-      : '–');
+      : '-');
 
   return (
     <PressableScale
@@ -443,20 +537,20 @@ function RunRow({ activity, colors }: RunRowProps) {
       </View>
 
       <View style={styles.runInfo}>
-        <Text style={[styles.runDate, { color: colors.text }]}>
+        <Text style={[styles.runDate, { color: colors.text }]} numberOfLines={1}>
           {formatRunDate(activity.createdAt, language)}
         </Text>
         <Text style={[styles.runMeta, { color: colors.muted }]}>
-          {`${formatDistance(activity.distanceKm)} km · ${formatDuration(
-            activity.durationMinutes * 60
-          )}`}
+          {formatDuration(activity.durationMinutes * 60)}
         </Text>
       </View>
 
-      <View style={styles.runPace}>
-        <Text style={[styles.runPaceValue, { color: colors.text }]}>{pace}</Text>
-        <Text style={[styles.runPaceUnit, { color: colors.muted }]}>
-          {t('dashboard.units.minPerKm')}
+      <View style={styles.runRight}>
+        <Text style={[styles.runDistance, { color: colors.text }]}>
+          {`${formatDistance(activity.distanceKm)} ${t('dashboard.units.km')}`}
+        </Text>
+        <Text style={[styles.runPace, { color: colors.muted }]}>
+          {`${pace} ${t('dashboard.units.minPerKm')}`}
         </Text>
       </View>
     </PressableScale>
@@ -492,52 +586,63 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   retryButton: {
-    borderRadius: 10,
+    borderRadius: 13,
     paddingVertical: 12,
     paddingHorizontal: 28,
     marginTop: 20,
   },
   retryText: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.85,
   },
   content: {
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 108,
+    paddingTop: 12,
+    paddingBottom: 32,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
+    marginBottom: 20,
   },
-  greetingFlex: {
+  headerText: {
     flex: 1,
+    paddingRight: 4,
   },
-  avatarButton: {
-    width: 38,
-    height: 38,
+  greeting: {
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    fontSize: 14,
+    marginTop: 2,
+  },
+  circleButton: {
+    width: 40,
+    height: 40,
     borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  bellButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 999,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarInitial: {
+    fontSize: 16,
+    fontWeight: '800',
   },
   bellBadge: {
     position: 'absolute',
-    top: -3,
-    right: -3,
+    top: -2,
+    right: -2,
     minWidth: 17,
     height: 17,
     borderRadius: 999,
@@ -550,105 +655,114 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#ffffff',
   },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
+  hero: {
+    marginBottom: 8,
   },
-  avatarInitial: {
-    fontSize: 16,
-    fontWeight: '800',
-  },  pointsBadge: {
+  heroContent: {
+    padding: 18,
+  },
+  heroTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    borderRadius: 16,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    gap: 16,
+  },
+  heroText: {
+    flex: 1,
+  },
+  overline: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  heroValueRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+    marginTop: 6,
+  },
+  heroValue: {
+    fontSize: 34,
+    fontWeight: '700',
+    lineHeight: 38,
+    letterSpacing: -0.8,
+  },
+  heroUnit: {
+    fontSize: 15,
+    fontWeight: '600',
+    paddingBottom: 6,
+  },
+  heroMeta: {
+    fontSize: 13,
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  ringWrap: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringCenter: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringValue: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  ringEmpty: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroDivider: {
+    height: 1,
+    marginVertical: 14,
+  },
+  heroFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  heroGoal: {
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
+    lineHeight: 18,
+  },
+  heroGoalLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  pointsChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
   },
   pointsValue: {
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
-    lineHeight: 20,
   },
   pointsLabel: {
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  fabColumn: {
-    position: 'absolute',
-    right: 20,
-    bottom: 20,
-    alignItems: 'flex-end',
-    gap: 10,
-  },
-  fab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 999,
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  fabSecondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 16,
-  },
-  fabSecondaryText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  fabText: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  greeting: {
-    fontSize: 26,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  subtitle: {
-    fontSize: 14,
-    marginTop: 4,
-    marginBottom: 20,
-  },
-  statGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  statCard: {
-    flexGrow: 1,
-    flexBasis: '46%',
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 16,
-  },
-  statIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  statValue: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  statLabel: {
-    fontSize: 12,
-    marginTop: 2,
+    letterSpacing: 0.4,
   },
   inlineError: {
     flexDirection: 'row',
@@ -656,53 +770,60 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: 12,
     padding: 12,
-    marginTop: 16,
+    marginTop: 12,
   },
   inlineErrorText: {
     flex: 1,
     fontSize: 13,
   },
-  clubsCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-    marginTop: 20,
-  },
-  clubsIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clubsText: {
-    flex: 1,
-  },
-  clubsTitle: {
-    fontSize: 15,
+  sectionTitle: {
+    fontSize: 18,
     fontWeight: '700',
+    marginTop: 24,
+    marginBottom: 12,
   },
-  clubsSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  actionRow: {
+  grid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 12,
-    marginTop: 4,
   },
-  actionTile: {
-    flex: 1,
+  gridCell: {
+    flexGrow: 1,
+    flexBasis: '45%',
+  },
+  metricCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    padding: 12,
+  },
+  metricIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metricText: {
+    flex: 1,
+  },
+  metricValue: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  metricLabel: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  actionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 12,
   },
   actionIcon: {
     width: 34,
@@ -711,22 +832,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionText: {
-    fontSize: 13,
+  actionLabel: {
+    flex: 1,
+    fontSize: 14,
     fontWeight: '600',
-    flexShrink: 1,
-  },  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginTop: 28,
-    marginBottom: 12,
   },
   runCard: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 16,
     borderWidth: 1,
-    padding: 14,
+    padding: 12,
     marginBottom: 10,
     gap: 12,
   },
@@ -745,27 +861,37 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   runMeta: {
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
-  runPace: {
+  runRight: {
     alignItems: 'flex-end',
   },
-  runPaceValue: {
+  runDistance: {
     fontSize: 15,
     fontWeight: '700',
   },
-  runPaceUnit: {
+  runPace: {
     fontSize: 11,
+    marginTop: 2,
   },
   emptyCard: {
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 20,
     alignItems: 'center',
+    gap: 10,
+  },
+  emptyIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyText: {
     fontSize: 14,
     textAlign: 'center',
+    lineHeight: 20,
   },
 });

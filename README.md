@@ -13,15 +13,21 @@ clubs, events, a social feed, and an admin back office.
 
 **Runner**
 - Log a run manually or track it live with GPS (`expo-location`), with distance,
-  pace, a route polyline and per-kilometre splits
+  pace, a live "current location" readout + re-centre button, a route polyline and
+  per-kilometre splits
 - Dashboard with totals, recent runs, and activity detail with map + splits
 - Earn 20 points per kilometre; redeem rewards with voucher codes
 - Discover clubs (request to join), browse and register for events, view "my events"
 - Direct-message other runners and organisers 1-on-1 from their profile, in a
   Messages tab that polls every few seconds and sends optimistically
-- **End-to-end encrypted chat**: keys are generated on the device, the server only
-  ever stores ciphertext, and a 60-digit safety number lets two people verify the
-  channel out of band
+- Start a conversation from one *New chat* screen: anyone you follow and who
+  follows you back, ad-hoc **group chats** with a name and any number of friends,
+  or your club's room (opened by the club's owner or manager, with the current
+  members in it)
+- **End-to-end encrypted chat** — 1-on-1 and groups: keys are generated on the
+  device, group messages ship a content key wrapped once per participant, the
+  server only ever stores ciphertext, and a 60-digit safety number lets two people
+  verify a 1-on-1 channel out of band
 - Health-profile onboarding on first login (age, gender, weight, height, weekly km goal)
 - Achievements screen with earned badges; personal QR code for organizer check-in
 - Public runner profiles (bio, avatar, stats, health profile, badges) with a follow/unfollow graph,
@@ -51,10 +57,17 @@ clubs, events, a social feed, and an admin back office.
   in a themed alert modal and keeps the entered values so it can be corrected
 - Append-only **hash-chained point ledger** (tamper-evident, `GET /api/ledger/verify`)
 - Redemptions run in a **MongoDB transaction** and are **idempotent** (client retry key)
-- End-to-end encrypted direct messages (X25519 + XSalsa20-Poly1305, keys on device)
+- End-to-end encrypted messaging — direct rooms (X25519 + XSalsa20-Poly1305) and
+  groups/club rooms (per-message content key wrapped for each participant), keys on device
 - Notifications persisted per user and delivered over **Socket.io** when the user is
   online, falling back to **FCM** push when they are not
 - Dark/light theme and English/German localisation
+- Runner dashboard with a frosted **this-week** goal ring, all-time metrics, quick
+  actions and recent runs
+- Floating frosted **tab bar** with a centre **+** that opens Track run (live GPS) or
+  Log run (manual), so a run can be recorded from any tab
+- **Track run** is a full-screen map page: the route is the background and the timer,
+  stats and controls float on top
 
 ---
 
@@ -176,7 +189,7 @@ Base URL `http://localhost:5000`. All routes below require
 | Organizer | `POST /api/organizer/scan-user` (event check-in + badge) |
 | Activities | `POST /api/activities`, `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
 | Feed | `GET /api/feed?page=1&limit=10&filter=following\|global` (default `following`: people you follow + your own runs) |
-| Chat | `PUT /api/users/me/chat-key`, `POST /api/chats`, `GET /api/chats`, `GET|POST /api/chats/:chatId/messages` (1-on-1, ciphertext only) |
+| Chat | `PUT /api/users/me/chat-key`, `POST /api/chats` (direct), `POST /api/chats/group`, `POST /api/chats/organization` (owner/manager), `GET /api/chats`, `GET /api/chats/contacts` (mutual follows), `GET /api/chats/organizations`, `GET /api/chats/:chatId`, `GET\|POST /api/chats/:chatId/messages` (direct + group, ciphertext only) |
 | Notifications | `POST /api/users/device-token`, `GET /api/notifications`, `PUT /api/notifications/:id/read`, `PUT /api/notifications/read-all` |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
 | Ledger | `GET /api/ledger/verify` (admins may add `?userId=`) |
@@ -276,6 +289,7 @@ backend/
   socket.js            Socket.io server + userId -> sockets registry
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
   utils/antiCheat.js   validateRun: pace floor + invalid-data guard (no distance cap)
+  utils/weekStats.js   Monday-based current-week totals (dashboard goal ring)
   utils/ledger.js      getBalance / getBalances
   utils/badges.js      default badge catalogue helper (Event Participant)
   utils/firebase.js    lazy firebase-admin init + FCM send (no-op when unconfigured)
@@ -286,15 +300,16 @@ backend/
 frontend/
   src/app/             Expo Router routes (every file is a screen)
     (auth)/            login, register
-    (app)/(tabs)/      dashboard, feed, chats, redeem, settings
+    (app)/(tabs)/      dashboard, feed, chats, settings
     onboarding.tsx     health-profile step before the dashboard
-    (app)/             clubs, events, activities, comments, track-run, log-run,
-                       redemptions, achievements, my-qr, scanner, notifications,
-                       profile/[id], profile/edit, profile/connections,
-                       chats/[chatId], messages/index (inbox for roles without the
-                       tab bar), admin, third-party
-  src/components/      AuthShell, AlertModal, BrandSplash, RouteMap, EventMap,
-                       ChatListScreen, animations
+    (app)/             redeem, clubs, events, activities, comments, track-run,
+                       log-run, redemptions, achievements, my-qr, scanner,
+                       notifications, profile/[id], profile/edit,
+                       profile/connections, chats/new (friends, groups, club
+                       rooms), chats/[chatId], messages/index
+                       (inbox for roles without the tab bar), admin, third-party
+  src/components/      AuthShell, AlertModal, GlassCard, AppTabBar, BrandSplash,
+                       RouteMap, EventMap, ChatListScreen, animations
   src/context/         ThemeContext, NotificationContext (inbox + socket + push)
   src/services/api.ts  the only network layer (typed fetchers, ApiError w/ status + code)
   src/lib/             auth context, storage, theme, formatters, validation, geo,

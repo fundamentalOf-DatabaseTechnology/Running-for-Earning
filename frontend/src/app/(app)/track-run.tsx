@@ -9,7 +9,10 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PressableScale } from '@/components/animations';
+import { GlassCard } from '@/components/GlassCard';
 import RouteMap from '@/components/RouteMap';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
@@ -19,9 +22,11 @@ import {
   currentPace,
   formatTimer,
   totalDistanceKm,
+  type LatLng,
   type TrackedPoint,
 } from '@/lib/geo';
 import {
+  getCurrentPosition,
   requestLocationPermission,
   watchPosition,
   type PositionWatcher,
@@ -29,6 +34,13 @@ import {
 import { logActivity } from '@/services/api';
 
 type Status = 'idle' | 'tracking' | 'paused' | 'finished';
+
+const STATUS_KEY: Record<Status, string> = {
+  idle: 'track.statusReady',
+  tracking: 'track.statusTracking',
+  paused: 'track.statusPaused',
+  finished: 'track.statusFinished',
+};
 
 export default function TrackRunScreen() {
   const { token } = useAuth();
@@ -41,6 +53,8 @@ export default function TrackRunScreen() {
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [currentPosition, setCurrentPosition] = useState<LatLng | null>(null);
+  const [centerSignal, setCenterSignal] = useState(0);
 
   const subscription = useRef<PositionWatcher | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -67,6 +81,25 @@ export default function TrackRunScreen() {
     []
   );
 
+  // Show where the runner is before (and without) pressing Start.
+  useEffect(() => {
+    let active = true;
+
+    getCurrentPosition()
+      .then((fix) => {
+        if (!active || !fix) return;
+        setCurrentPosition(fix);
+        setCenterSignal((signal) => signal + 1);
+      })
+      .catch(() => {
+        // Denied or unavailable — Start surfaces the permission banner.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const startWatching = async () => {
     const granted = await requestLocationPermission();
 
@@ -82,6 +115,7 @@ export default function TrackRunScreen() {
     try {
       subscription.current = await watchPosition((sample) => {
         setPoints((previous) => [...previous, sample]);
+        setCurrentPosition({ latitude: sample.latitude, longitude: sample.longitude });
       });
     } catch {
       setPermissionError(t('track.permissionDenied'));
@@ -119,6 +153,19 @@ export default function TrackRunScreen() {
     stopTimer();
     stopWatching();
     setStatus('finished');
+  };
+
+  const handleLocate = async () => {
+    const fix = await getCurrentPosition();
+
+    if (!fix) {
+      setPermissionError(t('track.permissionDenied'));
+      return;
+    }
+
+    setPermissionError(null);
+    setCurrentPosition(fix);
+    setCenterSignal((signal) => signal + 1);
   };
 
   const distanceKm = totalDistanceKm(points);
@@ -159,82 +206,141 @@ export default function TrackRunScreen() {
     setSaveError(null);
   };
 
+  const isRunning = status === 'tracking' || status === 'paused';
+
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={[styles.timerCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[styles.timer, { color: colors.text }]}>{formatTimer(elapsed)}</Text>
+    <View style={styles.screen}>
+      <RouteMap
+        points={points}
+        accentColor={colors.accent}
+        showMarkers={status === 'finished'}
+        fill
+        currentPosition={currentPosition}
+        centerSignal={centerSignal}
+        label={t('track.mapWeb')}
+        sublabel={t('track.pointsTracked', { count: points.length })}
+      />
 
-        <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Text style={[styles.statValue, { color: colors.text }]}>
-              {distanceKm.toFixed(2)}
-            </Text>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>
-              {t('track.distance')} ({t('dashboard.units.km')})
-            </Text>
-          </View>
-          <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
-          <View style={styles.statItem}>
-            <Text style={[styles.statValue, { color: colors.text }]}>{pace ?? '–'}</Text>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>{t('track.currentPace')}</Text>
-          </View>
-        </View>
-      </View>
-
-      {permissionError ? (
-        <View style={[styles.banner, { backgroundColor: colors.dangerSoft }]}>
-          <Ionicons name="location-outline" size={18} color={colors.danger} />
-          <Text style={[styles.bannerText, { color: colors.danger }]}>{permissionError}</Text>
-        </View>
-      ) : null}
-
-      {saveError ? (
-        <View style={[styles.banner, { backgroundColor: colors.dangerSoft }]}>
-          <Ionicons name="alert-circle" size={18} color={colors.danger} />
-          <Text style={[styles.bannerText, { color: colors.danger }]}>{saveError}</Text>
-        </View>
-      ) : null}
-
-      <View style={styles.mapWrap}>
-        <RouteMap
-          points={points}
-          accentColor={colors.accent}
-          showMarkers={status === 'finished'}
-          label={t('track.mapWeb')}
-          sublabel={t('track.pointsTracked', { count: points.length })}
-        />
-      </View>
-
-      <View style={styles.controls}>
-        {status === 'idle' || status === 'finished' ? (
-          <Pressable
-            style={({ pressed }) => [
-              styles.mainButton,
-              { backgroundColor: colors.accent },
-              pressed && styles.pressed,
-            ]}
-            onPress={status === 'finished' ? handleReset : handleStart}
+      <SafeAreaView style={styles.overlay} edges={['top', 'bottom']} pointerEvents="box-none">
+        <View style={styles.topRow} pointerEvents="box-none">
+          <PressableScale
+            scaleTo={0.92}
+            onPress={() => router.back()}
             accessibilityRole="button"
+            accessibilityLabel={t('track.back')}
           >
-            <Ionicons
-              name={status === 'finished' ? 'refresh' : 'play'}
-              size={20}
-              color={colors.onAccent}
+            <GlassCard radius={999} style={styles.roundButton} contentStyle={styles.roundContent}>
+              <Ionicons name="chevron-back" size={22} color={colors.text} />
+            </GlassCard>
+          </PressableScale>
+
+          <GlassCard radius={999} contentStyle={styles.statusPill}>
+            <View
+              style={[
+                styles.statusDot,
+                {
+                  backgroundColor:
+                    status === 'tracking'
+                      ? colors.danger
+                      : status === 'finished'
+                        ? colors.accent
+                        : colors.muted,
+                },
+              ]}
             />
-            <Text style={[styles.mainButtonText, { color: colors.onAccent }]}>
-              {status === 'finished' ? t('track.reset') : t('track.start')}
+            <Text style={[styles.statusText, { color: colors.text }]}>
+              {t(STATUS_KEY[status])}
             </Text>
-          </Pressable>
-        ) : (
+          </GlassCard>
+        </View>
+
+        <View style={styles.spacer} pointerEvents="none" />
+
+        {permissionError ? (
+          <View style={[styles.banner, { backgroundColor: colors.dangerSoft }]}>
+            <Ionicons name="location-outline" size={18} color={colors.danger} />
+            <Text style={[styles.bannerText, { color: colors.danger }]}>{permissionError}</Text>
+          </View>
+        ) : null}
+
+        {saveError ? (
+          <View style={[styles.banner, { backgroundColor: colors.dangerSoft }]}>
+            <Ionicons name="alert-circle" size={18} color={colors.danger} />
+            <Text style={[styles.bannerText, { color: colors.danger }]}>{saveError}</Text>
+          </View>
+        ) : null}
+
+        <GlassCard style={styles.statsCard} contentStyle={styles.statsContent}>
+          <Text style={[styles.timer, { color: colors.text }]}>{formatTimer(elapsed)}</Text>
+
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Text style={[styles.statValue, { color: colors.text }]}>
+                {distanceKm.toFixed(2)}
+              </Text>
+              <Text style={[styles.statLabel, { color: colors.muted }]}>
+                {t('track.distance')} ({t('dashboard.units.km')})
+              </Text>
+            </View>
+            <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+            <View style={styles.statItem}>
+              <Text style={[styles.statValue, { color: colors.text }]}>{pace ?? '–'}</Text>
+              <Text style={[styles.statLabel, { color: colors.muted }]}>
+                {t('track.currentPace')}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.locationRow, { borderTopColor: colors.border }]}>
+            <Ionicons name="navigate" size={14} color={colors.accent} />
+            <View style={styles.locationBody}>
+              <Text style={[styles.locationLabel, { color: colors.muted }]}>
+                {t('track.currentLocation')}
+              </Text>
+              <Text style={[styles.locationValue, { color: colors.text }]} numberOfLines={1}>
+                {currentPosition
+                  ? `${currentPosition.latitude.toFixed(5)}, ${currentPosition.longitude.toFixed(5)}`
+                  : t('track.waitingGps')}
+              </Text>
+            </View>
+            <Pressable
+              onPress={handleLocate}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={t('track.locate')}
+              style={({ pressed }) => [pressed && styles.pressed]}
+            >
+              <Ionicons name="locate-outline" size={17} color={colors.accent} />
+            </Pressable>
+          </View>
+        </GlassCard>
+
+        {status === 'idle' ? (
+          <>
+            <Pressable
+              style={({ pressed }) => [
+                styles.primaryButton,
+                { backgroundColor: colors.accent },
+                pressed && styles.pressed,
+              ]}
+              onPress={handleStart}
+              accessibilityRole="button"
+            >
+              <Ionicons name="play" size={20} color={colors.onAccent} />
+              <Text style={[styles.primaryText, { color: colors.onAccent }]}>
+                {t('track.start')}
+              </Text>
+            </Pressable>
+            <Text style={[styles.hint, { color: colors.muted }]}>{t('track.hint')}</Text>
+          </>
+        ) : null}
+
+        {isRunning ? (
           <View style={styles.splitControls}>
             <Pressable
               style={({ pressed }) => [
                 styles.secondaryButton,
-                { borderColor: colors.border },
+                { backgroundColor: colors.card, borderColor: colors.border },
                 pressed && styles.pressed,
               ]}
               onPress={status === 'tracking' ? handlePause : handleResume}
@@ -245,7 +351,7 @@ export default function TrackRunScreen() {
                 size={18}
                 color={colors.text}
               />
-              <Text style={[styles.secondaryButtonText, { color: colors.text }]}>
+              <Text style={[styles.secondaryText, { color: colors.text }]}>
                 {status === 'tracking' ? t('track.pause') : t('track.resume')}
               </Text>
             </Pressable>
@@ -253,140 +359,194 @@ export default function TrackRunScreen() {
             <Pressable
               style={({ pressed }) => [
                 styles.stopButton,
-                { backgroundColor: colors.danger },
+                { backgroundColor: colors.danger, shadowColor: colors.shadow },
                 pressed && styles.pressed,
               ]}
               onPress={handleStop}
               accessibilityRole="button"
             >
-              <Ionicons name="stop" size={18} color="#ffffff" />
-              <Text style={styles.stopButtonText}>{t('track.stop')}</Text>
+              <Ionicons name="stop" size={18} color={colors.onAccent} />
+              <Text style={[styles.secondaryText, { color: colors.onAccent }]}>
+                {t('track.stop')}
+              </Text>
             </Pressable>
           </View>
-        )}
-      </View>
+        ) : null}
 
-      {status === 'finished' ? (
-        <View style={styles.saveArea}>
-          {!canSave ? (
-            <Text style={[styles.hint, { color: colors.muted }]}>{t('track.tooShort')}</Text>
-          ) : null}
+        {status === 'finished' ? (
+          <>
+            {splits.length > 0 ? (
+              <GlassCard style={styles.splitsCard} contentStyle={styles.splitsContent}>
+                <Text style={[styles.splitsTitle, { color: colors.text }]}>
+                  {t('track.splits')}
+                </Text>
+                <ScrollView style={styles.splitsScroll} nestedScrollEnabled>
+                  {splits.map((split) => (
+                    <View
+                      key={split.km}
+                      style={[styles.splitRow, { borderBottomColor: colors.border }]}
+                    >
+                      <Text style={[styles.splitKm, { color: colors.muted }]}>
+                        {t('track.km')} {split.km}
+                      </Text>
+                      <Text style={[styles.splitPace, { color: colors.text }]}>{split.pace}</Text>
+                    </View>
+                  ))}
+                </ScrollView>
+              </GlassCard>
+            ) : null}
 
-          <Pressable
-            style={({ pressed }) => [
-              styles.saveButton,
-              { backgroundColor: colors.accent },
-              (!canSave || isSaving) && styles.disabled,
-              pressed && styles.pressed,
-            ]}
-            onPress={handleSave}
-            disabled={!canSave || isSaving}
-            accessibilityRole="button"
-          >
-            {isSaving ? (
-              <ActivityIndicator size="small" color={colors.onAccent} />
-            ) : (
-              <Ionicons name="checkmark" size={19} color={colors.onAccent} />
-            )}
-            <Text style={[styles.mainButtonText, { color: colors.onAccent }]}>
-              {isSaving ? t('track.saving') : t('track.save')}
-            </Text>
-          </Pressable>
+            {!canSave ? (
+              <Text style={[styles.hint, { color: colors.muted }]}>{t('track.tooShort')}</Text>
+            ) : null}
 
-          {splits.length > 0 ? (
-            <>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>{t('track.splits')}</Text>
-              {splits.map((split) => (
-                <View
-                  key={split.km}
-                  style={[styles.splitRow, { borderBottomColor: colors.border }]}
-                >
-                  <Text style={[styles.splitKm, { color: colors.muted }]}>
-                    {t('track.km')} {split.km}
-                  </Text>
-                  <Text style={[styles.splitPace, { color: colors.text }]}>{split.pace}</Text>
-                </View>
-              ))}
-            </>
-          ) : null}
-        </View>
-      ) : (
-        <Text style={[styles.hint, { color: colors.muted }]}>{t('track.hint')}</Text>
-      )}
-    </ScrollView>
+            <View style={styles.splitControls}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                  pressed && styles.pressed,
+                ]}
+                onPress={handleReset}
+                accessibilityRole="button"
+              >
+                <Ionicons name="refresh" size={18} color={colors.text} />
+                <Text style={[styles.secondaryText, { color: colors.text }]}>
+                  {t('track.reset')}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  styles.saveButton,
+                  { backgroundColor: colors.accent, shadowColor: colors.shadow },
+                  (!canSave || isSaving) && styles.disabled,
+                  pressed && styles.pressed,
+                ]}
+                onPress={handleSave}
+                disabled={!canSave || isSaving}
+                accessibilityRole="button"
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color={colors.onAccent} />
+                ) : (
+                  <Ionicons name="checkmark" size={19} color={colors.onAccent} />
+                )}
+                <Text style={[styles.primaryText, { color: colors.onAccent }]}>
+                  {isSaving ? t('track.saving') : t('track.save')}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 },
-  timerCard: { borderRadius: 20, borderWidth: 1, padding: 20, alignItems: 'center' },
-  timer: { fontSize: 44, fontWeight: '700', letterSpacing: 1 },
-  statsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16, width: '100%' },
-  statItem: { flex: 1, alignItems: 'center' },
-  statValue: { fontSize: 20, fontWeight: '700' },
-  statLabel: { fontSize: 12, marginTop: 3, textAlign: 'center' },
-  statDivider: { width: 1, height: 34 },
+  screen: { flex: 1 },
+  overlay: { flex: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  roundButton: { width: 44, height: 44 },
+  roundContent: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusText: { fontSize: 12, fontWeight: '700' },
+  spacer: { flex: 1 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     borderRadius: 12,
     padding: 12,
-    marginTop: 14,
+    marginBottom: 10,
   },
   bannerText: { flex: 1, fontSize: 13, lineHeight: 18 },
-  mapWrap: { marginTop: 16 },
-  controls: { marginTop: 18 },
-  mainButton: {
+  statsCard: { marginBottom: 12 },
+  statsContent: { padding: 16, alignItems: 'center' },
+  timer: { fontSize: 40, fontWeight: '700', letterSpacing: 1 },
+  statsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, alignSelf: 'stretch' },
+  statItem: { flex: 1, alignItems: 'center' },
+  statValue: { fontSize: 20, fontWeight: '700' },
+  statLabel: { fontSize: 12, marginTop: 3, textAlign: 'center' },
+  statDivider: { width: 1, height: 34 },
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    alignSelf: 'stretch',
+    marginTop: 14,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  locationBody: { flex: 1 },
+  locationLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  locationValue: { fontSize: 13, marginTop: 1, fontVariant: ['tabular-nums'] },
+  primaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderRadius: 14,
+    borderRadius: 13,
     paddingVertical: 16,
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
-  mainButtonText: { fontSize: 16, fontWeight: '700' },
-  splitControls: { flexDirection: 'row', gap: 12 },
+  primaryText: { fontSize: 16, fontWeight: '700' },
   secondaryButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderRadius: 14,
+    borderRadius: 13,
     borderWidth: 1,
     paddingVertical: 16,
   },
-  secondaryButtonText: { fontSize: 15, fontWeight: '700' },
+  secondaryText: { fontSize: 15, fontWeight: '700' },
   stopButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderRadius: 14,
+    borderRadius: 13,
     paddingVertical: 16,
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
-  stopButtonText: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
-  saveArea: { marginTop: 18 },
-  saveButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: 14,
-    paddingVertical: 16,
-  },
-  hint: { fontSize: 12, textAlign: 'center', marginTop: 14, lineHeight: 17 },
-  sectionTitle: { fontSize: 16, fontWeight: '700', marginTop: 22, marginBottom: 8 },
+  splitControls: { flexDirection: 'row', gap: 12 },
+  saveButton: { flex: 1, paddingVertical: 16 },
+  splitsCard: { marginBottom: 12 },
+  splitsContent: { padding: 14 },
+  splitsTitle: { fontSize: 15, fontWeight: '700', marginBottom: 6 },
+  splitsScroll: { maxHeight: 132 },
   splitRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  splitKm: { fontSize: 14 },
-  splitPace: { fontSize: 14, fontWeight: '600' },
-  pressed: { opacity: 0.8 },
+  splitKm: { fontSize: 13 },
+  splitPace: { fontSize: 13, fontWeight: '600' },
+  hint: { fontSize: 12, textAlign: 'center', marginVertical: 10, lineHeight: 17 },
+  pressed: { opacity: 0.85 },
   disabled: { opacity: 0.5 },
 });

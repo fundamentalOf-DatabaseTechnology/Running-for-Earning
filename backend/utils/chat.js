@@ -18,31 +18,49 @@ const toUserRef = (user) => {
   };
 };
 
-/** One row of the inbox: the other person plus the last message envelope. */
+const toLastMessage = (lastMessage) => {
+  if (!lastMessage || typeof lastMessage !== 'object' || lastMessage.ciphertext === undefined) {
+    return null;
+  }
+
+  return {
+    id: String(lastMessage._id),
+    scheme: lastMessage.scheme ?? 'x25519-v1',
+    ciphertext: lastMessage.ciphertext,
+    nonce: lastMessage.nonce,
+    senderKey: lastMessage.senderKey,
+    wrappedKey: lastMessage.wrappedKey ?? null,
+    keyNonce: lastMessage.keyNonce ?? null,
+    wrappedKeys: (lastMessage.wrappedKeys ?? []).map((entry) => ({
+      userId: String(entry.userId),
+      key: entry.key,
+      nonce: entry.nonce
+    })),
+    senderId: lastMessage.senderId ? String(lastMessage.senderId) : null,
+    createdAt: lastMessage.createdAt ?? null
+  };
+};
+
+/**
+ * One row of the inbox. Direct chats expose the other person; groups and club
+ * chats expose the title plus every participant (the client needs each identity
+ * key to seal a message for the whole room).
+ */
 function toChatSummary(chat, viewerId) {
   const participants = (chat.participants ?? []).map(toUserRef);
   const otherUser =
     participants.find((participant) => participant.id !== String(viewerId)) ?? null;
-  const lastMessage = chat.lastMessage;
 
   return {
     id: String(chat._id),
+    kind: chat.kind ?? 'direct',
+    name: chat.name ?? null,
+    organizationId: chat.organizationId ? String(chat.organizationId) : null,
+    createdBy: chat.createdBy ? String(chat.createdBy) : null,
     participants,
+    participantCount: participants.length,
     otherUser,
-    lastMessage:
-      lastMessage && typeof lastMessage === 'object' && lastMessage.ciphertext !== undefined
-        ? {
-            id: String(lastMessage._id),
-            scheme: lastMessage.scheme ?? 'x25519-v1',
-            ciphertext: lastMessage.ciphertext,
-            nonce: lastMessage.nonce,
-            senderKey: lastMessage.senderKey,
-            wrappedKey: lastMessage.wrappedKey,
-            keyNonce: lastMessage.keyNonce,
-            senderId: lastMessage.senderId ? String(lastMessage.senderId) : null,
-            createdAt: lastMessage.createdAt ?? null
-          }
-        : null,
+    lastMessage: toLastMessage(chat.lastMessage),
     createdAt: chat.createdAt ?? null,
     updatedAt: chat.updatedAt ?? null
   };
@@ -60,8 +78,13 @@ function toMessagePayload(message) {
     ciphertext: message.ciphertext,
     nonce: message.nonce,
     senderKey: message.senderKey,
-    wrappedKey: message.wrappedKey,
-    keyNonce: message.keyNonce,
+    wrappedKey: message.wrappedKey ?? null,
+    keyNonce: message.keyNonce ?? null,
+    wrappedKeys: (message.wrappedKeys ?? []).map((entry) => ({
+      userId: String(entry.userId),
+      key: entry.key,
+      nonce: entry.nonce
+    })),
     readBy: (message.readBy ?? []).map(String),
     createdAt: message.createdAt ?? null
   };
@@ -80,6 +103,7 @@ async function findOrCreateChat(firstUserId, secondUserId) {
 
   try {
     const chat = await Chat.create({
+      kind: 'direct',
       participants: [firstUserId, secondUserId],
       pairKey
     });
@@ -95,9 +119,58 @@ async function findOrCreateChat(firstUserId, secondUserId) {
   }
 }
 
+/**
+ * One room per club, keyed by `org:<organizationId>`. `participantIds` is the
+ * current approved membership, so re-opening the chat also syncs anyone who
+ * joined or left the club since it was created.
+ */
+async function findOrCreateOrganizationChat({ organizationId, name, participantIds, createdBy }) {
+  const pairKey = `org:${String(organizationId)}`;
+  const existing = await Chat.findOne({ pairKey });
+
+  if (existing) {
+    existing.participants = participantIds;
+    if (name) existing.name = name;
+    await existing.save();
+    return { chat: existing, created: false };
+  }
+
+  try {
+    const chat = await Chat.create({
+      kind: 'organization',
+      name,
+      organizationId,
+      createdBy,
+      participants: participantIds,
+      pairKey
+    });
+
+    return { chat, created: true };
+  } catch (err) {
+    if (err.code === 11000) {
+      const chat = await Chat.findOne({ pairKey });
+      if (chat) return { chat, created: false };
+    }
+
+    throw err;
+  }
+}
+
+/** Ad-hoc group chat: no pair key to collide on, so a plain insert is enough. */
+function createGroupChat({ name, participantIds, createdBy }) {
+  return Chat.create({
+    kind: 'group',
+    name,
+    createdBy,
+    participants: participantIds
+  });
+}
+
 module.exports = {
   isParticipant,
   toChatSummary,
   toMessagePayload,
-  findOrCreateChat
+  findOrCreateChat,
+  findOrCreateOrganizationChat,
+  createGroupChat
 };

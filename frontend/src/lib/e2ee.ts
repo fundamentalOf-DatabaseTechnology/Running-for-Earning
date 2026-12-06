@@ -223,3 +223,120 @@ export function safetyNumber(firstPublicKey: string, secondPublicKey: string): s
 
   return groups.join(' ');
 }
+
+export type GroupRecipient = {
+  userId: string;
+  publicKey: string;
+};
+
+export type GroupEnvelope = {
+  scheme: typeof E2EE_SCHEME;
+  ciphertext: string;
+  nonce: string;
+  senderKey: string;
+  wrappedKeys: { userId: string; key: string; nonce: string }[];
+};
+
+/** Wraps `contentKey` for one identity, using the same DH the 1:1 path uses. */
+function wrapContentKey(
+  contentKey: Uint8Array,
+  recipientKey: Uint8Array,
+  mySecretKey: Uint8Array,
+  ephemeralSecretKey: Uint8Array
+): { key: string; nonce: string } {
+  const staticShared = nacl.box.before(recipientKey, mySecretKey);
+  const ephemeralShared = nacl.box.before(recipientKey, ephemeralSecretKey);
+  const wrappingKey = digestKey(staticShared, ephemeralShared);
+
+  const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
+
+  return {
+    key: encodeBase64(nacl.secretbox(contentKey, nonce, wrappingKey)),
+    nonce: encodeBase64(nonce),
+  };
+}
+
+/**
+ * Group/club variant of the 1:1 envelope: one random content key encrypts the
+ * text, and that key is wrapped separately for every member (the sender
+ * included, so their own history stays readable). A member who has not
+ * registered an identity key yet simply has no entry and cannot open it.
+ */
+export function encryptGroupMessage(
+  plaintext: string,
+  me: ChatKeyPair,
+  myUserId: string,
+  recipients: GroupRecipient[]
+): GroupEnvelope {
+  const contentKey = nacl.randomBytes(nacl.secretbox.keyLength);
+  const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
+  const ciphertext = nacl.secretbox(decodeUTF8(plaintext), nonce, contentKey);
+
+  const ephemeral = nacl.box.keyPair();
+
+  const targets: GroupRecipient[] = [
+    { userId: myUserId, publicKey: me.publicKey },
+    ...recipients.filter((recipient) => recipient.userId !== myUserId),
+  ];
+
+  const wrappedKeys: GroupEnvelope['wrappedKeys'] = [];
+
+  for (const target of targets) {
+    const recipientKey = decodeBase64(target.publicKey);
+
+    if (recipientKey.length !== KEY_LENGTH) {
+      continue;
+    }
+
+    const wrap = wrapContentKey(contentKey, recipientKey, me.secretKey, ephemeral.secretKey);
+    wrappedKeys.push({ userId: target.userId, key: wrap.key, nonce: wrap.nonce });
+  }
+
+  return {
+    scheme: E2EE_SCHEME,
+    ciphertext: encodeBase64(ciphertext),
+    nonce: encodeBase64(nonce),
+    senderKey: encodeBase64(ephemeral.publicKey),
+    wrappedKeys,
+  };
+};
+
+/** Opens a group envelope using the wrap addressed to this user. */
+export function decryptGroupMessage(
+  envelope: Pick<GroupEnvelope, 'ciphertext' | 'nonce' | 'senderKey'> & {
+    wrappedKeys?: { userId: string; key: string; nonce: string }[];
+  },
+  me: ChatKeyPair,
+  senderPublicKey: string | null,
+  isMine: boolean,
+  myUserId: string
+): string | null {
+  try {
+    const mine = (envelope.wrappedKeys ?? []).find((wrap) => wrap.userId === myUserId);
+    if (!mine) return null;
+
+    // Their messages unwrap with the author's identity key; my own with mine.
+    const counterKey = isMine ? me.publicKey : senderPublicKey;
+    if (!counterKey) return null;
+
+    const staticShared = nacl.box.before(decodeBase64(counterKey), me.secretKey);
+    const ephemeralShared = nacl.box.before(decodeBase64(envelope.senderKey), me.secretKey);
+    const contentKey = nacl.secretbox.open(
+      decodeBase64(mine.key),
+      decodeBase64(mine.nonce),
+      digestKey(staticShared, ephemeralShared)
+    );
+
+    if (!contentKey) return null;
+
+    const opened = nacl.secretbox.open(
+      decodeBase64(envelope.ciphertext),
+      decodeBase64(envelope.nonce),
+      contentKey
+    );
+
+    return opened ? encodeUTF8(opened) : null;
+  } catch {
+    return null;
+  }
+}
