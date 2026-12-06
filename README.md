@@ -45,7 +45,9 @@ clubs, events, a social feed, and an admin back office.
   owner promote or demote them
 
 **Admin**
-- Platform statistics dashboard
+- Dashboard with a 7-day activity chart, growth/moderation/inventory signals
+  (*needs attention*), community/activity/points-economy metric groups, quick
+  actions and switchable *Sign-ups / Runs / Rewards* recent streams
 - User management: search, role filter, change role, ban/unban, delete (cascades)
 - Audit any user's point ledger chain
 

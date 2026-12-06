@@ -369,12 +369,55 @@
   "admin": {
     "title": "Admin dashboard",
     "subtitle": "Platform overview",
-    "totalUsers": "Total users",
-    "totalActivities": "Activities",
-    "totalDistance": "Total distance",
-    "totalRedemptions": "Redemptions",
-    "totalOrganizations": "Organizations",
-    "totalEvents": "Events",
+    "hello": "Hi, %{name}",
+    "overviewLast7d": "Last 7 days",
+    "attention": "Needs attention",
+    "attentionClear": "Everything looks healthy — no requests or alerts waiting.",
+    "pendingRequests": {
+      "one": "%{count} club join request",
+      "other": "%{count} club join requests"
+    },
+    "lowStock": {
+      "one": "%{count} reward is low on stock",
+      "other": "%{count} rewards are low on stock"
+    },
+    "bannedAccounts": {
+      "one": "%{count} banned account",
+      "other": "%{count} banned accounts"
+    },
+    "newUsers7d": {
+      "one": "+%{count} new user",
+      "other": "+%{count} new users"
+    },
+    "sectionCommunity": "Community",
+    "sectionActivity": "Activity",
+    "sectionEconomy": "Points economy",
+    "metricUsers": "Users",
+    "metricRunners": "Runners",
+    "metricPartners": "Partners",
+    "metricClubs": "Clubs",
+    "metricEvents": "Events",
+    "metricRuns": "Runs",
+    "metricDistance": "Distance",
+    "metricRedemptions": "Redemptions",
+    "metricVouchers": "Active vouchers",
+    "metricUpcoming": {
+      "one": "%{count} upcoming",
+      "other": "%{count} upcoming"
+    },
+    "metricProducts": {
+      "one": "%{count} reward live",
+      "other": "%{count} rewards live"
+    },
+    "pointsIssued": "Points issued",
+    "pointsRedeemed": "Points redeemed",
+    "pointsOutstanding": "Outstanding",
+    "quickActions": "Quick actions",
+    "recent": "Recent",
+    "tabUsers": "Sign-ups",
+    "tabRuns": "Runs",
+    "tabRedemptions": "Rewards",
+    "noRecent": "Nothing here yet.",
     "manageUsers": "Manage users",
     "usersTitle": "User management",
     "searchPlaceholder": "Search username or email",

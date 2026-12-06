@@ -6,6 +6,7 @@ const Event = require('../models/Event');
 const Organization = require('../models/Organization');
 const OrganizationMember = require('../models/OrganizationMember');
 const PointLedger = require('../models/PointLedger');
+const Product = require('../models/Product');
 const UserBadge = require('../models/UserBadge');
 const Reaction = require('../models/Reaction');
 const Redemption = require('../models/Redemption');
@@ -211,18 +212,87 @@ router.delete('/users/:id', async (req, res) => {
   }
 });
 
-// GET /api/admin/stats
+// GET /api/admin/stats — the dashboard snapshot: totals, 7-day trend, the
+// points economy, moderation signals and the newest rows in each stream.
 router.get('/stats', async (req, res) => {
+  const now = new Date();
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  // Start of the oldest day in the trend window, so the range is 7 whole days.
+  const trendStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+
   try {
-    const [roleCounts, totalActivities, distanceAgg, totalRedemptions, totalOrganizations, totalEvents] =
-      await Promise.all([
-        User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
-        Activity.countDocuments(),
-        Activity.aggregate([{ $group: { _id: null, total: { $sum: '$distanceKm' } } }]),
-        Redemption.countDocuments(),
-        Organization.countDocuments(),
-        Event.countDocuments()
-      ]);
+    const [
+      roleCounts,
+      bannedUsers,
+      newUsers7d,
+      totalActivities,
+      distanceAgg,
+      totalRedemptions,
+      activeVouchers,
+      totalOrganizations,
+      totalEvents,
+      upcomingEvents,
+      pendingClubRequests,
+      activeProducts,
+      lowStockProducts,
+      pointsAgg,
+      trendRows,
+      recentUsers,
+      recentActivities,
+      recentRedemptions
+    ] = await Promise.all([
+      User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
+      User.countDocuments({ isBanned: true }),
+      User.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
+      Activity.countDocuments(),
+      Activity.aggregate([{ $group: { _id: null, total: { $sum: '$distanceKm' } } }]),
+      Redemption.countDocuments(),
+      Redemption.countDocuments({ status: 'active' }),
+      Organization.countDocuments(),
+      Event.countDocuments(),
+      Event.countDocuments({ date: { $gte: now } }),
+      OrganizationMember.countDocuments({ status: 'pending' }),
+      Product.countDocuments({ isActive: true }),
+      Product.countDocuments({ isActive: true, stock: { $lte: 5 } }),
+      PointLedger.aggregate([
+        {
+          $group: {
+            _id: null,
+            issued: {
+              $sum: { $cond: [{ $gt: ['$delta', 0] }, '$delta', 0] }
+            },
+            redeemed: {
+              $sum: { $cond: [{ $lt: ['$delta', 0] }, { $multiply: ['$delta', -1] }, 0] }
+            }
+          }
+        }
+      ]),
+      Activity.aggregate([
+        { $match: { createdAt: { $gte: trendStart } } },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: '%Y-%m-%d', date: '$createdAt' }
+            },
+            runs: { $sum: 1 },
+            distanceKm: { $sum: '$distanceKm' }
+          }
+        }
+      ]),
+      User.find()
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select('username role avatarUrl isBanned createdAt'),
+      Activity.find()
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .populate('userId', 'username'),
+      Redemption.find()
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .populate('userId', 'username')
+        .populate('productId', 'name')
+    ]);
 
     const byRole = { admin: 0, runner: 0, third_party: 0 };
     for (const row of roleCounts) {
@@ -231,14 +301,72 @@ router.get('/stats', async (req, res) => {
       }
     }
 
+    // Fill the gaps so the chart always renders seven bars.
+    const byDate = new Map(trendRows.map((row) => [row._id, row]));
+    const trend = [];
+    for (let offset = 0; offset < 7; offset += 1) {
+      const day = new Date(trendStart);
+      day.setDate(trendStart.getDate() + offset);
+      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(
+        day.getDate()
+      ).padStart(2, '0')}`;
+      const row = byDate.get(key);
+
+      trend.push({
+        date: key,
+        runs: row?.runs ?? 0,
+        distanceKm: Math.round((row?.distanceKm ?? 0) * 100) / 100
+      });
+    }
+
+    const round = (value) => Math.round(value * 100) / 100;
+    const issued = pointsAgg[0]?.issued ?? 0;
+    const redeemed = pointsAgg[0]?.redeemed ?? 0;
+
     return res.json({
       totalUsers: byRole.admin + byRole.runner + byRole.third_party,
       usersByRole: byRole,
+      bannedUsers,
+      newUsers7d,
       totalActivities,
-      totalDistanceKm: Math.round((distanceAgg[0]?.total ?? 0) * 100) / 100,
+      totalDistanceKm: round(distanceAgg[0]?.total ?? 0),
       totalRedemptions,
+      activeVouchers,
       totalOrganizations,
-      totalEvents
+      totalEvents,
+      upcomingEvents,
+      pendingClubRequests,
+      totalProducts: activeProducts,
+      lowStockProducts,
+      points: {
+        issued: round(issued),
+        redeemed: round(redeemed),
+        outstanding: round(issued - redeemed)
+      },
+      trend,
+      recentUsers: recentUsers.map((user) => ({
+        id: user._id,
+        username: user.username,
+        role: user.role,
+        avatarUrl: user.avatarUrl ?? null,
+        isBanned: user.isBanned ?? false,
+        createdAt: user.createdAt
+      })),
+      recentActivities: recentActivities.map((activity) => ({
+        id: activity._id,
+        username: activity.userId?.username ?? 'Unknown',
+        distanceKm: activity.distanceKm,
+        durationMinutes: activity.durationMinutes,
+        createdAt: activity.createdAt
+      })),
+      recentRedemptions: recentRedemptions.map((redemption) => ({
+        id: redemption._id,
+        username: redemption.userId?.username ?? 'Unknown',
+        productName: redemption.productId?.name ?? 'Reward',
+        pointsSpent: redemption.pointsSpent,
+        status: redemption.status,
+        createdAt: redemption.createdAt
+      }))
     });
   } catch (err) {
     console.error('Admin stats error:', err);

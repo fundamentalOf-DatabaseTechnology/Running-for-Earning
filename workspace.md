@@ -77,10 +77,10 @@ frontend/
   src/lib/socket.ts            Socket.io client (JWT authenticate, reconnect, auth errors)
   src/lib/pushNotifications.ts Expo push token registration (no-op on web/simulator)
   onboarding.tsx                health-profile step shown before the dashboard
-    (app)/admin-home.tsx         admin dashboard (stats + Manage users)
+    (app)/admin-home.tsx        admin dashboard: 7-day trend, attention list, metric
+                                groups, quick actions, recent streams
     (app)/admin/users.tsx        user management (search, filters, role, ban, delete)
     (app)/third-party-home.tsx  product management
-    (app)/admin-home.tsx        placeholder
   src/services/api.ts           single API surface (base URL + typed fetchers)
   components/AuthShell.tsx      gradient header, Field (with show/hide + inline error),
                                PrimaryButton, FormBanner, FooterLink — shared by auth screens
@@ -359,7 +359,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `PUT /admin/users/:id/role` | admin | `{ role }` → `{ user }`; 400 when changing your own role |
 | `PUT /admin/users/:id/ban` | admin | `{ isBanned }` → `{ user }` with `bannedAt` maintained; 400 when banning yourself |
 | `DELETE /admin/users/:id` | admin | deletes the user plus their activities, reactions, comments, redemptions and memberships; 400 for self |
-| `GET /admin/stats`       | admin         | `{ totalUsers, usersByRole, totalActivities, totalDistanceKm, totalRedemptions, totalOrganizations, totalEvents }` |
+| `GET /admin/stats`       | admin         | dashboard snapshot: totals (`totalUsers`, `usersByRole`, `totalActivities`, `totalDistanceKm`, `totalRedemptions`, `totalOrganizations`, `totalEvents`), moderation (`bannedUsers`, `pendingClubRequests`), growth (`newUsers7d`), inventory (`totalProducts`, `lowStockProducts`), `points: { issued, redeemed, outstanding }` from the ledger, `trend[7]` (`date`, `runs`, `distanceKm`, gaps filled) and the five newest `recentUsers` / `recentActivities` / `recentRedemptions` |
 
 Validation outcomes: `400` bad input / insufficient points, `401` missing or
 invalid token, `403` wrong role, `404` unknown or inactive product,
@@ -606,11 +606,23 @@ rather than everyone rolling back. Cancelling is a soft status change to
   (Events, Clubs, Redeem, Achievements, Vouchers, QR) and the recent-runs list.
   Sections and cards fade in with `FadeIn` delays; there are no floating buttons left,
   so the list simply ends above the nav bar.
+- **Admin dashboard** — `(app)/admin-home` is a single scroll with, in order: a greeting
+  header (shield badge), a frosted *Last 7 days* hero (runs + km, `+N new users` chip and
+  a 7-bar run chart where today's bar is solid and the rest are 45 % opacity), a
+  *Needs attention* card (pending club requests and banned accounts link out; low-stock
+  rewards are informational because vendors own stock), three metric groups
+  (*Community* / *Activity* / *Points economy*, four tiles each with an optional hint
+  line), *Quick actions* (*Manage users* primary button plus Clubs / Events / Scanner)
+  and a *Recent* card with a three-way segmented control (Sign-ups / Runs / Rewards)
+  that renders `recentUsers`, `recentActivities` or `recentRedemptions` — avatars fall
+  back to an initial, banned users get a red badge. Everything comes from the single
+  `GET /admin/stats` call; pull-to-refresh re-runs it.
 - **i18n** — `expo-localization` detects the device language, `i18n-js` renders;
-  `en.json` and `de.json` currently hold 602 matching keys each (14 of them for the
+  `en.json` and `de.json` currently hold 633 matching keys each (14 of them for the
   notification inbox, 4 for the anti-cheat alert, 8 for the dashboard's weekly hero and
   quick actions, 12 for live tracking's status labels, location line and add-run sheet,
-  55 for chats including groups and club rooms, 19 for photo upload/delete). Tab labels use
+  55 for chats including groups and club rooms, 19 for photo upload/delete, 28 for the
+  admin dashboard). Tab labels use
   the short `tabs.chats` / `tabs.settingsShort` keys so the slots fit at phone width in
   both languages.
 - **Data** — all network access goes through `src/services/api.ts`

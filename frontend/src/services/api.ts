@@ -1134,6 +1134,45 @@ export type AdminUsersPage = {
   totalPages: number;
 };
 
+export type AdminTrendPoint = {
+  /** `YYYY-MM-DD` (UTC day). */
+  date: string;
+  runs: number;
+  distanceKm: number;
+};
+
+export type AdminPoints = {
+  issued: number;
+  redeemed: number;
+  outstanding: number;
+};
+
+export type AdminRecentUser = {
+  id: string;
+  username: string;
+  role: Role;
+  avatarUrl: string | null;
+  isBanned: boolean;
+  createdAt: string;
+};
+
+export type AdminRecentActivity = {
+  id: string;
+  username: string;
+  distanceKm: number;
+  durationMinutes: number;
+  createdAt: string;
+};
+
+export type AdminRecentRedemption = {
+  id: string;
+  username: string;
+  productName: string;
+  pointsSpent: number;
+  status: RedemptionStatus;
+  createdAt: string;
+};
+
 export type AdminStats = {
   totalUsers: number;
   usersByRole: Record<Role, number>;
@@ -1142,6 +1181,18 @@ export type AdminStats = {
   totalRedemptions: number;
   totalOrganizations: number;
   totalEvents: number;
+  bannedUsers: number;
+  newUsers7d: number;
+  activeVouchers: number;
+  upcomingEvents: number;
+  pendingClubRequests: number;
+  totalProducts: number;
+  lowStockProducts: number;
+  points: AdminPoints;
+  trend: AdminTrendPoint[];
+  recentUsers: AdminRecentUser[];
+  recentActivities: AdminRecentActivity[];
+  recentRedemptions: AdminRecentRedemption[];
 };
 
 export function fetchAdminStats(token?: string | null): Promise<AdminStats> {

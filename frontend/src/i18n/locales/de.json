@@ -369,12 +369,55 @@
   "admin": {
     "title": "Admin-Dashboard",
     "subtitle": "Plattformübersicht",
-    "totalUsers": "Nutzer gesamt",
-    "totalActivities": "Aktivitäten",
-    "totalDistance": "Gesamtdistanz",
-    "totalRedemptions": "Einlösungen",
-    "totalOrganizations": "Vereine",
-    "totalEvents": "Events",
+    "hello": "Hallo, %{name}",
+    "overviewLast7d": "Letzte 7 Tage",
+    "attention": "Braucht Aufmerksamkeit",
+    "attentionClear": "Alles im grünen Bereich — keine offenen Anfragen oder Warnungen.",
+    "pendingRequests": {
+      "one": "%{count} Beitrittsanfrage",
+      "other": "%{count} Beitrittsanfragen"
+    },
+    "lowStock": {
+      "one": "%{count} Prämie mit niedrigem Bestand",
+      "other": "%{count} Prämien mit niedrigem Bestand"
+    },
+    "bannedAccounts": {
+      "one": "%{count} gesperrtes Konto",
+      "other": "%{count} gesperrte Konten"
+    },
+    "newUsers7d": {
+      "one": "+%{count} neuer Nutzer",
+      "other": "+%{count} neue Nutzer"
+    },
+    "sectionCommunity": "Community",
+    "sectionActivity": "Aktivität",
+    "sectionEconomy": "Punkte-Ökonomie",
+    "metricUsers": "Nutzer",
+    "metricRunners": "Läufer",
+    "metricPartners": "Partner",
+    "metricClubs": "Vereine",
+    "metricEvents": "Events",
+    "metricRuns": "Läufe",
+    "metricDistance": "Distanz",
+    "metricRedemptions": "Einlösungen",
+    "metricVouchers": "Aktive Gutscheine",
+    "metricUpcoming": {
+      "one": "%{count} geplant",
+      "other": "%{count} geplant"
+    },
+    "metricProducts": {
+      "one": "%{count} Prämie aktiv",
+      "other": "%{count} Prämien aktiv"
+    },
+    "pointsIssued": "Ausgegebene Punkte",
+    "pointsRedeemed": "Eingelöste Punkte",
+    "pointsOutstanding": "Offen",
+    "quickActions": "Schnellzugriff",
+    "recent": "Neueste",
+    "tabUsers": "Anmeldungen",
+    "tabRuns": "Läufe",
+    "tabRedemptions": "Prämien",
+    "noRecent": "Noch nichts vorhanden.",
     "manageUsers": "Nutzer verwalten",
     "usersTitle": "Nutzerverwaltung",
     "searchPlaceholder": "Benutzername oder E-Mail suchen",
