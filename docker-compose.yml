@@ -1,0 +1,62 @@
+name: running-for-earning
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-running_rewards}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Not published to the host by default. Uncomment to connect with psql or a GUI:
+    # ports:
+    #   - "54329:5432"
+
+  server:
+    build:
+      context: .
+      dockerfile: server.Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-running_rewards}
+      # The browser calls nginx on the same origin, so CORS only matters for other origins.
+      CORS_ORIGIN: http://localhost:${CLIENT_PORT:-8080}
+      # One proxy hop (nginx) sits in front of the API.
+      TRUST_PROXY: "1"
+      # Optional object storage for reward images (Sprint 3, E7). Empty = uploads return 503.
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      ETL_GAP_SWEEP_IDS: ${ETL_GAP_SWEEP_IDS:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "4000"
+
+  client:
+    build:
+      context: .
+      dockerfile: client.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "${CLIENT_PORT:-8080}:80"
+
+volumes:
+  db-data:

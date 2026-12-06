@@ -1,0 +1,13 @@
+# Keep the build context small and free of secrets.
+node_modules
+dist
+coverage
+.git
+.env
+.env.*
+!.env.example
+*.log
+.agents
+.claude
+project-docs
+tests
