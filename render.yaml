@@ -1,0 +1,74 @@
+# Render Blueprint: StrideRewards (Running & Earning).
+# Deploy: Render Dashboard -> New -> Blueprint -> select this repository.
+#
+#   browser --https--> client (nginx: SPA + /api proxy) --private network--> server (Express) --internal--> db
+#   Android app (Capacitor) --https--> server (public URL; set it as VITE_API_BASE in .env.mobile)
+#
+# All three must be in the same region: the internal DB connection string and the private network
+# only work within one region.
+
+databases:
+  # Managed PostgreSQL 16. Render does not run databases as Docker services; this is its managed equivalent.
+  - name: db
+    databaseName: running_rewards
+    user: running_rewards
+    postgresMajorVersion: "16"
+    plan: basic-256mb
+    region: oregon
+    # Empty allow list = no access from the public internet. Only Render services in this region connect.
+    ipAllowList: []
+
+services:
+  # Express API. Applies schema.sql / dw-schema.sql at startup, so no migrate step is needed.
+  - type: web
+    name: server
+    runtime: docker
+    dockerfilePath: ./server.Dockerfile
+    dockerContext: .
+    plan: starter
+    region: oregon
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      # Internal connection string (private network, no SSL needed, not reachable from outside).
+      - key: DATABASE_URL
+        fromDatabase:
+          name: db
+          property: connectionString
+      # One proxy hop (Render's edge for direct calls from the Android app).
+      - key: TRUST_PROXY
+        value: "1"
+      # CORS_ORIGIN is left unset on purpose: the web client is same-origin through the client's nginx
+      # proxy, and the Android app sends requests from the native layer (CapacitorHttp), so neither needs CORS.
+      # Optional reward-image storage (Sprint 3, E7). Leave empty and uploads return 503 STORAGE_NOT_CONFIGURED.
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_PUBLIC_BASE_URL
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+
+  # React SPA served by nginx. /api/* is proxied to the server over the private network, so the browser
+  # sees one origin and the SameSite=Lax rr_session cookie works.
+  - type: web
+    name: client
+    runtime: docker
+    dockerfilePath: ./client.Dockerfile
+    dockerContext: .
+    plan: starter
+    region: oregon
+    envVars:
+      - key: PORT
+        value: "80"
+      # host:port of the server on the private network; nginx renders it into proxy_pass at startup.
+      - key: API_UPSTREAM
+        fromService:
+          type: web
+          name: server
+          property: hostport

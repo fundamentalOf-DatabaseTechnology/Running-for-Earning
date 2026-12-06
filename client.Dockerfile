@@ -15,7 +15,12 @@ RUN npm run build:client
 
 # ---- 2. runtime: static files + /api reverse proxy
 FROM nginx:1.27-alpine AS runtime
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+# Rendered to /etc/nginx/conf.d/default.conf by the image's entrypoint (envsubst) at container start.
+COPY docker/nginx.conf /etc/nginx/templates/default.conf.template
+# API_UPSTREAM: host:port of the Express server. The default matches docker-compose; Render overrides it.
+# NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 makes the entrypoint export NGINX_LOCAL_RESOLVERS from /etc/resolv.conf.
+ENV API_UPSTREAM=server:4000 \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY --from=build /app/dist/client /usr/share/nginx/html
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
