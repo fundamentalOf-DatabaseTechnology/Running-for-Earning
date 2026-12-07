@@ -1,4 +1,4 @@
-> **Sprint 3 COMPLETE** (2026-12-06, PO signed off). No active ticket; Sprint 3 is at the [end of this file](#sprint-3).
+> **SPRINT 4 COMPLETE (2026-12-07): QA passed, PO signed off; on-device checks outstanding** (see [S4 QA results](#s4-qa-results); QA low findings O-1 and O-2 FIXED by Dev the same day; the 13-item on-device checklist is still to be run on an Android phone). Sprint 3 COMPLETE (2026-12-06, PO signed off); see [Sprint 3](#sprint-3).
 
 # Sprint 2 — Run logging, anti-cheat speed gate, +20 PTS/km run credit (Epic E6)
 
@@ -6,8 +6,8 @@
 |---|---|
 | Ticket | S2 (Sprint 2, one epic: **E6 Run logging and run credit**) |
 | Status | **SPRINT 2 COMPLETE** (2026-12-06). QA passed (82/82 integration, 43/43 component tests on real PostgreSQL 16) and the PO signed off. The items under S2 QA results → not covered carry over to the backlog. |
-| Owner (current) | PO |
-| Next role | **None**: Sprint 2 is closed. The BA picks up Sprint 3 when the PO assigns it. |
+| Owner (current) | Dev (UI wiring done) → **QA** |
+| Next role | **QA** for the whole sprint: server ACs (AC-11.15 – AC-11.26, AC-10.1 – AC-10.7), client ACs (AC-9.1 – AC-9.20, AC-9.22, AC-11.1 – AC-11.14), AC-9.21/AC-11.12 (manifest) and the on-device checklist in [S4 Dev wiring notes](#s4-dev-wiring-notes). |
 | Date | 2026-12-06 |
 | Stack | Unchanged from Sprint 1: React 18 + Vite, Express + Node 22 (TypeScript), PostgreSQL 16, `pg` driver, no ORM, parameterized SQL only |
 | Sources | **Deck p.6** ("05 · Core ledger and complete data flow"; its **NEXT** boxes are the future scope): "Run ingest + anti-cheat — reject > 25 km/h, GPS jumps; 20 pts per km", arrow `run_credit` into `point_ledger`. **PO fixed scope** for Sprint 2 (4 items: `runs` table, `POST /api/runs`, > 25 km/h rejection, 20 PTS/km ledger credit). **Sprint 1 ticket** (archived below in this file; commit `58e0d35`) for conventions §0, R3.1–R3.4, R3.9, R4.3–R4.4. Doc §13 ("a future story could add GPS-sync based earning"). |
@@ -2598,3 +2598,1056 @@ Everything went into the single root `package.json`. `src/client` and `src/serve
 - **Android camera permission:** add `<uses-permission android:name="android.permission.CAMERA" />` and `<uses-feature android:name="android.hardware.camera" android:required="false" />` to `android/app/src/main/AndroidManifest.xml`, then run `npx cap sync android`.
 - **Secure context:** `getUserMedia` only works in a secure context. HTTPS on Render and the Capacitor `https://localhost` WebView are fine. Plain `http://<LAN-IP>` dev URLs will not get camera access (only `localhost` is exempt).
 - **WASM from CDN:** when the browser has no native `BarcodeDetector` (e.g. Safari/iOS and desktop Chrome on Windows/Linux; Android Chrome usually has it), `barcode-detector` fetches `zxing_reader.wasm` (about 946 kB) at runtime from `https://fastly.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/reader/`. If the app must work offline or behind a CSP, self-host it: copy `node_modules/zxing-wasm/dist/reader/zxing_reader.wasm` into the Vite `public/` folder (or import it with `?url`), then call `prepareZXingModule({ overrides: { locateFile: (p, prefix) => p.endsWith('.wasm') ? '/' + p : prefix + p } })`. `@yudiel/react-qr-scanner` re-exports this function. Its README shows `setZXingModuleOverrides`, which `barcode-detector` marks as deprecated. Otherwise the CSP needs `connect-src https://fastly.jsdelivr.net` and `script-src 'wasm-unsafe-eval'`.
+
+---
+
+<a id="sprint-4"></a>
+# Sprint 4 — Live GPS run tracking (E9), real product photos (E10), Wallet QR scanner (E11)
+
+| Field | Value |
+|---|---|
+| Ticket | S4 (Sprint 4, three epics: **E9 Live GPS run tracking**, **E10 Real product photos in the catalog**, **E11 Staff voucher validation by QR scan on the Wallet screen**) |
+| Status | **SPRINT 4 COMPLETE (2026-12-07): QA passed, PO signed off; on-device checks outstanding.** QA passed (132/132 unit/component incl. the O-1 regression test, 161/161 integration on real PostgreSQL 16; build and typecheck pass) and the PO signed off; see [S4 QA results](#s4-qa-results). QA low findings O-1 (live-run reopen history race) and O-2 (manifest comment) FIXED by Dev on 2026-12-07; O-3 is a test-environment note. Carry over to the backlog: the not-yet-automated E9/E11 container ACs and the E10 seed suite, and the on-device checks (S4 QA results). Earlier: QA PASSED (2026-12-07); READY FOR QA (whole sprint, Dev UI wiring pass). |
+| UX components outstanding | **DONE (UX, 2026-12-07)**; **wired (Dev, 2026-12-07)**. See [S4 UX notes](#s4-ux-notes) and [S4 Dev wiring notes](#s4-dev-wiring-notes). |
+| Owner (current) | — (sprint closed; PO signed off 2026-12-07) |
+| Next role | **On-device checks** on an Android phone ([S4 QA results](#s4-qa-results), the 13-item device checklist); then the next sprint. |
+| Date | 2026-12-07 |
+| Stack | Unchanged: React 18 + Vite, Express 5 + Node 22 (TypeScript), PostgreSQL 16, `pg`, no ORM. Android shell: Capacitor 9.1.0 (`capacitor.config.ts`: `androidScheme: 'https'`, `cleartext: false`, `CapacitorHttp` + `CapacitorCookies` enabled). |
+| Dependencies | Already installed and verified in [Sprint 4 — dependency setup (Dev)](#sprint-4--dependency-setup-dev) above: `react-leaflet@4.2.1`, `leaflet@1.9.4`, `@types/leaflet`, `@yudiel/react-qr-scanner@2.6.0`. That entry is **not repeated here**; its "Follow-up for the map ticket" and "Follow-up for the scanner ticket" notes are binding inputs to E9 and E11. **One new dependency** for this sprint: `@capacitor/geolocation` (Dev task D9.1). Nothing else may be added without PO approval. |
+| Sources | **User scope for Sprint 4** (three epics: LiveRunScreen with map, timer, Start/Finish using Capacitor Geolocation and posting to `/api/runs`; Unsplash image URLs for all 12 seeded rewards shown in `CatalogView`; a QR scanner on the Wallet screen using `@yudiel/react-qr-scanner` with camera permission in `AndroidManifest.xml`). **User/PO answers of 2026-12-07** to S4-Q-1 … S4-Q-8, including the E11 instruction: "Build a simple server endpoint that takes a voucher_code and marks it as used atomically." **BRD** §4.4 notes D3 ("a 12-item photographic reward catalog"), D4 ("QR codes on wallet vouchers"), D5 ("item photos on wallet vouchers"). **Doc** `running_earning_documentation.html` §13 ("voucher validation at a partner is out of scope"). **Deck p.6** NEXT box "Run ingest + anti-cheat — reject > 25 km/h, GPS jumps". Sprint 2 E6 (R6.1–R6.13, the `POST /api/runs` contract, as built in `src/server/runs.ts` + `validation.ts`). Sprint 1 R5.9 (QR payload = `voucher_code`), A-20/Q-32 (mark-as-used replay = 409 `ALREADY_USED`). Sprint 3 E7 (R7.1–R7.3, `image_url`) and the S3 UX pass (`ItemImage`). As-built code read for this spec: `src/server/{runs,validation,rewards,seed,storage}.ts`, `schema.sql`, `src/client/App.tsx`, `views/{LogRunContainer,CatalogView,WalletView,idempotency}`, `components/{shared/ItemImage,shared/AppShell,shared/validation,Catalog/CatalogCard,Wallet/*,Runs/*}`, `capacitor.config.ts`, `android/app/src/main/AndroidManifest.xml`, `client.Dockerfile`, `server.Dockerfile`, `docker/nginx.conf`, `render.yaml`. |
+| Precedence | User scope > Sprint 1–3 conventions (as built) > Docs/Deck. BA assumptions are **[S4-A-n]**; open questions **[S4-Q-n]**. |
+
+## S4 Open questions — ANSWERED by the user/PO (2026-12-07)
+| # | Question | Answer (user/PO, 2026-12-07) |
+|---|---|---|
+| **S4-Q-1** | **What should scanning a QR code on the Wallet screen do?** The docs define no scanner: the Wallet only *shows* each voucher's QR (payload = `voucher_code`, R5.9), and Doc §13 says "voucher validation at a partner is out of scope". The options were: (A) the runner opens their own voucher by scanning it; (B) staff scan **another user's** voucher and mark it used; (C) something else. | **ANSWERED: Option B.** Staff scan another user's voucher to mark it as used. User: "Build a simple server endpoint that takes a voucher_code and marks it as used atomically." **PO decision: this supersedes Doc §13 ("voucher validation at a partner is out of scope") for Sprint 4.** Option A is dropped. E11 below is specified for B. |
+| S4-Q-2 | Show the Unsplash photographer credit ("Photo by X on Unsplash")? The Unsplash License allows free use; attribution is appreciated but not required. | **ANSWERED: yes, as a small text credit in the seed script COMMENTS only**, e.g. `// Photo by <name> on Unsplash — https://unsplash.com/photos/<id>` next to each URL. **Not shown in the UI.** |
+| S4-Q-3 | Map tiles: OpenStreetMap's public tile servers or a commercial provider? | **ANSWERED: OpenStreetMap tiles.** Keep the "© OpenStreetMap contributors" attribution. **Risk (kept):** OSM's tile usage policy allows light use only (valid User-Agent/Referer, no bulk download or prefetch, no heavy traffic) and offers no production SLA; OSM can block heavy users. Before a high-traffic launch, revisit with a keyed provider (one constant, D9.6). |
+| S4-Q-4 | Hotlink from `images.unsplash.com`, or copy the photos into our own object storage? | **ANSWERED: hotlink from `images.unsplash.com`.** If a photo is removed by its author, `ItemImage` shows the placeholder. |
+| S4-Q-5 | Keep the placeholder catalog names (Q-28) and only add photos? | **ANSWERED: keep the placeholder names; only add photos.** |
+| S4-Q-6 | Send the raw GPS track to the server for verification/storage? | **ANSWERED: send only distance and time** (the Sprint 2 contract: `distance_km`, `duration_seconds`, `started_at`). **No GPS route goes to the server.** |
+| S4-Q-7 | Keep the screen awake: Screen Wake Lock API or a plugin? | **ANSWERED: the browser Screen Wake Lock API** (feature-detected; no new dependency). |
+| S4-Q-8 | Self-host `zxing_reader.wasm` or load it from the CDN? | **ANSWERED: keep the CDN** (`fastly.jsdelivr.net`). |
+
+<a id="s4-dev-start-order"></a>
+### S4 Dev start order (user instruction, 2026-12-07)
+1. **E11 backend:** the schema change + the `redemptions_guard_update` trigger change (R11.10, R11.11; D11.2), the `requireAdminWith` refactor (R11.2; D11.3), and the `POST /api/staff/vouchers/redeem` endpoint with idempotency and the rate limiter (R11.1, R11.3, R11.13–R11.15; D11.4), including the test seams `staffHooks` and `staffRateLimit`. `is_admin` exposure to the client is already built (R11.12); no change is needed there.
+2. **E10 seed:** Unsplash URLs with photographer-credit comments, the NULL-only backfill and the `seed.ts` refactor (D10.1–D10.4).
+3. **Native:** `npm install @capacitor/geolocation@^9` (D9.1), the `AndroidManifest.xml` location + camera entries ([S4 cross-cutting](#s4-cross-cutting)), then `npx cap sync android`.
+4. **UI wiring after UX delivers:** the E9 non-visual client modules (`geo.ts`, `liveRunTrack.ts`, `runSubmit.ts`, `pendingRun.ts`) and their unit tests can be built before UX; the containers (`LiveRunContainer`, `StaffVoucherScanner`) and the `App.tsx`/`WalletView` wiring wait for the UX components.
+
+### Conflicts and findings from reading the code (for the user/PO)
+1. **E10 is mostly data.** `CatalogView` → `CatalogGrid` → `CatalogCard` already renders `ItemImage` with `item.image` (Sprint 3 UX pass), and so do `ItemDetailModal`, `VoucherDetail` and `WalletVoucherCard`. All read paths return `image = COALESCE(image_url, image)` (R7.3). No component change is needed to "display them in CatalogView".
+2. **No `S3_PUBLIC_BASE_URL` restriction exists on `image_url`.** The only rule is the DB CHECK `reward_items_image_url_chk` (`^https?://[^[:space:]]+$`). `S3_PUBLIC_BASE_URL` is used only by `storage.ts` to build URLs for admin uploads. Seeded Unsplash URLs and uploaded URLs can coexist in `image_url`.
+3. **Editing the seed data alone will not add images in production.** `seedCatalog()` uses `INSERT … ON CONFLICT (slug) DO NOTHING`, so existing rows are skipped. The seed is also not run on deploy (`render.yaml` and `server.Dockerfile` do not run it), only by hand with `npm run seed`. E10 adds a guarded backfill (R10.3) and a runbook step (R10.5).
+4. **`seed.ts` runs `main()` at import time** and closes the pool, so it cannot be tested in-process today. E10 asks Dev to export the catalog functions and guard `main()` (D10.3).
+5. **The `/api/runs` contract works for GPS runs without change.** Constraints the LiveRunScreen must respect: distance ≥ 0.1 km and ≤ 250 km with ≤ 3 decimals; duration is an integer 1 … 86 400 s; `started_at` has an explicit offset (the existing `toLocalISOWithOffset` gives whole seconds); the run must have started within 30 days and must not end more than 5 min in the future; one run per `started_at` instant (409 `RUN_ALREADY_LOGGED`); the average-speed gate is > 25 km/h. The **GPS-jump** part of Deck p.6's anti-cheat stays client-side only (S4-Q-6).
+6. **QR purpose:** Doc §13 says partner validation is out of scope. **Resolved:** the user chose staff validation (option B) on 2026-12-07, and the PO decision supersedes Doc §13 for Sprint 4 (S4-Q-1).
+6a. **`requireAdmin`'s 403 message is image-specific** ("Only admins can change reward images.", asserted verbatim by `09-reward-images.test.ts:327`). It is also applied router-wide to `/api/admin/*`. So the voucher endpoint lives on a **separate `/api/staff` router**, guarded by a message-parameterised version of the same check (R11.2). The Sprint 3 behaviour and test stay unchanged.
+6b. **`is_admin` already reaches the client:** `USER_COLUMNS` in `src/server/users.ts` includes it, so `/auth/me`, login, register, `/profile` and `/onboarding` return `user.is_admin`, and `src/client/components/types.ts` `User.is_admin` exists. No server change is needed for the client to know it (R11.12).
+7. **Android back button:** `@capacitor/app` is not installed. With the app's state-based routing (no browser history), the hardware back button closes the activity. That sends the app to the background and stops foreground GPS tracking. E9 specifies a `history.pushState` guard (R9.14), so no new dependency is needed.
+8. **The onboarding "Fitness Tracking" toggle** (R2.5) is client-only and not persisted. It does **not** gate GPS tracking; the OS permission is the only gate.
+9. **There is no CSP** in `docker/nginx.conf`, the server or `index.html`. The dependency entry's note "check that the CSP allows the tile server origin" needs no action today. The Android WebView loads `https://` tiles and images normally; `CapacitorHttp` only patches fetch/XHR, not `<img>` tiles.
+10. **Privacy:** OSM tile requests reveal the runner's approximate area (tile coordinates) and IP to the tile provider. Coordinates are never sent to our server in Sprint 4.
+11. The dependency setup entry above is still "READY FOR QA" (install only; no feature code). It does not block Dev or UX.
+
+---
+
+## S4.0 Conventions inherited (still binding)
+- Everything in **S2.0** and **S3.0** applies: `/api` base, JSON error envelope, identity only from `rr_session` (`requireSession`), no `user_id` from body/query, idempotency key format `^[A-Za-z0-9_-]{1,128}$` sent in the body **and** the `Idempotency-Key` header (as `LogRunContainer` does), ledger append-only, balance = `SUM(delta)` (server-authoritative; the client never computes a balance as old + points).
+- **Server changes in Sprint 4 are limited to:** `seed.ts` (E10); and for E11, `schema.sql` (the `redemptions` columns, constraint, index and trigger), a new `src/server/staff.ts`, a small refactor of `requireAdmin` in `admin.ts` (same behaviour and message for the image route), the mount in `app.ts`, and the voucher-code check in `validation.ts`. `runs.ts` and the `/api/runs` contract are unchanged (E9 needs no server change). `point_ledger` is never touched by E11. If Dev finds another server change necessary, stop and ask the BA/PO.
+- UX components are presentational React 18 + TS + Tailwind in `src/client/components/<Area>/`, props and callbacks only, exported from `components/index.ts`. Library code that needs a device or a heavy bundle (react-leaflet, `@yudiel/react-qr-scanner`, `@capacitor/geolocation`) is injected through a **slot or render prop** (the `renderQrCode` pattern of `VoucherQrCode`) or lives in a separately lazy-loaded component, so component tests run in jsdom without a camera, GPS or Leaflet.
+- **Bundle budget:** the main chunk is ~560 kB today. Leaflet, react-leaflet, `@capacitor/geolocation`'s web code and `@yudiel/react-qr-scanner` must **not** enter the main chunk; they load with `React.lazy` + dynamic `import()` when the screen opens (AC-9.20, AC-11.14).
+
+---
+
+## Epic E9 — Live GPS run tracking (`LiveRunScreen`)
+
+### User stories
+- **E9-S1** (User scope; Deck p.2 "Every kilometre pays"): As a runner, I want to press Start, run with my phone, and press Finish, so my run is measured by GPS and I don't have to type distance and time.
+- **E9-S2** (User scope): As a runner, I want to see a map with my route and current position, a running timer, my distance and the points I'm earning, so I know how my run is going.
+- **E9-S3** (Sprint 2 E6): As a runner, I want the finished run credited like any logged run (+20 PTS per km, the 25 km/h gate, never twice), so GPS runs and manual runs follow the same rules.
+- **E9-S4** (CLAUDE.md idempotency): As a runner on a bad connection, I want my finished run kept and retried safely until it is saved, so I never lose a run or get credited twice.
+- **E9-S5**: As a runner, I want clear guidance when location permission is denied, location is off, the signal is weak, or my device can't track, and I want manual logging as a fallback.
+
+### Business rules
+| ID | Rule | Source |
+|---|---|---|
+| R9.1 | **Foreground-only tracking (explicit Sprint 4 limitation).** `@capacitor/geolocation` `watchPosition` delivers fixes only while the app is in the foreground with the screen on. When the screen locks or the app is backgrounded, fixes stop; tracking resumes when the app is visible again. The UI must say so before Start and during the run (copy in UX note 4). **Background tracking (a background-geolocation plugin + an Android foreground service, `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`) is out of scope.** | User facts; **[S4-A-9]** |
+| R9.2 | **Server contract unchanged.** On Finish the client sends exactly the Sprint 2 `POST /api/runs` body `{ distance_km, duration_seconds, started_at, idempotency_key }` plus the `Idempotency-Key` header. No track, no coordinates, no new fields. Responses and error codes are exactly the Sprint 2 table (201, 200 replay, 400, 401, 409, 422, 500). | R6.1–R6.13; S4-Q-6 |
+| R9.3 | **`started_at`** = the instant Start was pressed, **floored to the whole second**, serialized with `toLocalISOWithOffset(new Date(startMs))` (existing helper in `components/shared/validation.ts`; it outputs whole seconds and the local offset). | R6.1 |
+| R9.4 | **`duration_seconds`** = elapsed time from Start to Finish, measured with a monotonic clock (`performance.now()`) so a device clock change does not affect it: `Math.max(1, Math.round((finishPerf - startPerf) / 1000))`. It is wall-clock elapsed time (no pause/resume in Sprint 4) and includes time while the app was backgrounded. Hard cap: at **86 400 s** the run auto-finishes (R6.1 limit). | R6.1; **[S4-A-10]** |
+| R9.5 | **`distance_km`** = `Math.floor(total_m) / 1000`, where `total_m` is the filtered haversine sum (R9.6–R9.9). Flooring to whole metres gives ≤ 3 decimals (R6.2) and never overstates. The client never rounds up. | R6.2, R6.5 |
+| R9.6 | **Haversine:** `d = 2R·asin(√(sin²(Δφ/2) + cos φ1·cos φ2·sin²(Δλ/2)))` with **R = 6 371 008.8 m** (mean Earth radius), in a pure function `haversineMeters(a, b)`. | **[S4-A-11]** |
+| R9.7 | **Fix acceptance filter** (applied to every fix before it can extend the track): (a) drop if `coords.accuracy > 25` m (**MAX_ACCURACY_M = 25**); (b) drop if the fix `timestamp` is ≤ the last accepted fix's timestamp (duplicate or out of order); (c) drop if the fix is older than **15 s** on arrival (`Date.now() - timestamp > 15000`; a cached fix); (d) drop if latitude/longitude are not finite or out of range. Dropped fixes still update the GPS-quality indicator (R9.11). | **[S4-A-12]** |
+| R9.8 | **Jitter filter:** an accepted fix extends the track only if `d = haversine(anchor, fix) >= max(5 m, fix.accuracy)` (**MIN_SEGMENT_M = 5**), where `anchor` is the last point added to the track. Smaller moves are ignored and the anchor stays where it is. Slow movement is therefore not lost: it is counted once the runner is far enough from the anchor. | **[S4-A-12]** |
+| R9.9 | **Jump filter:** with `dt = (fix.timestamp - anchor.timestamp) / 1000` s, a segment is a **jump** and is discarded (no distance added, anchor unchanged) if its speed `d / dt` is above **12 m/s** (43.2 km/h, **MAX_SEGMENT_SPEED_MPS = 12**) when `dt <= 30` s, or above **6.944 m/s** (25 km/h, the server limit, **MAX_GAP_SPEED_MPS = 125/18**) when `dt > 30` s (a signal gap, e.g. the screen was locked). A gap segment that passes is counted as a straight line (an underestimate, never an overestimate). **Re-anchor rule:** after **5 consecutive** jump rejections (**REANCHOR_AFTER = 5**), the next fix that passes R9.7 becomes the new anchor with **no** distance added (this recovers from a bad anchor). The counts of dropped fixes, jumps and gaps are kept for the summary and for QA. | Deck p.6 "GPS jumps" (client-side only, S4-Q-6); **[S4-A-12]** |
+| R9.10 | **Start gating:** after permission is granted, the screen shows "Finding GPS…" and starts watching. **Start** is enabled when the first fix passes R9.7, or after **30 s** without one (hint: "Weak GPS signal: you can start, but distance may be under-counted until the signal improves"). Tracking after Start uses the same watch. The first fix accepted after Start becomes the first anchor; fixes before Start never count. | **[S4-A-13]** |
+| R9.11 | **GPS quality indicator** (for UX): `good` = last fix accuracy ≤ 10 m; `fair` ≤ 25 m; `weak` > 25 m; `none` = no fix for > 10 s. | **[S4-A-13]** |
+| R9.12 | **Finish:** "Finish" opens a confirmation ("Finish run?" Finish / Keep running). On confirm, the watch is cleared (`clearWatch`), the wake lock is released, and the payload is computed (R9.3–R9.5). If `distance_m < 100` (server minimum 0.1 km), the run is **not** sent: show "too short" with **Keep running** (the watch restarts; `started_at` and the track are unchanged) and **Discard**. Otherwise send immediately (R9.13). | R6.1; **[S4-A-14]** |
+| R9.13 | **Idempotency: exactly one key per finished run.** The key is created once at Finish confirmation (`newIdempotencyKey()`), together with the frozen payload. Every automatic retry and every "Try again", including after an app restart (R9.15), reuses **that** key and **that** payload. A new key is used only for a new run. Retry policy as in `LogRunContainer`: up to **3 attempts** on `NETWORK_ERROR`, back-off 800 ms × (attempt − 1), timeout 15 s per request. 201 and 200 replay are both success and show the same success state. | CLAUDE.md; R6.8; LogRunContainer |
+| R9.14 | **Leaving during a run:** while `phase` is `running`, closing the screen (X button, Android hardware back, browser back) shows "Discard this run? Your progress will be lost." (Discard / Keep running). Implementation: when the screen opens, `history.pushState({ liveRun: true }, '')`; on `popstate` while running, push the state again and show the confirm dialog; on close, remove the state (`history.back()` once if the entry is still on top). `beforeunload` is also guarded while running. No new dependency (`@capacitor/app` is not installed). | Finding 7; **[S4-A-15]** |
+| R9.15 | **Unsent run persistence:** right after Finish confirmation (before the first POST) the client writes `localStorage["rr.liveRun.pending.v1." + user.id] = JSON { payload, idempotency_key, saved_at }`. The entry is **removed** on success (201/200), on a **terminal** error (`VALIDATION_ERROR`, `SPEED_LIMIT_EXCEEDED`, `RUN_ALREADY_LOGGED`, `IDEMPOTENCY_KEY_MISMATCH`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID`), or when the user taps **Discard**. It is **kept** on `NETWORK_ERROR`, `ROLLED_BACK`, any other 5xx, `ONBOARDING_INCOMPLETE`, and `401` (the session-expired handler logs the user out, and the pending run is offered again after login). When the LiveRunScreen opens, or the Dashboard mounts, and a pending entry exists for the current user, show "You have an unsaved run from {date}, {km} km" with **Save now** (sends the stored payload with the stored key) / **Discard**. Only the payload is stored, **never coordinates**. At most one pending run per user; a new run cannot start until the pending one is saved or discarded. | R9.13; **[S4-A-16]** |
+| R9.16 | **Points and speed preview:** during the run and on the summary, show `runPointsFor(Math.floor(total_m))` and the average pace/speed (existing helpers). If `exceedsRunSpeedLimit(distance_m, duration_seconds)` is true at Finish, still send the run (the server decides, as in S2) and expect 422 `SPEED_LIMIT_EXCEEDED`. The client never displays a balance it computed. | R6.13; S2 UX note 2 |
+| R9.17 | **Permissions (native, Android):** before watching, call `Geolocation.checkPermissions()`. If `location` is `prompt`/`prompt-with-rationale`, show the pre-permission explainer (UX note 3), then call `Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] })`. `location === 'granted'` → continue. `location !== 'granted'` but `coarseLocation === 'granted'` (the Android 12+ "Approximate" choice) → state `approximate-only`: tracking is blocked, because approximate fixes (accuracy of about a kilometre) all fail R9.7. `denied` → state `permission-denied`, with instructions: Android Settings → Apps → StrideRewards → Permissions → Location → "Allow only while using the app" + "Use precise location". **Never request background location.** | User facts; **[S4-A-17]** |
+| R9.18 | **Web (plain browser, Render HTTPS):** `@capacitor/geolocation` falls back to the browser Geolocation API. The browser shows its own prompt on the first `watchPosition`. In the web implementation `requestPermissions()` is not implemented (it throws "Not implemented on web"; Dev verifies this with the installed version), so the container calls `watchPosition` directly and maps a `PERMISSION_DENIED` error to `permission-denied`. Requirements: a secure context (`window.isSecureContext`: HTTPS or `http://localhost`) and `navigator.geolocation`. If either is missing → state `unsupported` with the copy "GPS tracking needs a secure (https) connection and location support. Use Log a run instead." and a button that opens the manual LogRunModal. In a desktop browser the screen works, but Wi-Fi-based accuracy is usually worse than 25 m, so the indicator shows `weak` and the distance may stay at 0. The screen shows the info line "GPS tracking works best in the StrideRewards Android app." whenever `Capacitor.getPlatform() === 'web'`. | User facts; **[S4-A-18]** |
+| R9.19 | **Location services off** (the device-level switch on Android): the plugin rejects the permission check or the watch with a "location disabled/unavailable" error. Map that to state `location-off`: "Location is turned off. Turn on Location in your phone's quick settings, then tap Try again." Try again re-runs the permission check and the watch. Dev confirms the exact error code/message of the installed plugin version and records it in the Dev notes. The browser's `POSITION_UNAVAILABLE` → also `location-off`; `TIMEOUT` → stay in `acquiring`/`weak` (the watch keeps going). | User facts |
+| R9.20 | **Keep the screen on:** at Start, if `'wakeLock' in navigator`, call `navigator.wakeLock.request('screen')`; request it again on `visibilitychange` → `visible` while running; release it on Finish/Discard/unmount. A failure or missing support is silent apart from the standing guidance copy. When the app returns to the foreground after a gap > 30 s, show a dismissible banner "Tracking paused while the app was in the background ({m} min). Distance for that gap was estimated in a straight line." | S4-Q-7 |
+| R9.21 | **Map:** react-leaflet `MapContainer` with an OSM `TileLayer` `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, `maxZoom: 19`, attribution `&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors` (always visible; the Leaflet attribution control must not be removed). Tile URLs **must be https** (Android `cleartext: false`). Initial zoom **16**, centred on the first fix. Before a fix, it shows a neutral world view at zoom 2 with "Finding GPS…" overlaid. It shows the accepted track as a `Polyline` and the current position as a marker or `CircleMarker`, plus an accuracy `Circle` (radius = accuracy in metres). The map **follows** the runner until the user pans or zooms by hand; then a **Re-center** button appears, which resumes following. Track points are kept in memory only. Beyond **20 000** points, only every 5th point is added to the polyline (distance accounting is not affected). | User facts; S4-Q-3; dependency follow-up notes |
+| R9.22 | **Onboarding required** (as R6.11): the entry points are only shown inside `MainApp` (onboarded users). A 409 `ONBOARDING_INCOMPLETE` is still handled: the run is kept pending and "Complete setup" is offered, as in LogRunModal. | R6.11 |
+
+### UX notes (what UX must deliver; presentational, props only, `src/client/components/LiveRun/`)
+1. **Entry points (UX decides the exact placement and states it):** (a) a primary "Start GPS run" action next to the existing "Log a run" in `WeeklyGoalProgress`/`ProfileHeader` (new optional prop `onStartLiveRun?: () => void`); (b) in `AppShell`, next to the existing `onLogRun` button (new optional prop `onStartLiveRun?`); (c) in the `LogRunModal` idle state, a secondary link "Track with GPS instead" (new optional prop `onSwitchToLiveRun?`). All of them are optional props, so existing tests stay green.
+2. **`LiveRunScreen`** (a full-screen overlay above `AppShell`; mobile-first, safe-area padding, touch targets ≥ 48 px). Proposed props (UX may refine them, but keep the names stable once published):
+   ```ts
+   export type LiveRunPhase =
+     | 'checking'            // permission check in progress
+     | 'explain-permission'  // pre-permission explainer, before the OS prompt
+     | 'permission-denied' | 'approximate-only' | 'location-off' | 'unsupported'
+     | 'acquiring'           // watching, waiting for a good fix (Start disabled until R9.10)
+     | 'ready'               // good fix (or 30 s elapsed): Start enabled
+     | 'running'
+     | 'confirm-finish' | 'confirm-discard'
+     | 'too-short'           // distance < 100 m after Finish
+     | 'submitting' | 'retrying' | 'success' | 'error';
+   export type GpsQuality = 'good' | 'fair' | 'weak' | 'none';
+   export interface LiveRunScreenProps {
+     phase: LiveRunPhase;
+     platform: 'android' | 'web';
+     elapsedSeconds: number;            // the container ticks it every 1 s from performance.now()
+     distanceM: number;                 // floored metres
+     pointsPreview: number;             // runPointsFor(distanceM)
+     paceSecondsPerKm: number | null;   // null under 100 m
+     gpsQuality: GpsQuality;
+     accuracyM: number | null;
+     startEnabled: boolean;             // R9.10
+     weakSignalHint: boolean;           // 30 s without a good fix
+     gapNotice: { minutes: number } | null;                          // R9.20 banner
+     pendingRun: { startedAt: string; distanceKm: number } | null;   // R9.15 banner
+     retryAttempt: number; maxRetries: number;
+     error: RunLogError | null;         // reuse getRunErrorCopy()
+     result: RunLogResult | null;       // success: reuse RunSummary
+     mapSlot: ReactNode;                // the lazy LiveRunMap, injected by the container
+     onRequestPermission(): void; onRetryPermission(): void; onOpenManualLog(): void;
+     onStart(): void; onFinish(): void; onConfirmFinish(): void; onKeepRunning(): void;
+     onClose(): void; onConfirmDiscard(): void;
+     onTryAgain(): void; onDiscardPending(): void; onSavePending(): void;
+     onDismissGapNotice(): void; onDone(): void; onCompleteOnboarding?: () => void;
+   }
+   ```
+3. **Pre-permission explainer** (`explain-permission`): why location is needed ("to measure your distance while you run"), "only while the app is open", "your route stays on your phone; we only save distance, time and start time", then the button "Allow location" (→ `onRequestPermission`).
+4. **Foreground-only guidance (mandatory copy, R9.1):** shown in `ready` above Start, and as a compact reminder while `running`: "Keep StrideRewards open and your screen on while you run. Tracking pauses if you lock the phone or switch apps."
+5. **Running layout:** the map (top ~55%); a stats panel with the timer `h:mm:ss` (tabular numerals, `aria-live="off"`; announce only each full km through a polite live region), distance `x.xx km`, pace `m:ss /km`, "+N PTS", and a GPS quality chip (`good`/`fair`/`weak`/`none` with text, not colour only); a large **Finish** button. No Pause button in Sprint 4.
+6. **States** as listed in `LiveRunPhase`, each with copy: `permission-denied` and `approximate-only` (the Settings instructions from R9.17, plus "Log manually instead"); `location-off` (R9.19, Try again); `unsupported` (R9.18); `too-short` ("Runs under 0.1 km can't earn points", Keep running / Discard); `submitting`/`retrying` (locked, `aria-busy`, "Saving your run… attempt n of 3"); `success` (reuse `RunSummary`, "+N PTS credited", the new balance from the server; identical for a 200 replay); `error` (reuse `getRunErrorCopy()`). Special cases: `SPEED_LIMIT_EXCEEDED` (show `speed_kmh` and "No points were awarded"; only Discard), `RUN_ALREADY_LOGGED` (Discard), `NETWORK_ERROR`/`ROLLED_BACK` ("Your run is saved on this phone. Try again", plus Discard with a confirm).
+7. **`LiveRunMap`** (`components/LiveRun/LiveRunMap.tsx`; it imports react-leaflet and is only ever loaded lazily): props `track: Array<[lat: number, lng: number]>`, `position: { lat; lng; accuracyM } | null`, `follow: boolean`, `onUserPan(): void`, `onRecenter(): void`, `tileUrl: string`, `attribution: string`. It owns the Leaflet CSS import and the default-icon fix (D9.6).
+8. Accessibility: the map is decorative (`aria-hidden`) next to a labelled stats panel; every state has a visible heading; all buttons are reachable with the keyboard; colour is never the only signal.
+9. Not in UX scope: run history, route replay, pause/resume, background tracking, sharing.
+
+### Dev tasks (E9)
+| # | Task | Files |
+|---|---|---|
+| D9.1 | **Install** `@capacitor/geolocation` with the major matching Capacitor 9. First run `npm view @capacitor/geolocation@^9 version peerDependencies` (the peer must accept `@capacitor/core` 9.x), then `npm install @capacitor/geolocation@^9`. **No `--force` / `--legacy-peer-deps`.** If no 9.x exists, stop and report to the PO (do not install 8.x). Then run `npm run cap:sync` (= `build:mobile` + `npx cap sync android`) and confirm that `android/capacitor.settings.gradle` / `android/app/capacitor.build.gradle` list the plugin. Record `npm ls @capacitor/geolocation` and `npm audit` before/after in the Dev notes. | `package.json`, lockfile, generated files under `android/` |
+| D9.2 | **Android manifest:** add the location permissions and the GPS feature (exact XML in [S4 cross-cutting](#s4-cross-cutting)). Do **not** add `ACCESS_BACKGROUND_LOCATION` or any foreground-service permission. | `android/app/src/main/AndroidManifest.xml` |
+| D9.3 | **Geolocation seam** `src/client/geo.ts`: `interface GeoSource { platform(): 'android' \| 'web'; check(): Promise<GeoPermission>; request(): Promise<GeoPermission>; watch(onFix: (f: GeoFix) => void, onError: (e: GeoError) => void): Promise<() => Promise<void>> }`, with `GeoFix = { lat, lng, accuracy, timestamp }`, `GeoPermission = 'granted' \| 'approximate' \| 'prompt' \| 'denied'` and `GeoError = { kind: 'denied' \| 'location-off' \| 'timeout' \| 'unavailable' \| 'unsupported'; message }`. The default implementation wraps `@capacitor/geolocation` (`watchPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }, cb)`, `clearWatch({ id })`; on web it skips `requestPermissions`, per R9.18). Export `setGeoSource()` for tests (same pattern as `setObjectStorage`). Verify the option names against the installed typings. | new `src/client/geo.ts` |
+| D9.4 | **Pure track logic** in `src/client/liveRunTrack.ts` (no React, no Leaflet): `haversineMeters`; `createTrackState()`; `addFix(state, fix, nowMs) → { state, accepted: boolean, reason?: 'accuracy'\|'stale'\|'order'\|'invalid'\|'jitter'\|'jump'\|'gap-accepted'\|'reanchor' }`; `toPayload(state, startMs, durationSeconds) → RunPayload`; and the constants `MAX_ACCURACY_M = 25`, `MIN_SEGMENT_M = 5`, `MAX_SEGMENT_SPEED_MPS = 12`, `MAX_GAP_SPEED_MPS = 125/18`, `GAP_SECONDS = 30`, `STALE_FIX_MS = 15000`, `REANCHOR_AFTER = 5`, `START_WAIT_MS = 30000`, `MAX_DURATION_S = 86400`. It implements R9.5–R9.9 exactly. | new |
+| D9.5 | **Submit logic:** extract the POST/retry loop of `LogRunContainer` into `src/client/views/runSubmit.ts` (`submitRun(payload, key, { onRetry, isCurrent }) → Promise<RunLogResult>`, throws `ApiFailure`) and use it from **both** containers. `LogRunContainer` behaviour must not change (its 43 component tests stay green). Add the pending-run storage helpers `loadPendingRun(userId)`, `savePendingRun(userId, entry)` and `clearPendingRun(userId)` (R9.15). They treat `localStorage` errors and corrupt JSON as "no pending run". | `views/LogRunContainer.tsx`, new `views/runSubmit.ts`, new `views/pendingRun.ts` |
+| D9.6 | **`LiveRunContainer`** (`src/client/views/LiveRunContainer.tsx`, default export, loaded with `React.lazy`). It owns: the phase machine; the `GeoSource` watch lifecycle (clear the watch on Finish, Discard, unmount and session expiry); the timer (a 1 s `setInterval` that reads `performance.now()`); the wake lock (R9.20); `visibilitychange` gap detection; the history guard (R9.14); the key/payload freeze at Finish (R9.13); persistence (R9.15); and `onLogged(result)` → `onBalance(result.balance)` + `setLastRun(result)`, exactly as `LogRunContainer` does. The map: `const LiveRunMap = lazy(() => import('../components/LiveRun/LiveRunMap'))`, rendered into `mapSlot` inside `<Suspense>`. Inside `LiveRunMap`: `import 'leaflet/dist/leaflet.css'` and the Vite default-icon fix (`import iconUrl from 'leaflet/dist/images/marker-icon.png'`, `iconRetinaUrl` from `marker-icon-2x.png`, `shadowUrl` from `marker-shadow.png`; `L.Icon.Default.mergeOptions({ iconUrl, iconRetinaUrl, shadowUrl })`). The tile URL and attribution come from one constant `MAP_TILES` in `components/constants.ts`. | new; `components/constants.ts` |
+| D9.7 | **Wiring in `App.tsx` → `MainApp`:** a `liveRunOpen` state; `<Suspense fallback={<Spinner/>}>{liveRunOpen ? <LiveRunContainer … user={session.user} /> : null}</Suspense>`; pass `onStartLiveRun` to `AppShell` and to `DashboardView` (→ `ProfileHeader` → `WeeklyGoalProgress`), and `onSwitchToLiveRun` to `LogRunContainer` (it closes the modal and opens the live run). The pending-run banner on the Dashboard (R9.15) opens the LiveRunScreen in its pending state. | `App.tsx`, `views/DashboardView.tsx`, `views/LogRunContainer.tsx` |
+| D9.8 | **No server change.** Do not modify `runs.ts` or `validation.ts`. | – |
+
+### Acceptance criteria — E9
+Unit tests (Vitest, node env; new `tests/components/liveRunTrack.test.ts`). Pure functions, no device:
+- **AC-9.1 (haversine)** `haversineMeters` of (0,0)→(1,0) = 111 195 m ± 1 m; (0,0)→(0,1) = 111 195 m ± 1 m; two identical points = 0; a generated 400 m straight fixture sums to 400 m ± 0.5%.
+- **AC-9.2 (accuracy)** A fix with accuracy 25 is accepted; 25.1 is dropped (`reason 'accuracy'`) and adds no distance.
+- **AC-9.3 (stale/order/invalid)** A fix whose timestamp ≤ the previous accepted one → `'order'`; `nowMs - timestamp = 15001` → `'stale'`; `lat = NaN` or `|lat| > 90` → `'invalid'`.
+- **AC-9.4 (jitter)** 60 fixes randomly within 4 m of one point (accuracy 5 m) → total 0 m. A runner moving 3 m per fix for 10 fixes → total 30 m ± 5 m (the anchor holds, nothing is lost).
+- **AC-9.5 (jump)** A 1 s-spaced track at 3 m/s with one fix offset by 200 m → that fix is `'jump'`, and the total equals the track without it (± 1 m). 13 m/s with dt ≤ 30 s → jump; 11.9 m/s → accepted.
+- **AC-9.6 (gap)** dt = 120 s and d = 800 m (6.67 m/s) → accepted as `'gap-accepted'` (+800 m); dt = 120 s and d = 900 m (7.5 m/s) → jump.
+- **AC-9.7 (re-anchor)** A first anchor 1 km off, followed by consistent true fixes → after 5 jump rejections the 6th fix re-anchors with 0 m added; distance then accumulates normally.
+- **AC-9.8 (payload)** `toPayload` gives `distance_km = Math.floor(total_m)/1000` (e.g. 5049.9 m → 5.049), an integer `duration_seconds ≥ 1`, and `started_at` matching `^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$` and equal to the floored start second. The R6.1 rules (client `validateRunLog`) accept it whenever `total_m ≥ 100`.
+
+Component/container tests (jsdom; new `tests/components/LiveRun.test.tsx`; a fake `GeoSource` via `setGeoSource`; `api` mocked; `LiveRunMap` replaced by a stub so Leaflet is never loaded):
+- **AC-9.9 (permission flows)** check → `prompt` → explainer → request → `granted` → `acquiring`. `denied` → `permission-denied` with the Settings copy and a "Log manually instead" button that calls `onOpenManualLog`. `approximate` → `approximate-only`. A watch error `location-off` → `location-off`, and Try again re-runs check + watch. Web platform with no `navigator.geolocation`, or `isSecureContext = false` → `unsupported`.
+- **AC-9.10 (start gating)** Start is disabled in `acquiring`. It is enabled after the first fix with accuracy ≤ 25, or after 30 s (fake timers) together with the weak-signal hint.
+- **AC-9.11 (foreground copy)** The R9.1 guidance text is visible in `ready` and in `running`.
+- **AC-9.12 (happy path)** Start → feed fixes covering 1.2 km over 420 s → Finish → confirm → exactly **one** `POST /api/runs`. Its body has exactly the keys `distance_km, duration_seconds, started_at, idempotency_key`; the `Idempotency-Key` header equals the body key; the values follow AC-9.8. On 201 → `success` with `RunSummary`; `onBalance` is called with the response `balance` (not old + points); the pending entry is removed; the watch's stop function is called once.
+- **AC-9.13 (retry, same key)** Two `NETWORK_ERROR`s then a 201 → 3 POSTs, all with the same key and identical bodies. After 3 failures → `error` with Try again; Try again sends the same key and body again. A 200 replay is treated exactly like a 201.
+- **AC-9.14 (one key per run)** Two runs in a row (success, then "Start another") use **different** keys. After Keep running from `too-short`, finishing again uses the key created at that later Finish (no POST was made with an earlier key).
+- **AC-9.15 (too short)** Finish with 99 m → no POST, `too-short`. Keep running resumes the watch with the original `started_at`. Discard closes with nothing stored.
+- **AC-9.16 (terminal errors)** 422 `SPEED_LIMIT_EXCEEDED` → the error copy shows `speed_kmh` and "No points were awarded", only Discard is offered, and the pending entry is removed. 409 `RUN_ALREADY_LOGGED` → pending entry removed. 400 `VALIDATION_ERROR` → pending entry removed.
+- **AC-9.17 (persistence across restart)** The POST fails with `NETWORK_ERROR` ×3 → `localStorage["rr.liveRun.pending.v1.<id>"]` holds the payload + key. Unmount and remount the container → the pending banner appears; **Save now** sends the **stored key and payload** unchanged; on success the entry is removed. A pending entry for another user id is ignored. Corrupt JSON in the entry is treated as none (no crash). Starting a new run is blocked while a pending run exists.
+- **AC-9.18 (leave guard)** In `running`, `onClose` and a `popstate` event both show the discard confirm. Keep running continues (the watch is not cleared); Discard clears the watch and creates no pending entry.
+- **AC-9.19 (no coordinates leave the device)** Across AC-9.12–9.17, no request body and no `localStorage` value contains `lat`, `lng`, `latitude`, `longitude` or a coordinate array.
+
+Build/static:
+- **AC-9.20 (lazy chunks)** After `npm run build:client`, Leaflet, react-leaflet and `@capacitor/geolocation` are in separate chunks that load only when the LiveRunScreen opens: the entry chunk in `dist/client/assets` must not contain the string `leaflet` or `L.TileLayer`. The entry chunk grows by ≤ 15 kB compared with the pre-Sprint-4 build (record both sizes). `leaflet.css` is not in the entry CSS.
+- **AC-9.21 (manifest)** `AndroidManifest.xml` contains `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` and `<uses-feature android:name="android.hardware.location.gps" android:required="false" />`, and does **not** contain `ACCESS_BACKGROUND_LOCATION` or `FOREGROUND_SERVICE`.
+- **AC-9.22 (tiles https + attribution)** `MAP_TILES.url` starts with `https://`. The rendered `LiveRunMap` (in a test that does load react-leaflet) shows "OpenStreetMap" in the attribution control.
+
+On-device checks (manual QA on an Android phone with the `npm run cap:run` build, and in Chrome on the Render HTTPS URL): see the QA notes.
+
+### Edge cases (E9)
+- A manual run already logged with exactly the same `started_at` second → 409 `RUN_ALREADY_LOGGED` (terminal). Unlikely in practice.
+- A pending run older than 30 days → 400 `VALIDATION_ERROR` `fields.started_at` → terminal: removed, message shown.
+- The device clock is more than 5 min fast → server 400 "Run can't end in the future" (terminal). Copy: "Check your phone's date and time."
+- Midnight or a DST change during a run: `started_at` carries the offset at the start instant, and the duration is monotonic, so both are correct.
+- The 24 h cap is reached → auto-finish (R9.4) and the normal send flow.
+- Two tabs/devices: each run has its own key; duplicate start seconds → 409 as above.
+- The app is killed by Android while running (not just backgrounded): the in-progress run is lost, because there is no pending entry until Finish. Accepted for Sprint 4 (see Out of scope: in-progress recovery).
+- The session expires during `running`: no API call is made while running, so nothing happens until Finish. A 401 at Finish keeps the pending entry and logs the user out; after login the pending banner appears.
+
+### QA notes (E9)
+- Run the unit and component suites above, plus the full existing suites (128 integration, 54 component), unchanged.
+- **On-device (Android, required):**
+  1. First launch: the explainer, then the OS prompt. Choose "Approximate" → `approximate-only`. Then grant precise "While using the app" → tracking works.
+  2. Deny ("Don't allow") twice → `permission-denied` with the Settings copy. Enable it in Settings, return, Try again → works.
+  3. Turn Location off in quick settings → `location-off`. Turn it on → Try again works.
+  4. A real outdoor run of ≥ 1 km on a known route (e.g. a 400 m track × 3) → distance within ±5% of the reference; points = floor(distance_m/50); the server row matches.
+  5. Lock the screen for 2 min mid-run, then unlock → gap banner; the gap distance is a straight-line estimate or 0; no crash.
+  6. Hardware back during a run → the discard confirm appears and the app does not close.
+  7. Airplane mode at Finish → retries, then the error with "saved on this phone". Force-close the app, reopen, log in if needed → pending banner → Save now with network → exactly one run and one `run_credit` in the DB (`SELECT count(*) FROM runs WHERE user_id=…`).
+  8. Tiles load over https with the attribution visible; the map follows the runner and Re-center works.
+  9. The screen stays on during a run (wake lock), or record that it does not (S4-Q-7).
+- **Browser (Render HTTPS; Chrome Android and desktop Chrome):** the prompt appears when watching starts; the info line about the Android app is shown; on desktop, `weak` is shown and the run can still be finished and sent if it is ≥ 0.1 km. Over `http://<LAN-IP>` → `unsupported`.
+- Record the device model, Android version, WebView version and plugin version in the QA results.
+
+### S4 E9 Definition of Done
+- [ ] AC-9.1 – AC-9.22 pass; on-device checks 1–9 are recorded with results.
+- [ ] `@capacitor/geolocation` 9.x installed without force flags; `npx cap sync android` done; manifest updated; the app builds and runs on a device.
+- [ ] No server file changed; Sprint 1–3 suites green; `npm run lint`, `npm test` and `npm run build` pass.
+- [ ] Entry chunk budget respected (AC-9.20).
+
+---
+
+## Epic E10 — Real product photos for the 12 seeded rewards
+
+### User stories
+- **E10-S1** (User scope; BRD D3 "photographic reward catalog"): As a runner, I want to see a real photo for every reward in the catalog, so I know what I'm redeeming.
+- **E10-S2** (BRD D5): As a runner, I want the same photo on my wallet vouchers. This is already true through the shared read path.
+- **E10-S3** (operator): As the operator, I want existing production catalog rows to get photos without resetting stock or overwriting an image an admin uploaded.
+
+### Business rules
+| ID | Rule | Source |
+|---|---|---|
+| R10.1 | **Column:** seeded photos go into **`reward_items.image_url`** (the Sprint 3 column; its CHECK `^https?://…` applies). The legacy `image` column stays NULL for seeded rows (S3-Q-2: it is to be dropped later). The read paths already return `image = COALESCE(image_url, image)`, so there is **no API or client contract change**. | R7.1–R7.3; Finding 2 |
+| R10.2 | **URL format (seed-time assertion):** every seeded URL must match `^https://images\.unsplash\.com/photo-[A-Za-z0-9-]+\?` and include exactly the parameters `w=800&q=80&auto=format&fit=crop` (in any order; no other parameters except an optional `h=` or `crop=`), with length ≤ 512. The seed script throws before touching the DB if any entry fails this check or if two items share a URL. https only (Android `cleartext: false`). | User facts; **[S4-A-19]** |
+| R10.3 | **Backfill for existing rows (the seed uses `ON CONFLICT DO NOTHING`):** after the INSERT loop, run **one** statement per catalog item: `UPDATE reward_items SET image_url = $2 WHERE slug = $1 AND image_url IS NULL AND image IS NULL`. It never overwrites an admin-uploaded image (`image_url` set) or a legacy image (`image` set), and it changes **only** `image_url` (never `stock`, `cost`, `title`, `description`, `terms`, `fulfillment`, `voucher_valid_days`). New rows get `image_url` directly in the INSERT. Re-running is a no-op (0 rows updated). These are single autocommit statements: no `users` lock, no ledger access. | Finding 3; **[S4-A-20]** |
+| R10.4 | **Seed output:** `[seed] reward_items: N inserted, M already present` (as today), plus `[seed] images: X set on existing rows, Y left unchanged (already had an image)`. | – |
+| R10.5 | **Production rollout (runbook, not automated):** after deploying the new server image to Render, open the `server` service Shell and run `npm run seed -- --no-demo` once (`tsx` is a production dependency and `src/server` is in the image; `NODE_ENV=production` also skips the demo user). Re-running is safe. To replace a broken URL later, use a manual SQL fix scoped to the old value: `UPDATE reward_items SET image_url = '<new>' WHERE slug = '<slug>' AND image_url = '<old>'`. | `server.Dockerfile`; `render.yaml` |
+| R10.6 | **Display:** no component change. `CatalogCard` (fixed `h-40` box, `object-cover`, `alt = title`, lazy loading), `ItemDetailModal`, `VoucherDetail` and `WalletVoucherCard` already render `ItemImage`, which falls back to the gift placeholder when the image is `null` or fails to load (S3 UX pass). | Finding 1 |
+| R10.7 | **Licence/credit:** Unsplash License (free commercial use, no permission needed; attribution appreciated but not required). **No credit is shown in the UI (S4-Q-2, answered).** Each URL in `seed.ts` gets a small text credit comment next to it: `// Photo by <photographer name> on Unsplash — https://unsplash.com/photos/<id>`. Avoid photos whose main subject is an identifiable brand logo or a recognisable face: placeholder products must not imply a partner brand. | S4-Q-2 |
+
+### What each photo must depict (Dev chooses real photos; the BA has no web access, so **no photo IDs are given here**)
+| slug | Title (placeholder, Q-28) | Photo should show |
+|---|---|---|
+| `energy-gel-pack` | Energy Gel Pack | Several unbranded energy-gel sachets, or a runner's hand holding a gel |
+| `insulated-water-bottle` | Insulated Water Bottle | A plain stainless-steel insulated bottle, ideally outdoors or on a trail |
+| `running-socks` | Running Socks | A pair of athletic/running socks, or running shoes with socks visible |
+| `reflective-armband` | Reflective Armband | Night running with reflective/high-visibility gear on an arm |
+| `5k-race-entry` | 5K Race Entry Voucher | A road-race start line, or a race bib with runners (no readable brand) |
+| `sports-massage-discount` | Sports Massage Discount | A sports/physio massage of a leg or calf |
+| `running-cap` | Running Cap | A runner wearing a lightweight running cap, or the cap on its own |
+| `coffee-voucher` | Post-Run Coffee Voucher | A cup of coffee in a café setting |
+| `gym-day-pass` | Gym Day Pass | A gym interior with equipment (treadmills or weights) |
+| `running-shoe-discount` | Running Shoe Discount | A pair of running shoes (no dominant visible logo) |
+| `half-marathon-entry` | Half Marathon Entry Voucher | A crowd of runners in a city road race or marathon |
+| `vip-trail-race-pass` | VIP Trail Race Entry Pass | A trail runner on a mountain or forest trail |
+
+### UX notes (E10)
+- No new component. UX checks the 12 real photos in the catalog grid, the item detail, the confirm modal and the wallet (mobile 360 px and desktop) for cropping (`object-cover` must keep the subject visible in the `h-40` card box). UX records any photo whose subject is cropped badly, so Dev can pick another photo or add `&crop=entropy`/`&h=` to the URL. That is a data change, not a component change.
+
+### Dev tasks (E10)
+| # | Task | Files |
+|---|---|---|
+| D10.1 | Choose 12 real Unsplash photos per the table and build the URLs `https://images.unsplash.com/photo-<id>?w=800&q=80&auto=format&fit=crop`. **Verify that each returns HTTP 200 with `Content-Type: image/*`** (e.g. `curl -sI "<url>"` from a scratch script that is not committed; CI has no network). Record the 12 URLs with their status and content type in the Dev notes. Add the `// Photo by <name> on Unsplash` credit comment next to each URL (R10.7, S4-Q-2). | `src/server/seed.ts` |
+| D10.2 | `SeedItem` gets `image_url: string` (required for all 12). The INSERT writes `image_url` (the legacy `image` stays `null`). Add the R10.2 assertion, the R10.3 backfill and the R10.4 log line. Update the header comment (the "no image assets yet" note). Do not change the slugs, titles, costs, stock or descriptions. | `src/server/seed.ts` |
+| D10.3 | **Testability:** export `PLACEHOLDER_CATALOG`, `seedCatalog(db: Queryable = getPool())` (returns `{ inserted, imagesSet }`) and `assertCatalogImages(items)`. Run `main()` only when the file is executed directly (`if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main()…`), so importing the module has no side effects. `npm run seed` behaves as before apart from the image changes. | `src/server/seed.ts` |
+| D10.4 | README: add the R10.5 runbook line (one paragraph). | `README.md` |
+
+### Acceptance criteria — E10 (new `tests/integration/11-seed-images.test.ts`; Sprint 1 harness; real PostgreSQL 16; **no network**)
+- **AC-10.1 (data shape)** `PLACEHOLDER_CATALOG` has 12 items; every `image_url` passes `assertCatalogImages` (R10.2); the 12 URLs are distinct. `assertCatalogImages` throws for an `http://` URL, a non-Unsplash host, a missing `w=800` parameter, and a duplicate.
+- **AC-10.2 (fresh DB)** `seedCatalog()` on an empty catalog → 12 rows inserted, each with `image_url` equal to its catalog URL and `image` NULL. `GET /api/rewards/catalog` returns `image` = that URL for all 12.
+- **AC-10.3 (existing rows backfilled)** Insert the 12 rows as the Sprint 1–3 seed did (`image_url` NULL), then set the `stock` of one item to 7 and redeem another item once (stock −1). `seedCatalog()` → `inserted = 0`, `imagesSet = 12`; every `image_url` is set; `stock`, `cost`, `title`, `description`, `terms`, `fulfillment`, `voucher_valid_days` and `created_at` are byte-identical to before (md5 of those columns); `point_ledger` and `redemptions` counts are unchanged.
+- **AC-10.4 (never overwrite)** One row with an admin-uploaded `image_url = 'https://cdn.example.com/rewards/3/x.webp'` and one row with a legacy `image = 'https://legacy.example.com/a.png'` → after `seedCatalog()` both are unchanged, the other 10 get Unsplash URLs, and `imagesSet = 10`.
+- **AC-10.5 (idempotent)** Running `seedCatalog()` twice → the second run returns `inserted = 0`, `imagesSet = 0`, and every row is identical to after the first run.
+- **AC-10.6 (no side effect on import)** Importing `src/server/seed.ts` in the test does not run `main()`, does not create the demo user and does not close the pool.
+- **AC-10.7 (wallet/detail)** A voucher redeemed before the backfill shows the Unsplash URL in `GET /api/rewards/wallet` and `/vouchers/:id` after it (read-time COALESCE).
+
+### QA notes (E10)
+- Manual, on the Render web app and on the Android app after running the seed: all 12 cards show photos, with no broken-image icon and no layout jump; the out-of-stock card is grayscale; the item detail and the wallet cards show the same photo. Point one `image_url` at a 404 URL with SQL → the placeholder is shown.
+- Manual one-off (outside CI): `curl -sI` each of the 12 URLs → 200 `image/*`.
+
+### S4 E10 Definition of Done
+- [ ] AC-10.1 – AC-10.7 pass on real PostgreSQL 16 without network; existing suites green.
+- [ ] 12 verified URLs recorded in the Dev notes; the seed has been run on the deployed DB and the result recorded (or the runbook step handed to the PO).
+
+---
+
+## Epic E11 — Staff voucher validation by QR scan (Wallet screen)
+
+> **Decided (user/PO, 2026-12-07; S4-Q-1 = option B).** Staff scan **another user's** voucher QR and the server marks it as used, atomically. This **supersedes Doc §13** ("voucher validation at a partner is out of scope") for Sprint 4. Option A (a runner finding their own voucher by scanning) is **dropped**: it would add UI states and tests for little value. The runner's own E5 "Mark as used" flow is unchanged.
+
+### User stories
+- **E11-S1** (User scope; S4-Q-1): As a staff member (an admin account), I want a "Validate voucher" action on the Wallet screen that opens the camera, so I can scan a runner's voucher QR at the counter.
+- **E11-S2** (User: "takes a voucher_code and marks it as used atomically"): As staff, I want a scanned Active voucher marked as used exactly once, even if two staff members scan it at the same moment or my connection drops and the app retries.
+- **E11-S3**: As staff, I want a clear result: validated (with the reward and the runner's display name), already used (when and by whom), expired, not found, or invalid code; a typed-code fallback when the camera can't be used; and clear camera-permission guidance.
+- **E11-S4** (Deck p.2 "Trust"): As the operator, I want only admins to validate vouchers, every validation attributed to the staff member who did it, guessing of codes throttled, and points never touched.
+
+### Business rules
+| ID | Rule | Source |
+|---|---|---|
+| R11.1 | **Voucher code format.** Client and server normalise with `trim()` + `toUpperCase()`. The result is valid only if it matches `^RUN-[A-Z0-9]{3}-[0-9]{4}$` (the existing `redemptions_voucher_code_fmt` CHECK; R5.9: the QR payload is exactly `voucher_code`). Client: anything else → `invalid-code`, and no request is sent. **Scanned content is never opened, navigated to, fetched or rendered as HTML**; at most it is shown as plain text, truncated to 64 characters. Server: a missing, non-string, longer than 64 characters or wrongly formatted `voucher_code` → 400 `VALIDATION_ERROR` with `fields.voucher_code = "Enter a code like RUN-ABC-1234."`. | R5.9; schema.sql |
+| R11.2 | **Staff identity = `users.is_admin`** (Sprint 3 R7.9; granted by SQL only; no new role table). The endpoint lives on a **new router mounted at `/api/staff`** with `requireSession` (401) → an admin check (403 `FORBIDDEN`, message **"Only staff can validate vouchers."**). Implementation: refactor `admin.ts` to export a factory `requireAdminWith(message: string)` and keep `export const requireAdmin = requireAdminWith('Only admins can change reward images.')`, so the image route and its verbatim test (`09-reward-images.test.ts:327`) are unchanged. A separate router is needed because `adminRouter.use(requireSession, requireAdmin)` applies the image message to every `/api/admin/*` path (finding 6a). Both checks run before the body is used. An admin may validate any user's voucher, including their own. | R7.9; PO decision S4-Q-1 |
+| R11.3 | **Atomic validation (CLAUDE.md redemption rule).** One transaction (READ COMMITTED): `SELECT … FROM redemptions r JOIN reward_items ri ON ri.id = r.item_id WHERE r.voucher_code = $1 FOR UPDATE OF r`. The status is computed with the existing **`voucher_status(r.used_at, r.created_at + make_interval(days => ri.voucher_valid_days), now())`**. `'Used'` → 409 `ALREADY_USED`; `'Expired'` → 409 `VOUCHER_EXPIRED`; `'Active'` → `UPDATE redemptions SET used_at = now(), used_by_user_id = $staff, used_idempotency_key = $key WHERE id = $1 AND used_at IS NULL` (0 rows → 409 `ALREADY_USED`, defensive). The only lock is the `redemptions` row (`FOR UPDATE OF r`; no `users` or `reward_items` lock), so this cannot deadlock with redeem (users → reward_items → INSERT redemptions) or with E5 mark-as-used (the same single-row lock). **`point_ledger` is not touched**: marking a voucher as used never changes points. | CLAUDE.md; R5.1; E5 |
+| R11.4 | **Scanner settings:** `@yudiel/react-qr-scanner` `<Scanner>` with `formats={['qr_code']}`, `constraints={{ facingMode: 'environment' }}`, `sound={false}`, `allowMultiple={false}`, the torch and zoom controls when the device supports them (the library `components` option), and `paused` = true while a result is being handled or while the modal is not in `scanning`. After a detection the scanner pauses; when scanning resumes, the same value is ignored for 2 s. Dev verifies the prop names against the installed 2.6.0 typings. | Library; **[S4-A-22]** |
+| R11.5 | **Camera errors** (from the library's `onError` / the `getUserMedia` `DOMException.name`): `NotAllowedError` / `PermissionDeniedError` / `SecurityError` → `camera-denied`; `NotFoundError` / `OverconstrainedError` / `DevicesNotFoundError` → `no-camera`; `NotReadableError` / `TrackStartError` / `AbortError` → `camera-busy` ("The camera is being used by another app"); `!window.isSecureContext` or `!navigator.mediaDevices?.getUserMedia` (checked before the scanner is mounted) → `insecure-context` ("The camera needs a secure (https) connection"); anything else → `camera-error` with Try again. | Dependency follow-up (secure context) |
+| R11.6 | **Manual entry fallback:** in every state of the modal, a "Type the code instead" field accepts a voucher code with the same R11.1 validation and sends the same request as a scan (R11.13). It is the only path when the camera is unavailable. | **[S4-A-23]** |
+| R11.7 | **Android camera permission:** the app must declare `<uses-permission android:name="android.permission.CAMERA" />` and `<uses-feature android:name="android.hardware.camera" android:required="false" />` in `android/app/src/main/AndroidManifest.xml`, followed by `npx cap sync android`. The Capacitor WebView asks for the runtime permission when `getUserMedia` is called. Denied → `camera-denied` with "Allow camera access in Settings → Apps → StrideRewards → Permissions → Camera". `required="false"` keeps the app installable on devices without a camera; those devices get `no-camera`. | **User requirement**; dependency follow-up |
+| R11.8 | **WASM decoder:** keep the library default (CDN `fastly.jsdelivr.net`), per S4-Q-8. If the WASM fetch fails (offline, blocked), the scanner reports an error → `camera-error` with the copy "The scanner couldn't start. Check your connection or type the code instead." | S4-Q-8 |
+| R11.9 | The scanner (the library + `barcode-detector` + `webrtc-adapter`) is loaded **lazily** when staff tap "Validate voucher". The camera stream is stopped whenever the modal closes or the app is hidden (`visibilitychange`), so the camera indicator turns off. | S4.0 bundle budget |
+| R11.10 | **Schema: who validated, and the staff idempotency key** (DDL below). New nullable columns on `redemptions`: `used_by_user_id INT NULL` (FK `users(id) ON DELETE RESTRICT`; NULL = marked used by the owner in-app via E5, or not used yet) and `used_idempotency_key VARCHAR(128) NULL` (same format CHECK as the other keys). Table CHECK `redemptions_used_by_chk`: the two are both NULL or both set, and when set, `used_at` is set. Partial unique index `idx_redemptions_used_by_idempotency (used_by_user_id, used_idempotency_key) WHERE used_by_user_id IS NOT NULL`. Existing rows stay NULL (no backfill). `ON DELETE RESTRICT`, not `SET NULL`, because a `SET NULL` action would be an UPDATE that the guard trigger rejects (users cannot be deleted in practice anyway: `point_ledger` is RESTRICT). | User/coordinator decision; CLAUDE.md |
+| R11.11 | **Guard trigger change.** `redemptions_guard_update()` must allow **only** the one-time transition of `used_at` (with `used_by_user_id` and `used_idempotency_key` set together, or both left NULL for the E5 owner path) from NULL to a value. Every other column change → `REDEMPTION_IMMUTABLE`; any update of a row whose `used_at` is already set, or an update that leaves `used_at` NULL → `REDEMPTION_USED_AT_ONCE` (the existing codes, so `07-immutability.test.ts` stays green). The pair and order rules are backed by `redemptions_used_by_chk`. | R5.6; this ticket |
+| R11.12 | **How the client knows a user is staff:** already built. `GET /api/auth/me` (and login, register, `/profile`, `/onboarding`) returns `user.is_admin` (`USER_COLUMNS` in `src/server/users.ts`), and `src/client/components/types.ts` `User.is_admin` exists. **No server change.** `MainApp` passes `session.user.is_admin` to `WalletView` as `isStaff`. Non-admins never see the entry point (it is not rendered, not just disabled). The flag is a display hint only: the server re-checks on every request (R11.2). | R7.9; Sprint 3 Dev notes |
+| R11.13 | **Idempotency (CLAUDE.md; same transport and replay pattern as redeem, R4.4/`readIdempotencyKey`):** the key is required (body `idempotency_key` or header `Idempotency-Key`; equal if both). It is scoped **per staff user** and stored on the validated row (`used_by_user_id`, `used_idempotency_key`). Same key + same (normalised) code → **200 replay**: the current voucher, `replayed: true`, header `Idempotent-Replayed: true`, no second update. Same key + a different code → **422 `IDEMPOTENCY_KEY_MISMATCH`**. **Failed attempts persist nothing and do not consume the key** (404/409/429/500, as in E4/E6), so a retry with the same key re-evaluates and gets the same 409 or 404, or the original 200 if the first attempt committed. Client: one new key per submitted code; it is reused for automatic network retries (3 attempts, back-off 800 ms × (n − 1), timeout 15 s) and for "Try again"; a new key for the next code. | CLAUDE.md; R4.4; `rewards.ts` redeem pattern |
+| R11.14 | **Rate limit against code guessing:** per staff user, at most **10 `VOUCHER_NOT_FOUND` (404) results in any rolling 60 s**. Once 10 failures sit inside the window, every further non-replay request from that staff user gets **429 `RATE_LIMITED`** (with `retry_after_seconds` and a `Retry-After` header) **before any DB lookup**, until the oldest failure is older than 60 s. Only 404s count (400 format errors don't probe the code space; 409s prove the code exists, so they are not guessing). Successes don't reset the counter. Replays (fast path) are never limited. **Implementation: in-memory** in `staff.ts` (`Map<staffUserId, number[]>` of failure timestamps, pruned on every check; empty entries deleted). Test seam: `staffRateLimit = { maxFailures: 10, windowMs: 60_000, now: () => Date.now(), reset() }`. **Why in-memory:** (1) only SQL-granted admins can reach the endpoint, so the threat is a stolen admin session, not anonymous traffic; (2) at 10 failures/min a guesser gets ≤ 14 400 tries/day against ~4.7 × 10⁸ codes; (3) Render runs one `server` instance (`render.yaml`, plan starter), so a per-process counter is exact; (4) no schema or write load. **Limitation (accepted):** the counter resets on restart and is per instance; if the server is scaled out, move it to a DB table like `login_attempts`. | User/coordinator; **[S4-A-24]** |
+| R11.15 | **What staff see (privacy):** the response voucher contains `id`, `redemption_code`, `voucher_code`, `item { id, title, image, fulfillment }`, `status`, `created_at`, `voucher_expires_at`, `used_at`, `owner { display_name }` and `validated_by { id, display_name } \| null` (`null` = the owner marked it used in the app). It has **no** owner email, user id, date of birth or shipping address (the address is not needed at the counter). `display_name` may be null; the client then shows "StrideRewards member". | Coordinator decision; data minimisation |
+| R11.16 | **No change to other contracts:** `GET /api/rewards/wallet`, `/vouchers/:id` and `POST /vouchers/:id/use` responses are unchanged (they do not expose `used_by_user_id`). After staff validation, the owner's wallet shows the voucher as `Used` through the existing `voucher_status()` read path. The ETL (`dw`) is unaffected (it reads only `point_ledger` and `users`). | E5; E8 |
+
+### API contract — **POST `/api/staff/vouchers/redeem`** (cookie `rr_session`, admin)
+```http
+POST /api/staff/vouchers/redeem
+Content-Type: application/json
+Idempotency-Key: 6f1c2e0a-9b7d-4f53-8a21-3c4d5e6f7a8b      (or body "idempotency_key"; equal if both)
+```
+```json
+{ "voucher_code": "RUN-SOC-4821" }
+```
+**200 OK** (validated now):
+```json
+{ "voucher": {
+    "id": 42, "redemption_code": "RDM-48213", "voucher_code": "RUN-SOC-4821",
+    "item": { "id": 3, "title": "Running Socks", "image": "https://images.unsplash.com/photo-…", "fulfillment": "digital" },
+    "status": "Used",
+    "created_at": "2026-12-01T09:00:00.000Z",
+    "voucher_expires_at": "2026-12-31T09:00:00.000Z",
+    "used_at": "2026-12-07T15:04:05.123Z",
+    "owner": { "display_name": "Demo Runner" },
+    "validated_by": { "id": 7, "display_name": "Counter Staff" } },
+  "replayed": false }
+```
+**200 OK (replay)**: the same shape with the current voucher (same `used_at`, same `validated_by`), `"replayed": true`, header `Idempotent-Replayed: true`.
+
+| Status | code | When | Extra body fields | Side effects |
+|---|---|---|---|---|
+| 400 | `VALIDATION_ERROR` + `fields.voucher_code` | Missing, non-string, > 64 chars, or not `^RUN-[A-Z0-9]{3}-[0-9]{4}$` after trim + upper-case | – | none; not counted for the rate limit |
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID` | As R4.4 (`readIdempotencyKey`) | – | none |
+| 400 | `MALFORMED_JSON` | Global handler (as built) | – | none |
+| 401 | `UNAUTHENTICATED` | No valid `rr_session` | – | none |
+| 403 | `FORBIDDEN` "Only staff can validate vouchers." | Session valid, `is_admin = false` | – | none |
+| 404 | `VOUCHER_NOT_FOUND` "No voucher with this code." | No `redemptions` row with this `voucher_code` | – | none; **counts** toward the rate limit |
+| 409 | `ALREADY_USED` "This voucher has already been used." | Status `Used` (by anyone: staff or the owner in-app) | `"voucher"` (R11.15 shape, incl. the original `used_at` and `validated_by`) | none (rolled back) |
+| 409 | `VOUCHER_EXPIRED` "This voucher has expired and can't be used." | Status `Expired` | `"voucher"` | none (rolled back) |
+| 422 | `IDEMPOTENCY_KEY_MISMATCH` "This idempotency key was already used for a different voucher." | This staff user already used the key for another code | – | none |
+| 429 | `RATE_LIMITED` "Too many unknown codes. Try again in N seconds." | R11.14 | `"retry_after_seconds"`: integer 1 … 60; header `Retry-After` | none; no DB lookup |
+| 500 | `INTERNAL_ERROR` | Any unexpected error inside the transaction | – | rolled back; key not consumed |
+
+### Exact server algorithm (`src/server/staff.ts → staffRouter`; `api.use('/staff', staffRouter)` in `app.ts`)
+1. `requireSession` (401) → `requireAdminWith('Only staff can validate vouchers.')` (403), via `staffRouter.use(...)`.
+2. `code = normaliseVoucherCode(body.voucher_code)` (new helper in `validation.ts`; R11.1) → 400 `fields.voucher_code`. `key = readIdempotencyKey(req, body)` (import from `rewards.ts`) → 400.
+3. **Fast-path replay** (no transaction): `SELECT id, voucher_code FROM redemptions WHERE used_by_user_id = $staff AND used_idempotency_key = $key`. Found with the same code → 200 replay (load the voucher, step 12). Found with a different code → 422 `IDEMPOTENCY_KEY_MISMATCH`.
+4. **Rate limit** (R11.14): if limited → 429 (no DB access).
+5. `BEGIN` (READ COMMITTED).
+6. `SELECT r.id, voucher_status(r.used_at, r.created_at + make_interval(days => ri.voucher_valid_days), now()) AS status FROM redemptions r JOIN reward_items ri ON ri.id = r.item_id WHERE r.voucher_code = $code FOR UPDATE OF r`.
+7. **Re-check the key** (after the row lock, so a parallel same-key request that committed first is seen): repeat step 3's SELECT. Same code → `ROLLBACK`, 200 replay; different code → `ROLLBACK`, 422.
+8. No row from step 6 → `ROLLBACK`, record a failure for this staff user, 404 `VOUCHER_NOT_FOUND`.
+9. `status = 'Used'` → `ROLLBACK`, 409 `ALREADY_USED` + voucher. `status = 'Expired'` → `ROLLBACK`, 409 `VOUCHER_EXPIRED` + voucher.
+10. `UPDATE redemptions SET used_at = now(), used_by_user_id = $staff, used_idempotency_key = $key WHERE id = $id AND used_at IS NULL`. `rowCount !== 1` → `ROLLBACK`, 409 `ALREADY_USED` + voucher. SQLSTATE 23505 on `idx_redemptions_used_by_idempotency` → `ROLLBACK`, then step 3's lookup (replay or 422).
+11. Test seam `staffHooks.afterUpdate?.(client)`; then `COMMIT`.
+12. Load the voucher with the staff SELECT (`VOUCHER_SELECT` columns without the address, `+ JOIN users o ON o.id = r.user_id` for `owner.display_name` `+ LEFT JOIN users v ON v.id = r.used_by_user_id` for `validated_by`), `WHERE r.id = $id`. Return 200 `{ voucher, replayed: false }`.
+13. Any other error: `ROLLBACK`, release the client in `finally`, 500 `INTERNAL_ERROR` (log `[staff-validate] rolled back:` without the voucher owner's data).
+
+Static rules: `staff.ts` contains no statement touching `point_ledger` and no `FOR UPDATE` on `users` or `reward_items`. The Sprint 1 ledger grep gate stays clean.
+
+### DB changes (`src/server/schema.sql`; idempotent; exact names, QA checks them)
+Place the new block right after `idx_redemptions_user`, and replace the body of `redemptions_guard_update()` in the existing E5 block:
+```sql
+-- ---------------------------------------------------------------- E11 (Sprint 4): staff voucher validation
+-- R11.10: who validated + the staff idempotency key. Existing rows stay NULL (no backfill).
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_by_user_id INT NULL
+  CONSTRAINT redemptions_used_by_user_id_fkey REFERENCES users(id) ON DELETE RESTRICT;
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_idempotency_key VARCHAR(128) NULL
+  CONSTRAINT redemptions_used_idem_fmt CHECK (used_idempotency_key IS NULL OR used_idempotency_key ~ '^[A-Za-z0-9_-]{1,128}$');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'redemptions_used_by_chk' AND conrelid = 'redemptions'::regclass) THEN
+    ALTER TABLE redemptions ADD CONSTRAINT redemptions_used_by_chk CHECK (
+          (used_by_user_id IS NULL) = (used_idempotency_key IS NULL)
+      AND (used_by_user_id IS NULL OR used_at IS NOT NULL));
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_redemptions_used_by_idempotency
+  ON redemptions (used_by_user_id, used_idempotency_key) WHERE used_by_user_id IS NOT NULL;
+```
+```sql
+-- R5.6 + R11.11: redemptions is append-only except ONE NULL -> value transition of used_at
+-- (optionally with used_by_user_id + used_idempotency_key in the same statement).
+CREATE OR REPLACE FUNCTION redemptions_guard_update() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (to_jsonb(NEW) - 'used_at' - 'used_by_user_id' - 'used_idempotency_key')
+     IS DISTINCT FROM (to_jsonb(OLD) - 'used_at' - 'used_by_user_id' - 'used_idempotency_key') THEN
+    RAISE EXCEPTION 'REDEMPTION_IMMUTABLE: only used_at, used_by_user_id and used_idempotency_key may be updated on redemptions'
+      USING ERRCODE = 'P0001';
+  END IF;
+  IF OLD.used_at IS NOT NULL OR NEW.used_at IS NULL THEN
+    RAISE EXCEPTION 'REDEMPTION_USED_AT_ONCE: used_at (and who validated) can be set once and never changed or cleared'
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+```
+- Because `redemptions_used_by_chk` requires `used_at` whenever `used_by_user_id` is set, and the trigger only lets a row change while `OLD.used_at IS NULL`, `used_by_user_id`/`used_idempotency_key` can only be set in the same statement that sets `used_at`, and never changed afterwards.
+- The `DROP TRIGGER IF EXISTS` + `CREATE TRIGGER` lines stay as they are. No change to `users`, `point_ledger`, `runs`, `reward_items`.
+
+### UX notes (E11; presentational, `src/client/components/Wallet/`)
+1. **Entry (staff only):** `WalletList` gets an optional prop `onValidateVoucher?: () => void`. When it is set (the container sets it only when `isStaff`, R11.12), show a "Validate voucher" button (QR icon + text) in the header card in **every** list status (loading, error, empty, ready), because a staff member's own wallet may be empty. When it is not set, nothing is rendered, so existing tests are unchanged.
+2. **`StaffVoucherScannerModal`** (new, `components/Wallet/StaffVoucherScannerModal.tsx`; full-screen on mobile, a centred modal on desktop; reuses `shared/Modal`). Proposed props (UX may refine them, but keep the names stable once published):
+   ```ts
+   export type StaffScanPhase =
+     | 'starting' | 'scanning'
+     | 'submitting' | 'retrying'
+     | 'success' | 'already-used' | 'expired' | 'not-found' | 'invalid-code'
+     | 'rate-limited' | 'forbidden' | 'error'
+     | 'camera-denied' | 'no-camera' | 'camera-busy' | 'insecure-context' | 'camera-error';
+   export interface StaffVoucher {               // R11.15; add to components/types.ts
+     id: number; redemption_code: string; voucher_code: string;
+     item: { id: number; title: string; image: string | null; fulfillment: 'digital' | 'physical' };
+     status: VoucherStatus; created_at: string; voucher_expires_at: string; used_at: string | null;
+     owner: { display_name: string | null };
+     validated_by: { id: number; display_name: string | null } | null;
+   }
+   export interface StaffVoucherScannerModalProps {
+     open: boolean;
+     phase: StaffScanPhase;
+     platform: 'android' | 'web';
+     scannerSlot: ReactNode;          // the lazy <Scanner>; rendered only in 'starting' | 'scanning'
+     voucher: StaffVoucher | null;    // success / already-used / expired
+     lastValue: string | null;        // plain text, truncated to 64 chars (invalid-code / not-found)
+     retryAfterSeconds: number | null;// rate-limited
+     retryAttempt: number; maxRetries: number;
+     error: ApiError | null;          // 'error' phase (NETWORK_ERROR / INTERNAL_ERROR)
+     manualCode: string;
+     manualError: string | null;      // "Enter a code like RUN-ABC-1234."
+     onManualCodeChange(v: string): void;
+     onSubmitManualCode(): void;
+     onScanNext(): void;              // from every result phase: back to 'scanning'
+     onTryAgain(): void;              // 'error': resend with the SAME key
+     onRetryCamera(): void;           // from the camera-* phases
+     onClose(): void;
+   }
+   ```
+3. **States and copy:**
+   - `starting`: spinner, "Starting camera…". `scanning`: viewfinder with a square guide and the hint "Point the camera at the customer's voucher QR code".
+   - `submitting` / `retrying`: locked, `aria-busy`, "Validating…" / "Connection problem, retrying (n of 3)…".
+   - `success`: a large green check, **"Voucher validated"**, the reward title + image, the voucher code, "Customer: {owner.display_name ?? 'StrideRewards member'}", "Validated {time}". Button **Scan next**.
+   - `already-used`: an amber warning, **"Already used"**, "Used on {used_at, local date + time}" and "by {validated_by.display_name}" or "by the customer in the app" when `validated_by` is null. **Scan next**. It must look clearly different from success: the customer must not get the reward twice.
+   - `expired`: red, **"Expired"**, "Expired on {voucher_expires_at}". **Scan next**.
+   - `not-found`: "No voucher with this code." + the code. `invalid-code`: "This QR code isn't a StrideRewards voucher." + the plain-text value (never a link). Both offer **Scan next**.
+   - `rate-limited`: "Too many unknown codes. Try again in {n} s." (a countdown; Scan next is disabled until 0).
+   - `forbidden`: "Your account doesn't have staff access." (Close only).
+   - `error`: "Couldn't validate. Check the connection." **Try again** (same key) and Scan next.
+   - The camera phases: `camera-denied` (Android: the Settings path from R11.7; web: "Allow camera access in your browser's site settings"), `no-camera`, `camera-busy` ("The camera is being used by another app"), `insecure-context` ("The camera needs a secure (https) connection"), `camera-error` (R11.8 copy) with **Retry camera**.
+   - The manual "Type the code instead" field is visible in every phase except `submitting`/`retrying`/`forbidden`.
+4. Accessibility: results are announced through an assertive live region (success, already-used, expired); colour is never the only signal (icon + heading text); the viewfinder has `aria-label="Camera preview"`; Close is keyboard-focusable and Escape closes the modal (blocked while submitting).
+5. Not in UX scope: a staff dashboard, validation history, partner/store selection, scanning other barcode types, a preview-and-confirm step before marking used (the user asked for scan → mark used).
+
+### Dev tasks (E11)
+| # | Task | Files |
+|---|---|---|
+| D11.1 | **Android manifest (user requirement):** add `<uses-permission android:name="android.permission.CAMERA" />` and `<uses-feature android:name="android.hardware.camera" android:required="false" />` (exact block in [S4 cross-cutting](#s4-cross-cutting)), then run `npx cap sync android` (or `npm run cap:sync`). | `android/app/src/main/AndroidManifest.xml` |
+| D11.2 | **Schema** (R11.10, R11.11): the E11 block and the new `redemptions_guard_update()` body, exactly as in "DB changes" above. | `src/server/schema.sql` |
+| D11.3 | **Admin guard refactor** (R11.2): `requireAdminWith(message)` factory; `requireAdmin` keeps its current message and behaviour. | `src/server/admin.ts` |
+| D11.4 | **Endpoint** (R11.1, R11.3, R11.13–R11.15, the algorithm above): new `src/server/staff.ts` exporting `staffRouter`, `staffHooks` (`afterUpdate?: (client) => Promise<void>`) and `staffRateLimit` (R11.14 seam); `normaliseVoucherCode(raw): string \| null` in `validation.ts` (server) and a client twin `parseVoucherCode` in `components/shared/validation.ts` (same rules); mount `api.use('/staff', staffRouter)` in `app.ts` before `notFoundHandler`. | `src/server/staff.ts` (new), `validation.ts`, `app.ts` |
+| D11.5 | **Client** (after UX delivers): `src/client/views/StaffVoucherScanner.tsx` (default export, lazy-loaded): renders `<Scanner>` per R11.4 into `scannerSlot`, maps `onScan`/`onError` to R11.1/R11.5, stops the camera on close or when hidden (R11.9), and owns the key lifecycle and retries (R11.13) and the phase mapping (200 → `success`, 409 `ALREADY_USED` → `already-used`, 409 `VOUCHER_EXPIRED` → `expired`, 404 → `not-found`, 429 → `rate-limited`, 403 → `forbidden`, `NETWORK_ERROR`/500 → `error`). `WalletView` gets the prop `isStaff: boolean` and a `staffScannerOpen` state, and passes `onValidateVoucher` to `WalletList` only when `isStaff`. `App.tsx` passes `isStaff={session.user.is_admin}`. `StaffVoucher` type in `components/types.ts`. | `views/StaffVoucherScanner.tsx` (new), `views/WalletView.tsx`, `App.tsx`, `components/types.ts` |
+
+### Acceptance criteria — E11, server (new `tests/integration/12-staff-vouchers.test.ts`; Sprint 1 harness; real PostgreSQL 16; no DB mocks)
+Fixtures: admin A1 and admin A2 (`is_admin = true` via SQL), a normal onboarded runner R with vouchers redeemed through the API (Active, plus one back-dated so it is Expired, plus one marked used by R via E5), and a non-admin user N. `staffRateLimit.reset()` and the hooks are cleared in `afterEach`.
+- **AC-11.15 (schema)** `ensureSchema()` twice succeeds. `redemptions.used_by_user_id` (int, nullable, FK `redemptions_used_by_user_id_fkey` → `users(id)` ON DELETE RESTRICT), `redemptions.used_idempotency_key` (varchar(128), nullable), `redemptions_used_idem_fmt`, `redemptions_used_by_chk` and `idx_redemptions_used_by_idempotency` (unique, partial) exist with these exact names. On a DB with existing redemptions (some used via E5), applying the schema leaves both new columns NULL and every other column byte-identical.
+- **AC-11.16 (happy path)** A1 POSTs R's Active `voucher_code` with key K → 200, `replayed: false`, `voucher.status = 'Used'`, `used_at` set, `validated_by = { id: A1, display_name }`, `owner.display_name` = R's. The body contains **no** `email`, `user_id`, `date_of_birth` or `address` key at any depth. In the DB: `used_by_user_id = A1`, `used_idempotency_key = K`. R's `GET /api/rewards/wallet` shows the voucher as `Used` with the same `used_at`. `point_ledger` count and `SUM(delta)` are unchanged for R and A1, and `reward_items.stock` is unchanged. Lower-case input with spaces (`" run-xxx-1234 "`) is accepted and normalised.
+- **AC-11.17 (idempotent replay)** The same key and code sent 3 more times → 200 with `replayed: true`, header `Idempotent-Replayed: true`, and identical `used_at` and `validated_by`; exactly one UPDATE happened (`used_at` unchanged). The same key with a different (Active) code → 422 `IDEMPOTENCY_KEY_MISMATCH`, and that second voucher stays Active. A2 using key K for the second code → 200 (keys are per staff user).
+- **AC-11.18 (concurrency, different keys)** A1 and A2 scan the same Active code in parallel (separate connections, different keys), repeated ×5 on fresh vouchers → each time exactly **one 200** and **one 409 `ALREADY_USED`**; the 409's `voucher.used_at` and `validated_by` equal the winner's; the row has exactly the winner's `used_by_user_id`. Also 10 parallel requests from A1 and A2 with distinct keys → exactly one 200 and nine 409.
+- **AC-11.19 (concurrency, same key)** 10 parallel requests from A1 with the **same** key and code → exactly one 200 with `replayed: false` and nine 200 with `replayed: true` (no 409, no 500).
+- **AC-11.20 (state conflicts)** A voucher R marked used in-app (E5) → 409 `ALREADY_USED` with `validated_by: null` and the original `used_at`. The Expired voucher → 409 `VOUCHER_EXPIRED` with `voucher.status = 'Expired'`, and `used_at` stays NULL. In both cases the key is not consumed: the same key with an Active code afterwards → 200.
+- **AC-11.21 (auth)** No cookie, an unknown cookie, or an expired session → 401. N → 403 `FORBIDDEN` with the exact message "Only staff can validate vouchers.", and the voucher is unchanged. The Sprint 3 image route still answers N with "Only admins can change reward images." (`09-reward-images` green).
+- **AC-11.22 (validation)** `voucher_code` missing, `123`, `null`, `"RUN-SO-4821"`, `"RUN-SOC-482"`, `"RDM-12345"`, a 65-char string → 400 `fields.voucher_code`. No key → 400 `IDEMPOTENCY_KEY_REQUIRED`; `"bad key!"` → 400 `IDEMPOTENCY_KEY_INVALID`; header ≠ body key → 400 `IDEMPOTENCY_KEY_INVALID`. None of these count toward the rate limit.
+- **AC-11.23 (not found + rate limit)** An unknown well-formed code → 404 `VOUCHER_NOT_FOUND`. A1 sends 10 unknown codes → ten 404s; the 11th request (even a valid Active code) → 429 `RATE_LIMITED` with a `Retry-After` header, `retry_after_seconds` in 1…60, and the voucher stays Active (no DB lookup: assert via the unchanged row). While A1 is limited: A2 is not limited; A1's replay of an earlier successful key still returns 200 replay. With `staffRateLimit.now` advanced by 60 s → A1 works again. 409 and 400 responses do not count (10 × 409 then a valid code → 200).
+- **AC-11.24 (trigger)** Direct SQL on redemptions: `SET used_by_user_id = A1, used_idempotency_key = 'k'` on an unused row (`used_at` stays NULL) → `REDEMPTION_USED_AT_ONCE`. `SET used_by_user_id = A2` on a row validated by A1 → `REDEMPTION_USED_AT_ONCE`. `SET used_at = now(), used_by_user_id = A1` (no key) → violates `redemptions_used_by_chk`. `SET cost = 1` → `REDEMPTION_IMMUTABLE`. `SET used_at = now()` alone on an unused row → succeeds (the E5 path). The existing `07-immutability` tests pass unchanged.
+- **AC-11.25 (rollback)** `staffHooks.afterUpdate` throws → 500 `INTERNAL_ERROR`; `used_at`, `used_by_user_id` and `used_idempotency_key` stay NULL; the hook cleared, the same key → 200 with `replayed: false`.
+- **AC-11.26 (ledger untouched, static)** `grep -niE "point_ledger|for\s+update\s+of\s+(u|ri)\b|from\s+users[^;]*for\s+update" src/server/staff.ts` returns nothing. The Sprint 1 ledger grep gate over `src/ scripts/` stays clean. Around every request in this file, `COUNT(point_ledger)` and `SUM(delta)` are identical.
+
+### Acceptance criteria — E11, client (jsdom; new `tests/components/StaffVoucherScanner.test.tsx`; `<Scanner>` replaced by a test double that can emit `onScan`/`onError`; `api` mocked)
+- **AC-11.1 (parse)** `parseVoucherCode` (client) and `normaliseVoucherCode` (server): `"RUN-SOC-4821"` and `" run-soc-4821 \n"` → `"RUN-SOC-4821"`; `"RUN-SO-4821"`, `"RUN-SOC-482"`, `"https://evil.example/RUN-SOC-4821"`, `"RDM-12345"`, `""` and a 5 000-char string → `null`.
+- **AC-11.2 (entry, staff only)** `WalletView` with `isStaff=false` renders no "Validate voucher" button in any list status. With `isStaff=true` the button is shown in loading, error, empty and ready states. `WalletList` without `onValidateVoucher` is unchanged (existing tests green).
+- **AC-11.3 (submit)** A scanned valid code → exactly one `POST /api/staff/vouchers/redeem` with body `{ voucher_code: "<normalised>" }` and an `Idempotency-Key` header; the scanner is paused while submitting. No request for an invalid code.
+- **AC-11.4 (success)** A 200 → `success` showing the item title, voucher code, owner display name ("StrideRewards member" when null) and time; Scan next → `scanning`; the next code uses a **new** key. A 200 with `replayed: true` shows the same success state.
+- **AC-11.5 (retry, same key)** Two `NETWORK_ERROR`s then 200 → 3 POSTs with the same key and body. After 3 failures → `error`; Try again sends the same key again.
+- **AC-11.6 (invalid)** A URL payload → `invalid-code`; the value is rendered as text (no `<a>`, no navigation, `window.open` not called); a value longer than 64 characters is truncated; no request.
+- **AC-11.7 (conflicts)** 409 `ALREADY_USED` → `already-used` showing `used_at` and "by {validated_by.display_name}", or "by the customer in the app" when it is null. 409 `VOUCHER_EXPIRED` → `expired`. Both look different from `success` (a different heading text and icon).
+- **AC-11.8 (camera errors)** Emitting `DOMException('…','NotAllowedError')` → `camera-denied` (the Android copy when `platform='android'`); `NotFoundError` → `no-camera`; `NotReadableError` → `camera-busy`; `isSecureContext=false` → `insecure-context`, and the scanner stub is **not** mounted; an unknown error → `camera-error`. Retry camera mounts the scanner again.
+- **AC-11.9 (manual entry)** In `camera-denied`, typing `run-abc-1234` and submitting → the same POST as a scan; typing `abc` → `manualError` and no request.
+- **AC-11.10 (debounce)** Two `onScan` events with the same value within 2 s → one POST.
+- **AC-11.11 (camera released)** Closing the modal, or `visibilitychange` to hidden, unmounts the scanner stub (its cleanup is called).
+- **AC-11.12 (manifest)** `AndroidManifest.xml` contains exactly `<uses-permission android:name="android.permission.CAMERA" />` and `<uses-feature android:name="android.hardware.camera" android:required="false" />`.
+- **AC-11.13 (404 / 429 / 403)** 404 → `not-found` with the code; 429 → `rate-limited` with a countdown from `retry_after_seconds`, and Scan next disabled until 0; 403 → `forbidden` (Close only).
+- **AC-11.14 (lazy)** The entry chunk does not contain `@yudiel/react-qr-scanner`, `barcode-detector` or `webrtc-adapter` code (a grep for `BarcodeDetector` and `zxing` in the entry chunk returns nothing).
+
+### QA notes (E11)
+- **Setup:** make a staff account with `UPDATE users SET is_admin = true WHERE lower(email) = '…';`, then log out and in again (or reload) so `/auth/me` returns `is_admin: true`. A normal account must not see "Validate voucher".
+- **On-device (Android, required):** log in as staff; Validate voucher → the OS camera prompt; Allow → the viewfinder. Scan a runner's **Active** voucher QR shown on another phone or the web app → `success`; on the runner's device, the wallet now shows it as Used. Scan the same QR again → `already-used` "by {staff}". Scan a voucher the runner marked used in-app → `already-used` "by the customer in the app". Scan an expired voucher → `expired`. Scan a QR with a random URL → `invalid-code`, and no browser opens. Type 11 unknown codes → the 11th shows `rate-limited`. Airplane mode during a scan → `error`; back online → Try again → `success` (one validation in the DB: `SELECT used_by_user_id, used_at FROM redemptions WHERE voucher_code = …`). Deny the camera ("Don't allow") → `camera-denied` with the Settings copy; enable it in Settings → Retry works. Close the modal → the camera indicator (green dot) turns off. Try the torch toggle on a device with a flash.
+- **Two-device race (manual):** two staff phones scan the same Active voucher at the same moment → one `success`, one `already-used`.
+- **Browser:** Render HTTPS on Chrome Android (native BarcodeDetector) and desktop Chrome on Windows (WASM from jsDelivr; check in DevTools Network that `zxing_reader.wasm` loads once). A `http://<LAN-IP>` dev URL → `insecure-context`. Safari/iOS if available.
+- Go offline in desktop Chrome before the first scan → the WASM fails to load → `camera-error` copy (R11.8); manual entry still works.
+
+<a id="e11-edge-cases"></a>
+### Edge cases (E11)
+- **Two staff, same voucher, same instant:** the `FOR UPDATE OF r` row lock serialises them; the second sees `Used` → 409 (AC-11.18).
+- **The runner presses "Mark as used" in the app while staff scan:** both paths lock the same row; whichever commits first wins; the other gets 409 `ALREADY_USED` (E5 path: `ALREADY_USED` with its voucher, as today).
+- **Staff validates their own voucher** (an admin is also a runner): allowed; nothing is gained over E5 self-service.
+- **The voucher expires between the scan and the commit:** `voucher_status(…, now())` is evaluated in the locked transaction, so the decision uses the transaction's `now()`; a voucher is either validated or `VOUCHER_EXPIRED`, never both.
+- **Admin rights revoked mid-session:** the next request → 403 `forbidden`; the client entry stays visible until `/auth/me` is read again (a display-only flag; acceptable).
+- **Server restart:** the rate-limit counters reset (accepted, R11.14).
+- **Network drop after commit:** the client retries with the same key → 200 replay, never a misleading `already-used` (AC-11.19, AC-11.5).
+
+### S4 E11 Definition of Done
+- [ ] AC-11.1 – AC-11.26 pass (server tests on real PostgreSQL 16, stable across 3 runs; client tests in jsdom); the on-device checks are recorded.
+- [ ] `schema.sql` applies idempotently with the exact names; `07-immutability` and `09-reward-images` stay green unchanged.
+- [ ] `point_ledger` untouched (AC-11.26); grep gates clean.
+- [ ] Manifest camera entries present; `npx cap sync android` done; existing Wallet tests green.
+
+---
+
+<a id="s4-cross-cutting"></a>
+## S4 Cross-cutting: Android, HTTPS, dependencies
+
+### Android manifest (`android/app/src/main/AndroidManifest.xml`): required changes
+Replace the current permissions block (which has only `INTERNET`) with:
+```xml
+    <!-- Permissions -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Sprint 4 E9: live GPS run tracking (foreground only). Never add ACCESS_BACKGROUND_LOCATION. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+    <!-- Sprint 4 E11: Wallet QR scanner (camera via WebView getUserMedia). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+```
+- Both `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` are required (Android 12+ offers "Approximate" vs "Precise"; R9.17 handles approximate-only).
+- `required="false"` on both features keeps the app installable on devices without GPS or a camera (they see `unsupported`/`location-off` or `no-camera`).
+- After editing, run **`npx cap sync android`** (or `npm run cap:sync`, which runs `build:mobile` first). `cap sync` does not edit the manifest; the manifest edits are made and committed by hand.
+- Then rebuild and install (`npm run cap:run` or Android Studio) and test on a real device. The emulator's camera and GPS are only good enough for smoke tests.
+
+### HTTPS / secure-context requirements
+| Environment | Geolocation | Camera | Notes |
+|---|---|---|---|
+| Android app (Capacitor, origin `https://localhost`) | Native plugin | WebView `getUserMedia` | Secure context. `cleartext: false`: every tile and image URL must be `https://`. |
+| Render web (`https://…onrender.com`) | Browser Geolocation API | `getUserMedia` | Secure context; browser permission prompts. |
+| `npm run dev` on `http://localhost:5173` (desktop) | Works (localhost counts as secure) | Works | Desktop accuracy is poor (Wi-Fi based). |
+| Phone → `http://<LAN-IP>:5173` | **Blocked** | **Blocked** | Not a secure context → `unsupported` / `insecure-context`. Test on a device with the Capacitor build or Render. |
+
+### Dependencies
+| Package | Action | Notes |
+|---|---|---|
+| `@capacitor/geolocation` | **Add** (D9.1): version `^9`, matching `@capacitor/core@9.1.0`; no force flags | then `npx cap sync android` |
+| `react-leaflet@4.2.1`, `leaflet@1.9.4`, `@types/leaflet` | Already installed ([dependency setup](#sprint-4--dependency-setup-dev)) | lazy-loaded; CSS + icon fix (D9.6) |
+| `@yudiel/react-qr-scanner@2.6.0` | Already installed | lazy-loaded; WASM from the CDN (S4-Q-8) |
+| Anything else (`@capacitor/app`, keep-awake, background geolocation, a native settings opener) | **Not added** in Sprint 4 | needs PO approval (S4-Q-7) |
+
+### Privacy and policy notes
+- GPS coordinates stay on the device, in memory only. The server receives only distance, duration and start time (R9.2). Nothing with coordinates is written to `localStorage` (AC-9.19).
+- Map tile requests send tile coordinates (an approximate area) and the IP address to the OSM tile servers (S4-Q-3). OSM tile usage policy: attribution required, no bulk download or prefetch, light use only.
+- Unsplash images are hotlinked (S4-Q-4); attribution is not required.
+- The camera stream is processed on the device only; no image or frame is uploaded. Only the decoded `voucher_code` is sent (E11).
+- Staff see only the reward, the voucher's codes and dates, and the runner's `display_name` (R11.15). They never see the runner's email, date of birth or shipping address.
+
+---
+
+### Out of scope for Sprint 4
+- Background location tracking (a background-geolocation plugin, an Android foreground service, `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`), pause/resume, auto-pause, recovering an in-progress run after the app is killed, audio cues.
+- Sending or storing GPS tracks on the server, GPX export, server-side GPS-jump verification (S4-Q-6), run history and route replay, offline map caching, a commercial tile provider (S4-Q-3).
+- Self-hosting the zxing WASM (S4-Q-8); scanning anything other than voucher QR codes; option A (a runner finding their own voucher by scanning; dropped per S4-Q-1).
+- For E11: a separate staff/partner role or partner table, partner scoping (which store may validate which reward), a validation history screen, a preview-and-confirm step before marking used, a DB-backed or distributed rate limiter, and showing "validated by" in the runner's wallet.
+- Copying the Unsplash photos into object storage (S4-Q-4); the admin `RewardImageUpload` UI (Sprint 3 carry-over); replacing the placeholder catalog (Q-28); a photographer credit in the UI (S4-Q-2).
+- The iOS platform; any new runtime dependency other than `@capacitor/geolocation`.
+
+### S4 Definition of Done (sprint)
+- [ ] The E9, E10 and E11 DoD lists above are all checked.
+- [ ] `npm run lint`, `npm test` and `npm run build` pass; `npm run test:integration` passes (the 128 existing tests + the E10 and E11 tests), stable across 3 runs.
+- [ ] Android: manifest updated (location + camera), `npx cap sync android` done, debug APK installed on a real device, on-device checks recorded by QA.
+- [ ] Server changes limited to those listed in S4.0 (`seed.ts`; E11: `schema.sql`, `staff.ts`, `admin.ts` guard refactor, `app.ts` mount, `validation.ts`); the Sprint 1–3 grep gates (ledger, runs, ETL read-only, secrets) are still clean.
+- [x] Open questions S4-Q-1 … S4-Q-8 answered by the user/PO (2026-12-07) and recorded in the S4 open-questions table.
+
+Decisions and assumptions: **S4-A-1** *(superseded)*: E11 is staff validation (option B, user/PO decision 2026-12-07), not "open your own voucher"; **S4-A-2** photo credit in seed comments only, not in the UI (answered); **S4-A-3** OSM tiles (answered); **S4-A-4** hotlink Unsplash (answered); **S4-A-5** keep the placeholder titles (answered); **S4-A-6** no track sent to the server (answered); **S4-A-7** Wake Lock API (answered); **S4-A-8** zxing WASM from the CDN (answered); **S4-A-9** foreground-only tracking; **S4-A-10** wall-clock duration, no pause, 24 h cap; **S4-A-11** haversine with R = 6 371 008.8 m; **S4-A-12** filters (25 m accuracy, 5 m jitter, 12 m/s jump, 25 km/h gap cap, 15 s stale, re-anchor after 5); **S4-A-13** start gating (first good fix or 30 s) and the quality bands; **S4-A-14** runs under 100 m are not sent; **S4-A-15** history-based back guard; **S4-A-16** the pending run in `localStorage`, per user, payload only; **S4-A-17** precise location required; **S4-A-18** web fallback behaviour; **S4-A-19** Unsplash URL format assertion; **S4-A-20** backfill only where `image_url` and `image` are both NULL; **S4-A-21** strict voucher-code parsing, scanned content never opened; **S4-A-22** scanner settings; **S4-A-23** manual code entry fallback; **S4-A-24** in-memory per-staff rate limit (10 unknown codes per rolling 60 s), justified in R11.14.
+
+---
+*Sprint 4 spec by BA, 2026-12-07. User/PO answers recorded and E11 specified again as option B (staff validation) the same day. Status: **READY FOR DEV**. Dev follows the [Dev start order](#s4-dev-start-order) (backend + native first). UX in parallel: E9 `LiveRunScreen`/`LiveRunMap`, E11 `StaffVoucherScannerModal` + `WalletList onValidateVoucher`. Then Dev UI wiring, then QA.*
+
+<a id="s4-dev-notes"></a>
+### S4 Dev notes (2026-12-07): backend + seed + native (start-order steps 1–3)
+**Status: READY FOR QA for these three parts. UI wiring (step 4) is OUTSTANDING and waits for UX.** Nothing was committed or pushed.
+
+#### Files
+- `src/server/schema.sql`: the E11 block after `idx_redemptions_user`, copied verbatim from "DB changes" (`used_by_user_id` + `redemptions_used_by_user_id_fkey` ON DELETE RESTRICT, `used_idempotency_key` + `redemptions_used_idem_fmt`, guarded `redemptions_used_by_chk`, partial unique `idx_redemptions_used_by_idempotency`). The `redemptions_guard_update()` body is replaced exactly as specified (R11.11). The trigger DDL is unchanged and the header comment now says Sprint 4.
+- `src/server/admin.ts`: `requireAdminWith(message)` factory; `export const requireAdmin = requireAdminWith('Only admins can change reward images.')` (behaviour and message unchanged).
+- `src/server/staff.ts` (new): `staffRouter`, `staffHooks.afterUpdate`, `staffRateLimit { maxFailures, windowMs, now, reset() }`, type `StaffVoucher`.
+- `src/server/validation.ts`: `normaliseVoucherCode`, `VOUCHER_CODE_RE`, `VOUCHER_CODE_FIELD_ERROR`.
+- `src/server/app.ts`: `api.use('/staff', staffRouter)` before `notFoundHandler`.
+- `src/client/components/shared/validation.ts`: the client twin `parseVoucherCode` (D11.4; pure helper, appended at the end of the file; nothing uses it yet).
+- `src/server/seed.ts`: E10 (below). `README.md`: R10.5 runbook paragraph under "Notes".
+- `package.json`/lockfile: `@capacitor/geolocation ^9.0.0`. `android/app/src/main/AndroidManifest.xml`: the cross-cutting block verbatim. `android/capacitor.settings.gradle` and `android/app/capacitor.build.gradle` were regenerated by `cap sync`.
+
+#### E11 endpoint as built (differences from the spec, all minor)
+The algorithm follows steps 1–13 in order: code check, then key check, then the fast-path replay, then the rate limit (before any voucher lookup), then one READ COMMITTED transaction with `FOR UPDATE OF r`, the key re-check after the lock, `voucher_status()`, the UPDATE, `staffHooks.afterUpdate`, and COMMIT. The only lock taken is the single `redemptions` row.
+1. **400 `VALIDATION_ERROR` top-level `error`** = "Enter a code like RUN-ABC-1234." (the spec defines only `fields.voucher_code`, which has the same text).
+2. **500 code is `INTERNAL_ERROR`** as specified. Note that redeem uses `ROLLED_BACK`, so the two endpoints differ. The log line is `[staff-validate] rolled back: <sqlstate> <message>` (no pg `detail`, so no row values).
+3. **`Retry-After`** = the seconds until the failure that keeps the user at the limit leaves the window, clamped to 1…60. With exactly 10 failures that is the oldest one, as specified. If parallel 404s push the count above 10, it is the 10th-newest.
+4. **Same key + two different codes in parallel** (step 10, SQLSTATE 23505): the loser rolls back and re-runs the key lookup → 422 (or 200 replay for the same code). Smoke-tested.
+5. The voucher object is exactly R11.15. It has **no `cost`**, because cost is not in the R11.15 list. Wallet/E5 responses are unchanged (R11.16).
+6. The rate-limit map is module-level, so it is shared by everything in one process. Suites must call `staffRateLimit.reset()` in `afterEach`, as the AC fixtures already say.
+
+#### E10 photos (S4-Q-2 credits are in `seed.ts` comments; S4-Q-4 hotlinked; S4-Q-5 titles unchanged)
+How the photos were found: unsplash.com pages and its search API sit behind a bot challenge, which was **not** bypassed. Candidate IDs came from Wikimedia Commons (Unsplash imports) and from Wayback Machine snapshots of unsplash.com search pages. Only entries whose schema.org licence is `https://unsplash.com/license` were kept; Unsplash+/`plus.unsplash.com`/Getty entries were excluded. Each chosen ID was then confirmed three ways: (a) `https://unsplash.com/photos/<page-id>/download` 302-redirects to the same `images.unsplash.com/photo-…` ID, with the photographer's slug in the `dl=` filename; (b) `curl -sI -L` on the exact seeded URL returned **200 `image/jpeg`**; (c) the photo was viewed and matched against the "Photo should show" table. All 11 URLs are `https://images.unsplash.com/<id>?w=800&q=80&auto=format&fit=crop`:
+
+| slug | photo id | Photographer (Unsplash page) | HTTP | Note |
+|---|---|---|---|---|
+| `energy-gel-pack` | **NULL** | – | – | No real Unsplash photo of energy gels/sachets could be found or verified; left NULL (placeholder shown) as the user allowed. |
+| `insulated-water-bottle` | `photo-1506353219544-65860ffc5f41` | Martin Sanchez (`igSCxtyORzY`) | 200 image/jpeg | Orange steel bottle on moss, outdoors. |
+| `running-socks` | `photo-1730447153639-f559d50a91ec` | Anna Evans (`90kNrvWerXs`) | 200 image/jpeg | Grey socks next to white sneakers. |
+| `reflective-armband` | `photo-1480179087180-d9f0ec044897` | Filip Mroz (`XCkRGOX2VgM`) | 200 image/jpeg | **Partial match:** a runner wearing an armband, but in daylight and not reflective. No night/reflective-gear photo was found. |
+| `5k-race-entry` | `photo-1613936360976-8f35cf0e5461` | Miguel A Amutio (`QDv-uBc-poY`) | 200 image/jpeg | Road-race runners with numbered bibs (no brand). |
+| `sports-massage-discount` | `photo-1649751361457-01d3a696c7e6` | yury kirillov (`pbUWW-CBoqY`) | 200 image/jpeg | Physio treating a leg; the therapist's face is visible (not the main subject). |
+| `running-cap` | `photo-1588850561407-ed78c282e89b` | Mediamodifier (`t8HiP3e5abg`) | 200 image/jpeg | Plain white cap on its own. |
+| `coffee-voucher` | `photo-1543233604-3baca4d35513` | Yoshiko Evanka (`6rvanRNA2Jc`) | 200 image/jpeg | Latte on a café window ledge; a book title is legible (not a brand). |
+| `gym-day-pass` | `photo-1571902943202-507ec2618e8f` | Risen Wang (`20jX9b35r_M`) | 200 image/jpeg | Gym interior with treadmills (black and white). |
+| `running-shoe-discount` | `photo-1562183241-b937e95585b6` | Martin Katler (`Y4fKN-RlMV4`) | 200 image/jpeg | Grey running shoes, no dominant logo. |
+| `half-marathon-entry` | `photo-1452626038306-9aae5e071dd3` | Mārtiņš Zemlickis (`NPFu4GfFZ7E`) | 200 image/jpeg | City road race crowd. |
+| `vip-trail-race-pass` | `photo-1702449414685-1ed9316b7253` | Markus Spiske (`eRINBXKOqIA`) | 200 image/jpeg | Trail runner in a forest. |
+
+`seed.ts` changes:
+- `SeedItem.image_url: string | null`. **Deviation from D10.2** ("required for all 12"), because of the NULL energy-gel item.
+- `assertCatalogImages(items)` enforces R10.2 on every non-null URL (https Unsplash CDN, exactly w/q/auto/fit plus optional `h`/`crop`, ≤ 512 chars, no duplicates, no repeated parameter) and skips null. It runs before any DB access.
+- `seedCatalog(db = getPool(), items = PLACEHOLDER_CATALOG)` returns `{ inserted, imagesSet, imagesUnchanged }`. The INSERT writes `image_url` with `image` NULL. The R10.3 backfill is one autocommit `UPDATE … WHERE slug = $1 AND image_url IS NULL AND image IS NULL` per item that has a URL and existed before this run.
+- R10.4 log: `[seed] images: X set on existing rows, Y left unchanged (already had an image)`. Y counts only pre-existing rows that already had an image (rows inserted in this run and the NULL-photo item are not counted).
+- `main()` runs only when the file is the entry point. The comparison is path-based: `realpath`, case-insensitive on Windows, and works for both `tsx src/server/seed.ts` and `node dist/server/seed.js`. **`loadEnv()` moved inside `main()`**, so importing the module has no side effects.
+
+#### Native
+- `npm view @capacitor/geolocation@^9` → **9.0.0**, peer `@capacitor/core >=9.0.0`. `npm install @capacitor/geolocation@^9` with no force flags. `npm ls`: `@capacitor/geolocation@9.0.0` with `@capacitor/core@9.1.0` deduped. Its only new transitive dependency is `@capacitor/synapse@1.0.4`.
+- Manifest: the old `INTERNET`-only block was replaced by the exact cross-cutting block (COARSE + FINE location, `android.hardware.location.gps` required=false, CAMERA, `android.hardware.camera` required=false). There is no `ACCESS_BACKGROUND_LOCATION` and no `FOREGROUND_SERVICE`.
+- `npm run cap:sync`: `build:mobile` ok, then "Found 1 Capacitor plugin for android: @capacitor/geolocation@9.0.0". `capacitor.settings.gradle` includes `:capacitor-geolocation` and `app/capacitor.build.gradle` has `implementation project(':capacitor-geolocation')`. No Gradle build was run (no JDK/Android SDK on this machine).
+- Facts for the E9 UI work, read from the installed 9.0.0 sources:
+  - Web `requestPermissions()` throws `unimplemented('Not implemented on web.')`, which confirms R9.18.
+  - Android error codes (R9.19): `OS-PLUG-GLOC-0007` "Location services are not enabled." (location off); `OS-PLUG-GLOC-0017` "…both Network and Location turned off."; `OS-PLUG-GLOC-0003` "Location permission request was denied."; `OS-PLUG-GLOC-0010` timeout.
+  - `PositionOptions` has `enableHighAccuracy`, `timeout`, `maximumAge` (D9.3 names are valid), plus `minimumUpdateInterval` and `enableLocationFallback`.
+
+#### Checks
+- `npm run typecheck`: pass (3 tsconfigs). `npm test`: **54/54** (2 files). `npm run build:client`: pass. The entry chunk is **560.70 kB** (gzip 146.04 kB), the same as before Sprint 4 because nothing imports the plugin yet. Use it as the AC-9.20 baseline.
+- `npm run test:integration`: **128/128, three runs in a row**, including `07-immutability`, `09-reward-images` and the ledger grep gate. Environment: `rr-qa-pg`/`rr-dev-pg` were stopped and were not touched. A throwaway `postgres:16` container (PostgreSQL 16.15, `--rm`, `127.0.0.1:55434/rr_test`) was used through `TEST_DATABASE_URL` and removed afterwards.
+- Dev smoke scripts (scratch files, not committed, same harness and DB):
+  - Staff endpoint, **70/70**: schema names, `ensureSchema` twice, the happy path with lower-case input and no PII keys, ×3 replay with header, the 422 mismatch, per-staff keys, 401/403 (exact copy; the image route copy is unchanged), all AC-11.22 400 cases, 5× A1-vs-A2 races (one 200 + one 409 carrying the winner's `used_at`/`validated_by`), 10 parallel distinct keys (1×200, 9×409), 3× 10 parallel same key (1 fresh + 9 replays), same key + two codes in parallel (200 + 422), E5-used → 409 with `validated_by: null`, expired → 409 with the key not consumed, the rate limit (409s don't count; 10×404 then 429 with `Retry-After`; the other admin is not limited; replay still works; `now + 60 s` works again), the AC-11.24 trigger cases, the `afterUpdate` rollback then the same key → 200, and `point_ledger` count/SUM plus stock unchanged.
+  - Seed, **11/11**: AC-10.2 – AC-10.5 and AC-10.7. `npm run seed` run twice works and prints the new images line.
+  - The AC-11.26 grep on `staff.ts` returns nothing.
+- `npm audit`: **7 (3 moderate, 2 high, 2 critical)**, the same as the baseline. Nothing new from geolocation/synapse.
+
+#### For QA / BA / UX
+1. **AC-10.1 needs adjusting:** 11 URLs + 1 NULL (`energy-gel-pack`). "12 distinct URLs" and "every image_url passes" should read "every non-null image_url". To add a gel photo later, edit the one catalog entry; the backfill picks it up on the next seed.
+2. The new suites `11-seed-images` and `12-staff-vouchers` and the client test files are QA's; Dev added only the hooks (`staffHooks`, `staffRateLimit`, exported `seedCatalog`/`assertCatalogImages`/`PLACEHOLDER_CATALOG`). The "expired session → 401" case in AC-11.21 was not smoke-tested by Dev (no cookie and an unknown cookie were).
+3. Stale spec text that contradicts S4-Q-1 = B: "Out of scope for Sprint 4" still lists "partner/staff voucher validation (E11 alternative B)", and the heading "E11 alternative B … NOT in scope unless the user chooses it" is still there. BA to tidy up.
+4. UX: please check cropping in the `h-40` card for the reflective-armband (portrait runner), coffee (portrait) and socks (portrait) photos, and say whether the armband photo is acceptable or should be swapped. Swapping is a data-only change in `seed.ts`, plus the R10.5 scoped SQL on deployed DBs.
+5. Production rollout of the photos is still the R10.5 runbook step (`npm run seed -- --no-demo` in the Render Shell). It has not been run on any deployed DB.
+6. The UI wiring (start-order step 4: `geo.ts`, `liveRunTrack.ts`, `runSubmit.ts`, `pendingRun.ts`, `LiveRunContainer`, `StaffVoucherScanner`, the `WalletView`/`App.tsx` props) is **not started**.
+
+<a id="s4-ux-notes"></a>
+### S4 UX notes (2026-12-07): E9 + E11 presentational components
+**Status: DONE → next: Dev UI wiring pass** (start-order step 4). Props and callbacks only: no fetch, no geolocation, no camera, no timers (except the existing `useCountdown` display tick for the 429 countdown), no Leaflet in anything the main bundle imports. Nothing under `src/server`, `src/client/views`, `App.tsx` or `api.ts` was touched. Nothing was committed. UX could not run commands: the caller runs typecheck, tests and build.
+
+#### Files
+| File | Status | What |
+|---|---|---|
+| `src/client/components/LiveRun/LiveRunScreen.tsx` | new | `LiveRunScreen` (full-screen overlay, every `LiveRunPhase`), plus `GpsQualityChip`, `LiveRunMapFallback` (Suspense fallback, no Leaflet), `LIVE_RUN_COPY`, `getLiveRunErrorView()` |
+| `src/client/components/LiveRun/LiveRunMap.tsx` | new | `LiveRunMap` (named + **default** export, for `React.lazy`). **Imports Leaflet**: `leaflet/dist/leaflet.css`, the Vite default-icon fix, react-leaflet. Never import it statically. |
+| `src/client/components/Wallet/StaffVoucherScannerModal.tsx` | new | `StaffVoucherScannerModal` (every `StaffScanPhase`), `STAFF_SCAN_COPY`, `displayScannedValue()` |
+| `src/client/components/Wallet/WalletList.tsx` | changed | optional `onValidateVoucher` |
+| `src/client/components/Dashboard/WeeklyGoalProgress.tsx`, `ProfileHeader.tsx` | changed | optional `onStartLiveRun` |
+| `src/client/components/shared/AppShell.tsx` | changed | optional `onStartLiveRun` |
+| `src/client/components/Runs/RunLogForm.tsx` (→ `LogRunModal` passes it through) | changed | optional `onSwitchToLiveRun` |
+| `src/client/components/types.ts` | changed | `LiveRunPhase`, `GpsQuality`, `AppPlatform`, `LatLngTuple`, `LiveRunPosition`, `PendingRunSummary`, `StaffScanPhase`, `StaffVoucher`, `StaffValidateResult`, `StaffValidateErrorCode`, `StaffValidateError` |
+| `src/client/components/constants.ts` | changed | `MAP_TILES` (D9.6: `url` https OSM, `attribution`, `maxZoom: 19`), `LIVE_RUN` (zooms, world centre, polyline thinning) |
+| `src/client/components/shared/format.ts` | changed | `formatClock(s)` → `h:mm:ss`; `formatLiveKm(m)` → floored km with 2 decimals |
+| `src/client/components/index.ts` | changed | exports the above; **only `type LiveRunMapProps`** from `LiveRunMap` (erased at build time, so Leaflet stays out of the entry chunk) |
+
+Every existing prop and default is unchanged; all new props are optional, and when they are omitted the existing DOM renders exactly as before (`WalletList`, `WeeklyGoalProgress`, `RunLogForm`). In `AppShell` the new button is a sibling that only renders when the prop is set.
+
+#### Entry points (placement decided per E9 UX note 1 / E11 UX note 1)
+| Component | New prop | Renders |
+|---|---|---|
+| `WeeklyGoalProgress` (via `ProfileHeader`) | `onStartLiveRun?: () => void` | Primary **"Start GPS run"** (pin icon) in the goal-card header. When `onLogRun` is also set, "Log a run" becomes the secondary button next to it (both `md`, 44 px). Without the new prop: unchanged (`sm` primary "Log a run"). |
+| `ProfileHeader` | `onStartLiveRun?` | Passes it to `WeeklyGoalProgress`. |
+| `AppShell` | `onStartLiveRun?` | Desktop sidebar: "Start GPS run" (glass button) right under the volt "Log a run". Mobile header: a compact dark **"GPS"** button (`aria-label="Start GPS run"`) after "Log run". |
+| `RunLogForm` / `LogRunModal` | `onSwitchToLiveRun?: () => void` | Secondary link-button **"Track with GPS instead"** under the form actions, in the form view only (idle/error), hidden while submitting/retrying. Container: close the modal, open the live run (D9.7). |
+| `WalletList` | `onValidateVoucher?: () => void` | **"Validate voucher"** (QR icon, primary, 44 px) in the header card, in **every** status (loading / error / empty / ready); the status filters sit under it when present. Pass only when `isStaff` (R11.12). |
+
+#### `LiveRunScreen` props (names as in E9 UX note 2; refinements marked)
+| Prop | Type | Notes |
+|---|---|---|
+| `phase` | `LiveRunPhase` | Exactly the spec's union. |
+| `platform` | `'android' \| 'web'` (`AppPlatform`) | Picks the Settings copy; `web` adds the "works best in the Android app" line. |
+| `elapsedSeconds` | `number` | Container ticks it each 1 s. Keep it **frozen** after Finish (shown in too-short / submitting / error). |
+| `distanceM` | `number` | Floored metres. Displayed with `formatLiveKm` (2 decimals, floored, never rounded up). Frozen after Finish. |
+| `pointsPreview` | `number` | `runPointsFor(distanceM)`. |
+| `paceSecondsPerKm` | `number \| null` | `null` under 100 m → "–:––". |
+| `gpsQuality` | `GpsQuality` | Chip: text + 3 bars + optional "±N m". |
+| `accuracyM` | `number \| null` | |
+| `startEnabled` | `boolean` | R9.10. The screen **also** disables Start while `pendingRun` is set (R9.15). |
+| `weakSignalHint` | `boolean` | Shown above Start in acquiring/ready. |
+| `gapNotice` | `{ minutes } \| null` (**optional**) | R9.20 banner while running. |
+| `pendingRun` | `PendingRunSummary \| null` (**optional**) | `{ startedAt, distanceKm }`; banner in every pre-run phase. |
+| `retryAttempt`, `maxRetries` | `number` (**optional**) | "attempt n of 3". |
+| `error` | `RunLogError \| null` (**optional**) | Read in `error`. |
+| `result` | `RunLogResult \| null` (**optional**) | Read in `success`; a 200 replay looks identical. |
+| `mapSlot` | `ReactNode` | The lazy `LiveRunMap` inside `<Suspense fallback={<LiveRunMapFallback />}>`. Rendered only in acquiring / ready / running / confirm-*. |
+| `onRequestPermission`, `onRetryPermission`, `onOpenManualLog`, `onStart`, `onFinish`, `onConfirmFinish`, `onKeepRunning`, `onClose`, `onConfirmDiscard`, `onTryAgain`, `onDiscardPending`, `onSavePending`, `onDismissGapNotice`, `onDone` | `() => void` | Required, as in the spec. See the table below for where each fires. |
+| `onCompleteOnboarding` | `() => void` (optional) | ONBOARDING_INCOMPLETE → "Complete setup". |
+| `onStartAnother` | `() => void` (optional, **added**) | Success → "Start another run" (AC-9.14 mentions "Start another"). New key for the next run. |
+
+The data props the spec lists as `X | null` are optional (`?: X | null`) so tests don't have to pass every null. Passing them explicitly, as in the spec, still type-checks.
+
+#### `LiveRunScreen` state → render
+Layout: a fixed full-screen `role="dialog"` (`aria-modal`, labelled by the header title "GPS run"). It has a dark header with X (`aria-label="Close GPS run"`, 44 px, hidden while busy) and safe-area padding top and bottom. **Map phases** (acquiring, ready, running, confirm-*) show the map (`flex-1`, min 35 dvh, `isolate` so Leaflet's z-indexes stay inside) above a white stats panel. All other phases show a centred state card (max-w-md).
+
+| Phase | Render | Buttons → callback |
+|---|---|---|
+| `checking` | Spinner, **"Checking location access…"**, "This only takes a moment." | X → `onClose` |
+| `explain-permission` | **"Allow location to track your run"** + 3 bullets: "We use your location to measure your distance while you run." / "Only while the app is open. Tracking pauses if you lock the phone or switch apps." / "Your route stays on your phone. We only save distance, time and start time." | **Allow location** → `onRequestPermission`; Log manually instead → `onOpenManualLog` |
+| `permission-denied` | **"Location access is blocked"** (`role="alert"`). Android: "To track runs, open **Settings → Apps → StrideRewards → Permissions → Location**, choose **"Allow only while using the app"** and turn on **"Use precise location"**. Then come back and tap Try again." Web: "Your browser blocked location for this site. Allow location in the browser's site settings (the icon next to the address bar), then tap Try again." | **Try again** → `onRetryPermission`; Log manually instead → `onOpenManualLog` |
+| `approximate-only` | **"Precise location needed"**: "You shared your approximate location only. It isn't accurate enough to measure a run." + Android: "Open Settings → Apps → StrideRewards → Permissions → Location, keep "Allow only while using the app" and turn on "Use precise location". Then tap Try again." / Web: "Allow precise location for this site in your browser settings, then tap Try again." | same as above |
+| `location-off` | **"Location is turned off"**: "Location is turned off. Turn on Location in your phone's quick settings, then tap Try again." (R9.19 verbatim) | same as above |
+| `unsupported` | **"GPS tracking isn't available here"**: "GPS tracking needs a secure (https) connection and location support. Use Log a run instead." (R9.18 verbatim) | **Log a run instead** → `onOpenManualLog` |
+| `acquiring` | Map (its own "Finding GPS…" pill until the first fix) + panel heading **"Finding GPS…"**, GPS chip, stats at 0, pending banner, weak hint (if set), the R9.1 guidance box, Start **disabled** + "Start unlocks when GPS finds you (or after 30 seconds)." | Start (disabled); Log a run manually instead → `onOpenManualLog` |
+| `ready` | Heading **"Ready to run"**; R9.1 guidance **above Start**: "Keep StrideRewards open and your screen on while you run. Tracking pauses if you lock the phone or switch apps."; weak hint "Weak GPS signal: you can start, but distance may be under-counted until the signal improves" when `weakSignalHint`; pending banner (Start disabled + "Save or discard your unsaved run first.") | **Start run** (green, 56 px) → `onStart`; Log a run manually instead → `onOpenManualLog` |
+| `running` | Heading **"Running"**, GPS chip; Time `h:mm:ss` (5xl mono, tabular, `aria-live="off"`); Distance `x.xx km`, Avg pace `m:ss /km`, Points `+N PTS`; gap banner (dismissible); **> 25 km/h warning** "Your average speed is over 25 km/h. Runs faster than that don't earn points." (only when ≥ 100 m and `exceedsRunSpeedLimit(distanceM, elapsedSeconds)`); compact R9.1 reminder (same text); a polite sr-only live region "N km completed" at each full km | **Finish run** → `onFinish`; X → `onClose` (container shows `confirm-discard`, R9.14) |
+| `confirm-finish` | Running layout + `role="alertdialog"` **"Finish run?"**: "{x.xx} km in {h:mm:ss}. You'll earn +N PTS." Under 100 m: "Runs under 0.1 km can't earn points. Keep running to reach 0.1 km." Over 25 km/h: "Your average speed is over 25 km/h, so this run will probably not earn points." | **Keep running** (initial focus) → `onKeepRunning`; **Finish** → `onConfirmFinish`; Escape → `onKeepRunning` |
+| `confirm-discard` | Alertdialog **"Discard this run?"** "Your progress will be lost." | **Keep running** (initial focus) → `onKeepRunning`; **Discard** (red) → `onConfirmDiscard` |
+| `too-short` | **"Too short to save"**: "Runs under 0.1 km can't earn points. You covered N m. Nothing was sent." + frozen distance/time | **Keep running** → `onKeepRunning`; Discard → `onConfirmDiscard` |
+| `submitting` | Spinner, **"Saving your run…"**, "Your run will only be credited once." + frozen stats; root `aria-busy`; no X; Escape ignored | – |
+| `retrying` | **"Connection problem. Retrying…"**, "Saving your run… attempt n of 3. Your run will only be credited once." | – |
+| `success` | Green check, **"+N PTS credited"**, "Nice run! Your GPS run is saved and the points are in your balance.", New balance card (server `balance`), `RunSummary`. Identical for a 200 replay. | **Done** → `onDone` (the X also calls `onDone` here); Start another run → `onStartAnother` (if passed) |
+| `error` | `getLiveRunErrorView(error)` (below), `role="alert"`, + frozen stats | per kind |
+
+`error` kinds (`getLiveRunErrorView`):
+| Code | Kind | Title / body | Buttons |
+|---|---|---|---|
+| `NETWORK_ERROR` | retry | "We couldn't confirm your run" / "The connection dropped before we heard back. Your run is saved on this phone. Try again when you're online. Trying again is safe: this run will only be credited once." (never says "no points") | **Try again** → `onTryAgain`; Discard → inline confirm "Discard this run? It hasn't been saved to your account and will be deleted from this phone." → **Discard run** → `onConfirmDiscard` / Keep it |
+| `ROLLED_BACK` | retry | "Your run wasn't saved yet" / "We hit a problem and safely rolled everything back. Your run is saved on this phone. Try again. …" | as above |
+| `INTERNAL_ERROR`, `MALFORMED_JSON`, `null` error | retry | "Something went wrong on our side" / "Your run is saved on this phone. Try again. …" | as above |
+| `SPEED_LIMIT_EXCEEDED` | terminal | "Run not credited: faster than 25 km/h" / "Your average speed was {speed_kmh} km/h. The limit is 25 km/h. No points were awarded." | **Discard run** only → `onConfirmDiscard` |
+| `RUN_ALREADY_LOGGED` | terminal | "Run already logged" / "You've already logged a run that started at this exact time. No points were awarded." | Discard run |
+| `VALIDATION_ERROR` | terminal | "This run couldn't be saved" / the `fields` messages (or `error`); if the text mentions "future", it adds "Check your phone's date and time."; then "No points were awarded." | Discard run |
+| `ONBOARDING_INCOMPLETE` | onboarding | "Finish setting up first" / "{server message} Your run is saved on this phone. You can save it once setup is done." | Close → `onClose`; **Complete setup** → `onCompleteOnboarding` (if passed) |
+| `UNAUTHENTICATED` | session | "Your session has expired" / "Please sign in again. Your run is saved on this phone. We'll offer to save it after you sign in." | Close → `onClose` |
+| `IDEMPOTENCY_KEY_*`, anything else | terminal | "Something went wrong" / "We couldn't save this run. No points were awarded." | Discard run |
+
+Pending banner (R9.15, amber `Alert`, every pre-run phase): title "You have an unsaved run from {Dec 6, 2026, 7:30 AM}, {5.2 km}", body "It's stored on this phone only. Save it before starting a new run." **Save now** → `onSavePending`; Discard → inline confirm "Discard this unsaved run? It will be deleted from this phone and no points will be awarded." → **Yes, discard it** → `onDiscardPending` / Keep it.
+
+Gap banner (running): "Tracking paused while the app was in the background ({m} min). Distance for that gap was estimated in a straight line." with a 44 px Dismiss (×) → `onDismissGapNotice`.
+
+**What `onConfirmDiscard` means per phase (Dev):** confirm-discard → clear the watch, no pending entry, close (R9.14). too-short → discard, close or reset. error/terminal → the container already removed the pending entry (R9.15); close or reset. error/retry (after the inline confirm) → `clearPendingRun`, then close.
+
+#### `LiveRunMap` (map-slot contract)
+Props (E9 UX note 7): `track: LatLngTuple[]` (accepted points, oldest first), `position: { lat, lng, accuracyM } | null`, `follow: boolean`, `onUserPan(): void`, `onRecenter(): void`, `tileUrl?` (default `MAP_TILES.url`), `attribution?` (default `MAP_TILES.attribution`), `className?`.
+- It imports `leaflet/dist/leaflet.css` and applies the Vite icon fix (`marker-icon.png`, `marker-icon-2x.png`, `marker-shadow.png` + `Icon.Default.mergeOptions`). **Design choice:** the runner is drawn as a `CircleMarker` (white ring, indigo fill), so no PNG is needed at runtime. The fix is still applied, so a future `<Marker>` works.
+- OSM `TileLayer` over https, `maxZoom 19`. The Leaflet attribution control stays on ("© OpenStreetMap contributors" visible, bottom-right). `zoomControl={false}` (pinch/scroll zoom still works) and `keyboard={false}` (no stray focus stop in the map).
+- Before a fix: world view (zoom 2, centre [20, 0]) + a "Finding GPS…" pill. On the first fix, while `follow` is true: `setView(fix, max(currentZoom, 16))`, then it keeps following on every new position.
+- `dragstart` and a user-initiated `zoomstart` call `onUserPan` (our own `setView` is flagged as programmatic and ignored). While `follow === false` and there is a position, a **Re-center** button (44 px) shows bottom-right above the attribution → `onRecenter`. Container: `onUserPan` → `follow=false`; `onRecenter` → `follow=true`.
+- Accuracy `Circle` (radius = accuracy m) + `Polyline` (indigo, 5 px). R9.21 thinning is done **inside the map**: beyond 20 000 points it keeps every 5th extra point plus the last one, so Dev can pass the full in-memory track.
+- **Lazy loading (AC-9.20):** `const LiveRunMap = lazy(() => import('../components/LiveRun/LiveRunMap'));` (default export) and `mapSlot={<Suspense fallback={<LiveRunMapFallback />}><LiveRunMap … /></Suspense>}`. **Never** `import { LiveRunMap }` statically, and never re-export it as a value from `index.ts`. Only `type LiveRunMapProps` is exported there. Give the container a stable `track` array reference between fixes (a new array only when a point is added), so the memoised thinning doesn't recompute on every timer tick.
+- jsdom tests of `LiveRunScreen` pass any node as `mapSlot` (e.g. `<div data-testid="map-stub" />`), so Leaflet is never loaded. AC-9.22 (which does load react-leaflet) can assert the text "OpenStreetMap".
+
+#### `StaffVoucherScannerModal` props (names as in E11 UX note 2; refinements marked)
+| Prop | Type | Notes |
+|---|---|---|
+| `open` | `boolean` | Uses `shared/Modal` (bottom sheet on mobile, centred from `sm`). `dismissible` is false while submitting/retrying. |
+| `phase` | `StaffScanPhase` | Exactly the spec's union. |
+| `platform` | `AppPlatform` | camera-denied copy. |
+| `scannerSlot` | `ReactNode` | **Rendered only in `starting` / `scanning`**. In every other phase it is unmounted, which stops the camera (R11.9). |
+| `voucher` | `StaffVoucher \| null` | success / already-used / expired (from the 200 body or the 409's `voucher`). |
+| `lastValue` | `string \| null` | not-found / invalid-code. Rendered as plain text, capped at 64 characters + "…" (`displayScannedValue`). Never a link. |
+| `retryAfterSeconds` | `number \| null` | rate-limited countdown (display tick via `useCountdown`; no fetch). |
+| `retryAttempt`, `maxRetries` | `number` | retrying copy. |
+| `error` | `StaffValidateError \| null` | The 'error' phase (spec said `ApiError`; `StaffValidateError` extends it). |
+| `manualCode`, `onManualCodeChange(v)` | controlled input | |
+| `manualError` | `string \| null` | Extra error from the container (e.g. a server 400). The modal **also** validates locally with `parseVoucherCode` and shows "Enter a code like RUN-ABC-1234." without calling back. |
+| `onSubmitManualCode` | **`(code: string) => void`** (refined) | Called **only** with a normalised valid code (trim + upper-case). A container written as `() => …` still type-checks. |
+| `onScanNext`, `onTryAgain`, `onRetryCamera`, `onClose` | `() => void` | As in the spec. |
+
+#### `StaffVoucherScannerModal` state → render
+The manual-entry form ("Type the code instead", placeholder `RUN-ABC-1234`, hint "The voucher code under the customer's QR code, e.g. RUN-ABC-1234.", button **Validate code**) is shown in every phase except `submitting` / `retrying` / `forbidden`. It is highlighted (indigo, primary button) in the camera phases, and its submit is disabled while a 429 countdown runs.
+
+| Phase | Render | Buttons |
+|---|---|---|
+| `starting` | Square viewfinder (`role="group"`, `aria-label="Camera preview"`) with the slot mounted underneath, a dimmed surround, volt corner brackets, a spinner overlay **"Starting camera…"** | Close |
+| `scanning` | The same viewfinder without the overlay; hint **"Point the camera at the customer's voucher QR code"** | Close |
+| `submitting` | Spinner **"Validating…"**, "Keep this screen open. The voucher will only be marked once."; `aria-busy`; Escape/backdrop/X blocked | – |
+| `retrying` | **"Connection problem, retrying (n of 3)…"** | – |
+| `success` | **Solid green band**, big white check, **"Voucher validated"**, **"MARKED AS USED"**; the reward photo + title + voucher code; "Customer: {owner.display_name ?? 'StrideRewards member'}"; "Validated: {used_at, local date + time}" | **Scan next** (green) → `onScanNext` |
+| `already-used` | **Solid amber band**, warning triangle, **"Already used"**, **"DO NOT HAND OVER THE REWARD."**; reward + code; "Used on: {used_at}"; "Used: by {validated_by.display_name}" or "by the customer in the app" when `validated_by` is null ("a staff member" if their display name is null); Customer | Scan next |
+| `expired` | **Solid red band**, ✕ icon, **"Expired"**, "DO NOT HAND OVER THE REWARD."; reward + code; "Expired on: {voucher_expires_at date}"; Customer | Scan next |
+| result phase with `voucher === null` | Defensive neutral "Result unavailable": "We couldn't show this voucher. Check it again before handing anything over." (never a success look without data) | Scan next |
+| `not-found` | **"Voucher not found"**: "No voucher with this code." + the code as plain text | Scan next |
+| `invalid-code` | **"Not a StrideRewards voucher"**: "This QR code isn't a StrideRewards voucher." + "Scanned content" as plain mono text (`break-all`, ≤ 64 chars + "…") | Scan next |
+| `rate-limited` | **"Too many unknown codes"**: "Too many unknown codes. Try again in {n} s." (counts down), then "You can scan again now." | Scan next **disabled until 0**; manual Validate is also disabled until 0 |
+| `forbidden` | **"No staff access"**: "Your account doesn't have staff access." (`role="alert"`); manual entry hidden | **Close** only |
+| `error` | **"Couldn't validate"**: NETWORK_ERROR/no code → "Couldn't validate. Check the connection." + "The voucher may or may not have been marked. Trying again is safe: it will only be marked once." INTERNAL_ERROR/MALFORMED_JSON → "Something went wrong on our side. Couldn't validate." (+ same note). UNAUTHENTICATED → "Your session has expired. Please sign in again." Any other code → the server `error` text. | **Try again** → `onTryAgain` (retryable codes only); Scan next |
+| `camera-denied` | **"Camera access is off"**. Android: "Allow camera access in Settings → Apps → StrideRewards → Permissions → Camera, then tap Retry camera." Web: "Allow camera access in your browser's site settings, then tap Retry camera." | **Retry camera** → `onRetryCamera` |
+| `no-camera` | **"No camera found"**: "This device has no camera we can use. Type the code instead." | Retry camera |
+| `camera-busy` | **"Camera in use"**: "The camera is being used by another app. Close it, then tap Retry camera." | Retry camera |
+| `insecure-context` | **"Camera unavailable"**: "The camera needs a secure (https) connection. Type the code instead." | **No Retry camera** (retrying can't help; see deviations) |
+| `camera-error` | **"Scanner couldn't start"**: "The scanner couldn't start. Check your connection or type the code instead." (R11.8) | Retry camera |
+
+The three outcomes that decide whether the reward is handed over differ in **colour, icon, heading text and a second line**. Success is the only one that says "Marked as used"; the other two say "Do not hand over the reward."
+
+#### Scanner-slot contract (Dev, `views/StaffVoucherScanner.tsx`)
+- Load lazily: `const Scanner = lazy(() => import('@yudiel/react-qr-scanner').then((m) => ({ default: m.Scanner })));` and pass `scannerSlot={<Suspense fallback={null}><Scanner … /></Suspense>}`. While the chunk loads, keep `phase='starting'` (the modal shows "Starting camera…").
+- Before mounting, check `window.isSecureContext && navigator.mediaDevices?.getUserMedia`. If that fails, go to `insecure-context` and don't render the scanner (AC-11.8).
+- Suggested `<Scanner>` props (R11.4; verify the names against the installed 2.6.0 typings): `formats={['qr_code']}`, `constraints={{ facingMode: 'environment' }}`, `sound={false}`, `allowMultiple={false}`, `paused={phase !== 'scanning'}`, `components={{ finder: false, torch: true, zoom: true }}` (**`finder: false`**: the modal draws its own square guide, so the library's must be off to avoid two frames), `styles={{ container: { width: '100%', height: '100%' }, video: { objectFit: 'cover' } }}`. The slot box is a square, and the modal also forces any `<video>` inside to `h-full w-full object-cover`.
+- `onScan={(codes) => …}`: take `codes[0]?.rawValue`, ignore the same value for 2 s after resuming (AC-11.10), `parseVoucherCode(raw)` → null → `phase='invalid-code'`, `lastValue=raw` (no request); otherwise submit. `onError={(e) => …}` → map `DOMException.name` per R11.5.
+- Remount the scanner for **Retry camera** with a React `key` bump. Unmount on close and on `visibilitychange → hidden` (setting a phase other than starting/scanning already unmounts it, because the modal renders the slot only there).
+- 429: set `retryAfterSeconds` from `retry_after_seconds` (or `Retry-After`). For a second 429 with the same value, the countdown restarts anyway, because the modal leaves `rate-limited` (submitting) in between.
+- Phase mapping as in D11.5. A 200 with `replayed: true` → `success` (same view).
+
+#### Accessibility
+- LiveRunScreen: a full-screen `role="dialog"` with `aria-modal`, Tab trapped inside (inside the alertdialog while confirming), Escape = close (not while busy; = Keep running in the confirms), and body scroll locked while mounted. Focus goes to each state's heading on every phase change, to **Finish** in `running`, and to **Keep running** in the confirms. The map is a labelled group "Route map (visual only; your stats are listed below)"; the stats are a `<dl>` labelled "Run stats". The timer is `aria-live="off"`; full km are announced politely; errors and permission problems use `role="alert"`. The GPS chip uses text + bars, never colour only. Touch targets are ≥ 44 px (Start/Finish 56 px, X 44 px). Safe-area insets are respected.
+- Scanner modal: `shared/Modal` focus trap/restore. Focus moves to the result heading on every result or camera phase. An **assertive** sr-only live region announces success ("Voucher validated. Marked as used. {title}."), already-used and expired ("… Do not hand over the reward."); other notices use `role="status"` (forbidden, error and camera problems use `role="alert"`). The viewfinder is labelled "Camera preview". Scanned text is never a link and never HTML.
+
+#### Deviations / gaps resolved (spec text unchanged)
+1. **Map accessibility:** the spec says the map is `aria-hidden`. Leaflet's attribution link and the Re-center button are focusable, and focusable content inside `aria-hidden` is an a11y violation, so the map is a **labelled group** (visual only) instead. Zoom and keyboard controls are off, so the only focus stops are the attribution link and Re-center.
+2. **`insecure-context` has no "Retry camera"** (retrying can't change the page's protocol); manual entry is highlighted instead. The other camera phases have Retry camera, as specified.
+3. **`onSubmitManualCode(code)`** receives the normalised code (the spec had no argument). The modal runs `parseVoucherCode` itself (as the brief asked), so the container only needs to send it.
+4. **`onStartAnother?`** added to LiveRunScreen (AC-9.14's "Start another"). Optional.
+5. **The error-phase Discard (retryable codes) and the pending-banner Discard** each get a small inline confirm, as E9 UX note 6 asks for the network case. Terminal errors have a single "Discard run".
+6. **The 25 km/h warning** is shown live while running (≥ 100 m) and in the Finish confirm. The run is still sent, as R9.16 says; the server decides.
+7. **The X in `success` calls `onDone`**, so closing after success never looks like a discard.
+8. Data props shown as `X | null` in the spec are optional in the type (`?: X | null`).
+9. `StaffVoucherScannerModal` uses `shared/Modal` (a bottom sheet up to 100 dvh on mobile, a centred card on desktop) rather than a separate full-screen layout. It already fills the screen on phones.
+10. Dev's E10 question (portrait-photo cropping in `h-40` cards): not assessed in this pass, because UX can't view the hotlinked photos from here. `ItemImage` centre-crops with `object-cover`. Raise it again in the QA visual pass if any crop looks wrong.
+
+#### Dev wiring checklist
+- `App.tsx`/`MainApp`: `onStartLiveRun` → `AppShell` and `DashboardView` → `ProfileHeader`. `onSwitchToLiveRun` → `LogRunContainer` → `LogRunModal`. `isStaff` → `WalletView` → `WalletList onValidateVoucher` (only when staff).
+- `LiveRunContainer`: render `<LiveRunScreen … mapSlot={…lazy LiveRunMap…} />`; its overlay is `z-50` like `Modal`, so close the live screen before opening `LogRunModal` from `onOpenManualLog`. `paceSecondsPerKm = distanceM >= 100 ? Math.round(elapsedSeconds * 1000 / distanceM) : null`; `pointsPreview = runPointsFor(distanceM)`.
+- The copy constants `LIVE_RUN_COPY` and `STAFF_SCAN_COPY` are exported for QA's assertions (AC-9.11 foreground text, etc.).
+
+<a id="s4-dev-wiring-notes"></a>
+### S4 Dev wiring notes (2026-12-07): UI wiring pass (start-order step 4)
+**Status: READY FOR QA (whole sprint). Next role: QA.** Nothing was committed or pushed. No server code was changed in this pass. **One dependency was added after user approval (2026-12-07): `@capacitor/app@9.0.2`** (see [Hardware back button](#s4-hardware-back)).
+
+#### Files
+| File | Status | What |
+|---|---|---|
+| `src/client/liveRunTrack.ts` | new | **Pure GPS module** (no React/Leaflet/Capacitor): R9.4–R9.11. QA unit-tests it directly (node env). |
+| `src/client/geo.ts` | new | `GeoSource` seam (D9.3) over `@capacitor/geolocation` (dynamic import), `setGeoSource()` / `getGeoSource()`, `toGeoError()`, `mapPermissionStatus()`, `WATCH_OPTIONS`. |
+| `src/client/platform.ts` | new | `getAppPlatform()`: reads `window.Capacitor.getPlatform()` (injected by the native bridge), so `@capacitor/core` stays out of the entry chunk. |
+| `src/client/views/runSubmit.ts` | new | `postIdempotent(path, body, key, { onRetry, isCurrent })`, `submitRun(payload, key, opts)`, `MAX_ATTEMPTS = 3`, `REQUEST_TIMEOUT_MS = 15000`, `RETRY_BACKOFF_MS = 800`, `DROP_KEY_CODES`. The Sprint 2 loop, extracted (D9.5). |
+| `src/client/views/pendingRun.ts` | new | `loadPendingRun`, `savePendingRun`, `clearPendingRun`, `pendingRunStorageKey`, `PENDING_RUN_PREFIX` (R9.15). |
+| `src/client/views/useLiveRun.ts` | new | **The live-run hook** (phase machine, watch, tick, wake lock, history guard, key freeze, persistence, POST). Exports `TERMINAL_RUN_CODES`. |
+| `src/client/views/LiveRunContainer.tsx` | new | Default export (lazy from `App.tsx`): `useLiveRun` + `LiveRunScreen` + the lazy `LiveRunMap` in `<Suspense fallback={<LiveRunMapFallback />}>`. |
+| `src/client/backButton.ts` | new | Android hardware back (`@capacitor/app`, dynamic import, native only): `installBackButton()`, `pushBackHandler()`, `handleBackButton()`, `setBackButtonSource()` / `getBackButtonSource()`. |
+| `src/client/views/StaffVoucherScanner.tsx` | new | Default export (lazy from `WalletView`): E11 container; lazy `Scanner`; exports `cameraPhaseFor()`, `cameraContextAvailable()`, `SAME_VALUE_IGNORE_MS`. |
+| `src/client/views/LogRunContainer.tsx` | changed | Uses `submitRun` (same behaviour: same states, same key rules); new optional prop `onSwitchToLiveRun` (reset + close the modal, then call it). |
+| `src/client/views/DashboardView.tsx` | changed | Optional `onStartLiveRun` → `ProfileHeader`. |
+| `src/client/views/WalletView.tsx` | changed | Optional `isStaff` (default false); `onValidateVoucher` passed to `WalletList` **only when `isStaff`**; renders the lazy scanner; reloads the list on close if something was validated. |
+| `src/client/App.tsx` | changed | `App`: `useEffect(() => installBackButton(), [])` (one app-wide listener). `MainApp`: `liveRunOpen` state, lazy `LiveRunContainer`, all entry points, `isStaff={session.user.is_admin === true}`. |
+
+#### Hook API (`useLiveRun`)
+`useLiveRun({ userId, onLogged, onExit, onOpenManualLog, onCompleteOnboarding? }) → { screen, map }`. `screen` = every `LiveRunScreenProps` field except `mapSlot` (including `onStartAnother`); `map` = `{ track, position, follow, onUserPan, onRecenter }` for `LiveRunMap`. `track` is a new array only when a point is accepted (the pure module copies on append), so the map's memoised thinning does not run on timer ticks. The `GeoSource` is read **once at mount**, so tests must call `setGeoSource(fake)` before rendering.
+
+Phase machine: mount → `checking` (`unsupported` if web without a secure context or `navigator.geolocation`) → `check()`: granted → `acquiring`; prompt → `explain-permission`; approximate → `approximate-only`; denied → `permission-denied`; a rejected check → `location-off`/`permission-denied`/`unsupported` by error kind. "Allow location": Android → `requestPermissions`, web → start the watch directly (the browser prompts; R9.18). Try again from `approximate-only`/`permission-denied` on Android calls `requestPermissions` again (Android shows the precise-upgrade or permission dialog unless the user chose "don't ask again"). Elsewhere Try again re-runs the check. `acquiring` → `ready` on the first fix that passes R9.7, or after 30 s with the weak hint. Start: new track, `startPerf = performance.now()`, `startMs = Date.now()`, wake lock; the acquiring watch continues. Finish → `confirm-finish` → confirm: clear the watch, release the wake lock, `duration = durationSecondsFor(now − startPerf)`, distance floored; `< 100 m` → `too-short` (Keep running restarts the watch, same `started_at`, and the next Finish makes a new key); otherwise `toPayload` + **one** `newIdempotencyKey()`, write the pending entry, then `submitRun`. 201/200 → `success`, the pending entry is cleared, and `onLogged(result)` → MainApp `onBalance(result.balance)` + `setLastRun(result)` (the same callback object as LogRunContainer, so the Dashboard patches and quietly reloads). Errors: `TERMINAL_RUN_CODES` clear the pending entry; NETWORK_ERROR / ROLLED_BACK / 5xx / ONBOARDING_INCOMPLETE / 401 keep it. Try again resends the frozen payload with the frozen key. The 24 h cap auto-finishes from the tick (no confirm). GPS errors **while running** never end the run: quality drops to `none`, and a dead or quiet watch is restarted at most every 10 s, and on return to the foreground.
+
+#### Pure module `src/client/liveRunTrack.ts` (exports for QA)
+Constants: `EARTH_RADIUS_M = 6371008.8`, `MAX_ACCURACY_M = 25`, `MIN_SEGMENT_M = 5`, `MAX_SEGMENT_SPEED_MPS = 12`, `MAX_GAP_SPEED_MPS = 125/18`, `GAP_SECONDS = 30`, `STALE_FIX_MS = 15000`, `REANCHOR_AFTER = 5`, `START_WAIT_MS = 30000`, `MAX_DURATION_S = 86400`, `GOOD_ACCURACY_M = 10`, `NO_FIX_AFTER_MS = 10000`, `MIN_RUN_M = 100`.
+Types: `GeoFix { lat, lng, accuracy, timestamp }`, `TrackState { anchor, lastPassedTs, totalM, track, consecutiveJumps, counts { dropped, jitter, jumps, gaps, reanchors } }`, `FixReason`, `AddFixResult { state, accepted, reason? }`.
+Functions: `haversineMeters(a, b)`, `isValidFix(fix)`, `checkFix(fix, nowMs) → 'invalid'|'accuracy'|'stale'|null`, `createTrackState()`, `addFix(state, fix, nowMs)` (pure; reasons `accuracy|stale|order|invalid|jitter|jump|gap-accepted|reanchor`; first anchor = accepted with no reason; normal segment = accepted with no reason), `flooredMeters(m)`, `distanceKmFor(m)`, `elapsedSecondsBetween(startPerf, nowPerf)`, `durationSecondsFor(elapsedMs)` (≥ 1, round, ≤ 86400), `startedAtFor(startMs)` (floored second, local offset), `toPayload(state, startMs, durationSeconds)`, `paceSecondsPerKm(distanceM, elapsedS)` (null < 100 m), `gpsQualityFor(accuracyM, lastFixAtMs, nowMs)`.
+Check order inside `addFix`: invalid → accuracy → stale → order → (first anchor) → re-anchor (after 5 consecutive jumps) → jitter (`d < max(5, fix.accuracy)`) → jump/gap speed test → accept. Jitter rejections do not reset the consecutive-jump counter; only an accepted segment or a re-anchor resets it.
+
+**Dev smoke test (scratch script, not committed), 29/29:** haversine (0,0)→(1,0) and (0,0)→(0,1) = 111 195.08 m; identical points = 0; a 1 km straight track (335 fixes, 3 m/s, ±5 m) sums to 1001.99… m (−0.0002 %) and floors to `distance_km 1.001` (the float sum is just under 1002, so flooring never overstates); payload format OK with no coordinates; one 200 m side-offset fix → `jump` and the total equals the track without it (177 m vs 177 m); accuracy 25.1 → `accuracy`, 25 → accepted; stale (15 001 ms) / order / NaN / |lat| > 90; 60 fixes jittering within 2 m → 0 m; 3 m per fix ×10 → 30 m; 13 m/s → jump, 11.9 m/s → accepted; 800 m / 120 s → `gap-accepted` +800 m, 900 m / 120 s → jump; a first anchor 1 km off → 5 × jump → `reanchor` with 0 m added, then normal accumulation; 5049.9 m → 5.049; duration clamps; quality bands; `track` array reused when nothing is appended.
+
+#### Entry points (how each one is wired)
+| Entry | Wiring |
+|---|---|
+| AppShell sidebar "Start GPS run" + mobile header "GPS" | `AppShell onStartLiveRun={openLiveRun}` |
+| WeeklyGoalProgress "Start GPS run" | `DashboardView onStartLiveRun` → `ProfileHeader onStartLiveRun` → `WeeklyGoalProgress` |
+| RunLogForm "Track with GPS instead" | `LogRunContainer onSwitchToLiveRun={openLiveRun}`: the container resets and closes `LogRunModal` first, then opens the live run (`openLiveRun` also sets `logRunOpen=false`) |
+| LiveRunScreen "Log manually instead" / "Log a run instead" | the hook exits (watch cleared, wake lock released), then MainApp closes the live run and opens `LogRunModal` |
+| ONBOARDING_INCOMPLETE "Complete setup" | exit, then `onReloadSession` (as LogRunModal) |
+| WalletList "Validate voucher" | `onValidateVoucher` only when `isStaff` (`session.user.is_admin === true`), otherwise `undefined`, so the button is not rendered |
+The live run is a **state** in `MainApp` (`liveRunOpen`), rendered after `LogRunContainer` inside `<Suspense>` (full-screen spinner fallback). No router was added.
+
+#### History / back guard (R9.14) as built
+On mount: `history.pushState({ liveRun: true }, '')` (skipped if the top entry is already ours). `popstate` while `running`/`confirm-*`/`submitting`/`retrying` → push the entry again; `running`/`confirm-finish` → `confirm-discard`. `popstate` in any other phase = close (the entry is already gone). `beforeunload` is guarded while running/submitting. Unmount removes the listeners and, deferred by one task, calls `history.back()` if our entry is still on top (the deferral lets a React StrictMode remount cancel it).
+
+#### Geolocation API as verified (`@capacitor/geolocation@9.0.0`)
+- `watchPosition(options, callback(position | null, err?)) → Promise<CallbackID (string)>`, `clearWatch({ id })`, `checkPermissions()` / `requestPermissions({ permissions: ['location', 'coarseLocation'] })` → `{ location, coarseLocation }` with `'granted' | 'denied' | 'prompt' | 'prompt-with-rationale'`.
+- Options used: `{ enableHighAccuracy: true, timeout: 10000, maximumAge: 0, interval: 1000, minimumUpdateInterval: 1000 }`. `interval` and `minimumUpdateInterval` are Android-only. Without them Android would use `interval = timeout` (10 s) and `minimumUpdateInterval = 5000`, which is too coarse for a run.
+- Web: `requestPermissions()` throws "Not implemented on web." (not called on web); `checkPermissions()` throws without the Permissions API → treated as `prompt`; watch errors are `GeolocationPositionError` (1/2/3).
+- Error mapping (`toGeoError`): `OS-PLUG-GLOC-0003` → denied; `0007` (location services off; also thrown by check/request), `0009` (the user declined the enable-location dialog), `0016` (settings error), `0017` (network + location off) → location-off; `0010` → timeout (ignored, keep watching); `0002`, `0014`, `0015` → unavailable (pre-run: `location-off` phase); `0018` (manifest permissions missing) → unsupported. Browser 1 → denied, 2 → location-off, 3 → timeout.
+- Approximate: `location !== 'granted' && coarseLocation === 'granted'` → `approximate-only`.
+
+#### Scanner as verified (`@yudiel/react-qr-scanner@2.6.0`, `dist/components/Scanner.d.ts`)
+Props used: `onScan(detectedCodes: IDetectedBarcode[])` (`rawValue`), `onError(error: IScannerError)`, `formats={['qr_code']}`, `constraints={{ facingMode: 'environment' }}`, `sound={false}`, `allowMultiple={false}`, `paused={false}`, `components={{ finder: false, torch: false, zoom: false, onOff: false }}`, `styles={{ container: { width: '100%', height: '100%' }, video: { objectFit: 'cover' } }}`, `ref` → `IScannerHandle { getVideoElement(), getStream() }`, plus children (our camera watcher). All names and types match the typings.
+- `onError` receives `IScannerError { kind, message, cause }` with `kind ∈ permission-denied | no-camera | in-use | overconstrained | insecure-context | unsupported | aborted | security | type-error | unknown`; `cause` is the original DOMException. **Camera mapping (`cameraPhaseFor`)**: the DOMException name (on the error or on `cause`) wins: NotAllowedError / PermissionDeniedError / SecurityError → `camera-denied`; NotFoundError / DevicesNotFoundError / OverconstrainedError / ConstraintNotSatisfiedError → `no-camera`; NotReadableError / TrackStartError / AbortError → `camera-busy`. Otherwise by kind: permission-denied/security → camera-denied; no-camera/overconstrained → no-camera; in-use/aborted → camera-busy; insecure-context → insecure-context; anything else (unsupported, type-error, unknown, a WASM/detector failure, the 3 s `play()` timeout) → `camera-error`. `isSecureContext && navigator.mediaDevices.getUserMedia` is checked **before** mounting; if it fails → `insecure-context` and the scanner is never rendered.
+- `starting` → `scanning`: 2.6.0 has no "camera started" callback, so a child polls `ref.getStream()` every 250 ms until the video track is `live`.
+- Retry camera / Scan next = React `key` bump + `starting`. `visibilitychange` → hidden unmounts the scanner (the library's unmount cleanup stops the stream); visible → key bump + `starting`.
+
+#### Staff response → phase mapping
+200 (incl. `replayed: true`) → `success`; 409 `ALREADY_USED` → `already-used` (+ `voucher`); 409 `VOUCHER_EXPIRED` → `expired` (+ `voucher`); 404 `VOUCHER_NOT_FOUND` → `not-found` (`lastValue` = the code); 429 `RATE_LIMITED` → `rate-limited` with `retryAfterSeconds = retry_after_seconds` clamped to 1…60 (60 if missing); 403 `FORBIDDEN` → `forbidden`; 400 `VALIDATION_ERROR` → `invalid-code` + `manualError` (it should never happen, because codes are pre-validated); 401 → `error` (the global session-expired handler has already signed out, so MainApp unmounts); NETWORK_ERROR / INTERNAL_ERROR / MALFORMED_JSON / anything else → `error` (Try again resends the same code with the same key; after a key-format/mismatch error the next try uses a fresh key). Request: `POST /api/staff/vouchers/redeem`, body `{ voucher_code }`, header `Idempotency-Key` (header only, as AC-11.3), with the shared retry policy. **One new key per scanned or typed code**, reused only by the automatic retries and Try again. Scans are ignored while a request is in flight or outside `starting`/`scanning`, and the same raw value is ignored for 2 s (also for 2 s after Scan next). Invalid content → `invalid-code` with `lastValue` = the raw text cut to 65 chars (the modal shows 64 + "…"), and no request is sent.
+
+#### localStorage key format
+`rr.liveRun.pending.v1.<userId>` → `{"payload":{"distance_km":…,"duration_seconds":…,"started_at":"…"},"idempotency_key":"…","saved_at":"<ISO>"}`. It is written right after Finish confirmation, before the first POST. It is cleared on 201/200, on a terminal code, on error-phase Discard, and on the pending banner's Discard. Corrupt or wrong-shape JSON or a storage error is read as "none". It never contains coordinates.
+
+#### Build / checks
+- `npm run typecheck`: pass (3 tsconfigs). `npm test`: **54/54** (2 files), unchanged.
+- `npm run build:client`: pass. **Entry chunk `index-*.js` = 571.17 kB (gzip 148.57 kB)**, vs 566.66 kB before this pass (+4.5 kB) and 560.70 kB pre-Sprint-4 (+10.5 kB, within the AC-9.20 ≤ 15 kB budget). Lazy chunks: `LiveRunContainer` 64.97 kB, `LiveRunMap` 164.39 kB + `LiveRunMap.css` 15.04 kB (leaflet), `@capacitor/geolocation` + core + synapse 247.76 kB (`index-*.js`, loaded on the first geo call) + its `web` 2.45 kB, `StaffVoucherScanner` 32.97 kB (container + modal), `index.esm` 163.88 kB (react-qr-scanner + barcode-detector/zxing glue), `platform` 0.21 kB. Grep of the entry chunk: `leaflet`, `L.TileLayer`, `BarcodeDetector`, `zxing`, `webrtc`, `react-qr-scanner`, `Geolocation`, `OS-PLUG-GLOC`, `watchPosition`, `synapse`, `registerPlugin` → **0 hits each**. The entry CSS has no leaflet rules.
+- `npm run test:integration`: **128/128 (10 files)**, one run, against a throwaway `postgres:16` container (PostgreSQL 16.15, `--rm`, `127.0.0.1:55434/rr_test`, via `TEST_DATABASE_URL`), which was removed afterwards. `rr-dev-pg`/`rr-qa-pg` were not touched. No server code changed in this pass, so this run is a regression check only. The E10/E11 suites (`11-seed-images`, `12-staff-vouchers`) and the client suites (`liveRunTrack`, `LiveRun`, `StaffVoucherScanner`) are still QA's to write.
+
+#### Deviations from the UX notes / spec (and why)
+1. **RESOLVED (user approved `@capacitor/app` on 2026-12-07).** At first the Android hardware back button was not intercepted in the Capacitor shell, because Capacitor 9 core has no back handling. It now goes through the same leave-guard as browser back. See [Hardware back button](#s4-hardware-back).
+2. **Scanner `paused`** is always `false` (UX suggested `phase !== 'scanning'`): in 2.6.0, `paused` stops the stream, so pausing in `starting` would never start the camera. The slot unmounts as soon as a code is handled, which stops the camera.
+3. **Torch/zoom:** in 2.6.0 the library renders torch/zoom only inside its `Finder`, so `components={{ finder: false, torch: true, zoom: true }}` would show nothing. With the finder off (the UX decision), Dev added a small "Torch on/off" button (Scanner children, bottom-right, 44 px) shown only when the track reports `torch` capability. **No zoom control.** UX may restyle it.
+4. **No Dashboard pending-run banner** (R9.15 says "the LiveRunScreen opens, **or the Dashboard mounts**"): UX delivered no Dashboard component for it. The banner shows whenever the live screen opens. A pending run is therefore offered on the next "Start GPS run", not on the Dashboard.
+5. **Web permission flow:** when the Permissions API reports `prompt` (or is missing), the web also shows the explainer first; "Allow location" then starts the watch and the browser shows its own prompt. If the browser already reports `granted`, the screen goes straight to `acquiring`.
+6. **GPS errors during a run** don't change the phase (the spec only defines the error phases pre-run); the run continues and the watch is retried.
+7. **Gap notice** is driven by `visibilitychange` (hidden → visible after > 30 s while running), not by fix timestamps.
+8. **Platform detection** uses `window.Capacitor.getPlatform()` (no `@capacitor/core` import in the entry chunk); anything other than `android` → `web`.
+9. `LogRunContainer`'s retry loop moved to `runSubmit.ts` (D9.5). It behaves the same; the 43 `RunLogForm` tests don't exercise the container, so QA should re-check the Sprint 2 manual-log retry/replay flow once.
+
+#### For QA (jsdom tests)
+- `setGeoSource(fake)` before mounting `LiveRunContainer` (and `setGeoSource(null)` in `afterEach`). A fake needs `platform`, `supported`, `check`, `request`, `watch` (return an async stop function; count its calls for AC-9.12).
+- `LiveRunMap` is imported lazily from `../components/LiveRun/LiveRunMap`: `vi.mock` that path to a stub for AC-9.9–9.19.
+- For E11, `vi.mock('@yudiel/react-qr-scanner', …)` with a `Scanner` double (forwardRef; expose `onScan`/`onError`; give the ref a `getStream()` returning `{ getVideoTracks: () => [{ readyState: 'live', getCapabilities: () => ({}) }] }` if you want `scanning` rather than `starting`). `WalletView` renders the container lazily, so use `findBy…`.
+- `window.isSecureContext` and `navigator.mediaDevices.getUserMedia` must be stubbed truthy in jsdom, or the modal goes straight to `insecure-context` (AC-11.8 uses exactly that).
+
+#### On-device QA checklist (Android, `npm run cap:run` build; plus Chrome on the Render HTTPS URL)
+1. **Location permission flow:** first "Start GPS run" → explainer → "Allow location" → OS dialog. Choose **Approximate** → `approximate-only`; Try again → Android offers the upgrade to precise → precise → `acquiring` → `ready`. "Don't allow" → `permission-denied`; tapping Try again may show the dialog once more; after "don't ask again", follow the Settings copy, return, Try again → works.
+2. **Precise vs approximate** mid-life: revoke precise in Settings while the app is closed, reopen → `approximate-only`.
+3. **Location off** (quick settings) → `location-off` (record which code appeared: expected `OS-PLUG-GLOC-0007`); turn it on → Try again works.
+4. **Real outdoor run ≥ 1 km** on a known route: distance within ±5 %, points = floor(m/50), the server row matches, and the AppShell balance and Dashboard ledger update without a reload. Confirm fixes arrive about every second (interval 1000).
+5. **Screen lock** for 2 min mid-run, then unlock: the gap banner shows the minutes, the timer includes the locked time, there is no crash, and the GPS chip recovers within ~10 s. Also record whether the screen stays on while the app is in front (Wake Lock in the Android WebView).
+6. **Hardware back** (and the Android 13+ back gesture) at each step: during a run → "Discard this run?" (the app does not close); back again → the dialog stays; Keep running → tracking continues (distance still grows); Discard → the screen closes with nothing saved. While saving → nothing happens. On the success, error, permission and ready screens → the GPS screen closes. With LogRunModal, the staff scanner or another dialog open → it closes (while submitting → nothing). On the Dashboard/Catalog/Wallet with nothing open → the app minimises; reopen it and you are still signed in, on the same screen. Press back twice quickly during a run → still only the dialog. Also browser back in Chrome on Render → the same discard dialog.
+7. **Airplane mode at Finish** → retries ("attempt n of 3") → error "saved on this phone". Force-close, reopen, Start GPS run → pending banner → Save now online → exactly one run and one `run_credit` (`SELECT count(*) FROM runs WHERE user_id=…`).
+8. **Tiles/attribution:** OSM tiles load over https, the attribution is visible, the map follows, and dragging shows Re-center.
+9. **Camera permission** (staff account: `UPDATE users SET is_admin = true …`, then log in again): Wallet → Validate voucher → the OS camera prompt. Deny → `camera-denied` with the Settings copy; allow in Settings → Retry camera works. A non-admin account sees **no** button.
+10. **Real voucher QR:** scan an Active voucher on another phone → `success`; scan it again → `already-used` "by {staff}"; a voucher used in-app → "by the customer in the app"; an expired one → `expired`; a URL QR → `invalid-code` and nothing opens. The camera indicator turns off on close and when switching apps. Try the torch toggle on a phone with a flash.
+11. **Two staff devices racing the same code:** two admin phones scan the same Active voucher at the same moment → exactly one `success` and one `already-used` (DB: one `used_by_user_id`).
+12. **Rate limit:** type 11 unknown codes → the 11th shows `rate-limited` with a countdown; Scan next is enabled at 0.
+13. **Desktop Chrome on Windows:** `zxing_reader.wasm` loads once from jsDelivr; offline before the first scan → `camera-error` copy; manual entry still works. `http://<LAN-IP>` → `unsupported` (GPS) and `insecure-context` (camera).
+Record the device model, Android version, WebView version and plugin version.
+
+<a id="s4-hardware-back"></a>
+#### Hardware back button (`@capacitor/app`, added 2026-12-07 after user approval)
+- **Install:** `npm install @capacitor/app@^9` → **9.0.2** (peer `@capacitor/core >=9.0.0`; `npm ls` shows `@capacitor/core@9.1.0` deduped; no force flags). `npm run cap:sync` → "Found 2 Capacitor plugins for android: @capacitor/app@9.0.2, @capacitor/geolocation@9.0.0". `capacitor.settings.gradle` / `app/capacitor.build.gradle` now include `:capacitor-app`. No Gradle build (no SDK here).
+- **API verified** (`node_modules/@capacitor/app/dist/esm/definitions.d.ts`): `App.addListener('backButton', (e: BackButtonListenerEvent { canGoBack: boolean }) => void): Promise<PluginListenerHandle>` (`handle.remove()`), `App.minimizeApp(): Promise<void>` (Android only), `App.exitApp(): Promise<void>`, `App.toggleBackButtonHandler({ enabled })` (not used). Web: `minimizeApp`/`exitApp` throw "Not implemented on web."
+- **Why a listener is mandatory:** `AppPlugin.java` registers an always-enabled `OnBackPressedCallback`. With **no** JS listener, it only calls `webView.goBack()` when the WebView can go back and otherwise does **nothing**, so back could never leave the app. With a listener the native side does nothing, so `backButton.ts` handles every case explicitly.
+- **Policy (`handleBackButton()`, in order):** (1) the top handler on the stack (`pushBackHandler`); the live run registers one for as long as it is mounted, and it always consumes the press; (2) otherwise the topmost `[role="dialog"][aria-modal="true"]` gets a synthetic `Escape` keydown, which is exactly the `shared/Modal` Escape/X path (a locked dialog, `dismissible=false`, ignores it, so back does nothing while submitting); (3) otherwise `App.minimizeApp()`. **Why minimise, not exit:** this matches Android 12+ behaviour for back on a root activity. The process and in-memory state (session, an unsaved-run banner, the current section) survive, whereas `exitApp()` kills the WebView state.
+- **Live run:** the hardware back does **not** round-trip through `history.back()`. It calls the same `onBackRequest()` that the `popstate` handler uses, so it cannot double-fire or leave an extra history entry (the smoke test asserts `history.length` is unchanged).
+
+| Screen / phase | Hardware back result |
+|---|---|
+| Live run: `running`, `confirm-finish` | → `confirm-discard` ("Discard this run?"); the watch keeps running |
+| Live run: `confirm-discard` | stays (Keep running / Discard buttons decide) |
+| Live run: `submitting`, `retrying` | ignored (consumed, nothing happens) |
+| Live run: any other phase (`checking`, `explain-permission`, permission/location/unsupported states, `acquiring`, `ready`, `too-short`, `success`, `error`) | the screen closes (same as X outside a run; the watch is cleared; a kept pending run stays stored) |
+| Any open dismissible dialog (LogRunModal, StaffVoucherScannerModal, ItemDetail/Confirm/Edit modals, …) | closes it through its Escape handler (same as X) |
+| A locked dialog (submitting/retrying) | nothing |
+| No live run and no dialog (Dashboard, Catalog, Wallet list/detail) | `App.minimizeApp()` |
+| Web / browser (any) | no listener installed; browser back = the existing `popstate` guard |
+
+- **StrictMode / duplicates:** `installBackButton()` returns a cleanup that also works before the async `addListener` resolves (the late handle is removed at once), so mount → unmount → mount leaves exactly **one** listener. `pushBackHandler` returns an idempotent unregister function, which the hook calls in its effect cleanup.
+- **Bundle:** `@capacitor/app` is dynamically imported and only when `isNative()`, so the web never fetches it. Its code is in lazy chunks (`esm-*.js` 0.34 kB + `web-*.js` 0.93 kB; `@capacitor/core` moved to a shared lazy chunk `index-*.js`, 8.29 kB). **Entry chunk 572.45 kB (gzip 149.11 kB), +1.28 kB vs 571.17 kB** (it now holds `backButton.ts`; the entry chunk's only hits for `minimizeApp`/`backButton` are our own call site and event name; `registerPlugin`, `exitApp` and `toggleBackButtonHandler` are absent). It is +11.75 kB vs the pre-Sprint-4 560.70 kB (AC-9.20 budget 15 kB).
+- **Test seam for QA (jsdom):** `setBackButtonSource({ isNative: () => true, addListener: async (cb) => { captured = cb; return async () => {} }, minimize: vi.fn() })` **before** calling `installBackButton()` (or rendering `App`); fire `captured({ canGoBack: false })` inside `act()`. Or call `handleBackButton()` directly: it returns `'handler' | 'dialog' | 'minimize'`. Restore with `setBackButtonSource(null)`. Combine it with `setGeoSource(fake)` and a `vi.mock` of `components/LiveRun/LiveRunMap` for the live-run cases.
+- **Dev smoke (temporary jsdom test in `tests/components/`, run once and then deleted; 4/4):** (a) StrictMode double-mount → 2 adds, 1 remove, 1 active listener; (b) live run: `ready` → Start → back → `confirm-discard`; back again → still `confirm-discard`; `history.length` unchanged; minimise not called; Keep running → `running` and the watch is not stopped; a fresh screen in `acquiring` → back → the screen closes; back again with nothing open → `minimize` called once; (c) an open `Modal` → `'dialog'` and `onClose` called; `dismissible=false` → `onClose` not called and no minimise; (d) web (`isNative` false) → no listener added.
+- **Checks after this change:** `npm run typecheck` pass; `npm test` **54/54**; `npm run build:client` pass (sizes above). Integration tests were not re-run (no server change since the 128/128 run).
+
+<a id="s4-qa-results"></a>
+### S4 QA results (2026-12-07)
+
+**Status: QA PASSED** (no blocking defects; 3 low-severity observations below) → **next: PO sign-off + the on-device checks** (manual; QA could not run a device). The PO signs off; QA does not. Several client ACs are still **not automated** (see "Not covered"); the PO decides whether they block sign-off or carry over, as in Sprint 2.
+
+Environment: a throwaway `postgres:16` container `rr-qa-s4` (PostgreSQL 16.15, `--rm`, `127.0.0.1:55434/rr_test`) via `TEST_DATABASE_URL`, stopped afterwards. `rr-dev-pg` / `rr-qa-pg` were not touched. No DB mocks. Node **v26.14.0** on this host (see O-3). Application code was **not** changed; nothing committed.
+
+#### Files added (tests only)
+| File | Tests | What |
+|---|---|---|
+| `tests/components/liveRunTrack.test.ts` (node env) | 34 | E9 pure module, AC-9.1 – AC-9.8 + every R9.4 – R9.12 threshold at and just past its boundary. The oracle is the spec's literal numbers, not the module's constants. |
+| `tests/integration/12-staff-vouchers.test.ts` | 33 | E11 server, AC-11.15 – AC-11.26 and every row of the API contract. Concurrency loops ×5 (×10 for the E5 race) on a fresh schema; per-test timeout 300 s for the race block (each schema reset takes 3–7 s on this host). |
+| `tests/components/LogRunContainer.test.tsx` (jsdom) | 16 | The manual Log Run container after the `runSubmit.ts` extraction (D9.5). `fetch` is stubbed, so the real `api()` + `submitRun()` run. |
+| `tests/components/BackButton.test.tsx` (jsdom) | 15 | `#s4-hardware-back` behaviour table through `setBackButtonSource` + `setGeoSource` + a `vi.mock` of `LiveRunMap`, with the real `LiveRunContainer`, `installBackButton()` (as `App.tsx`) and `shared/Modal`. |
+| `tests/components/StaffVoucherScannerModal.test.tsx` (jsdom) | 12 | E11 UX: success / already-used / expired look and copy (`STAFF_SCAN_COPY`), plain-text scanned value, manual entry, camera-denied copy per platform; `WalletList` "Validate voucher" only with `onValidateVoucher`. |
+
+#### Commands (actual results)
+| Command | Before (baseline) | After |
+|---|---|---|
+| `npm run typecheck` | pass | **pass** (3 tsconfigs). The new test files were also type-checked ad hoc with `tsc --strict`: clean. `tests/` is still in no tsconfig (predates S4). |
+| `npm test` | 2 files, 54/54 | **6 files, 131/131** (RunLogForm 43, ItemImage 11, liveRunTrack 34, LogRunContainer 16, BackButton 15, StaffVoucherScannerModal 12). Green on **3 consecutive runs**. |
+| `npm run test:integration` | 10 files, 128/128 (re-run here: 128/128, 1207 s) | **11 files, 161/161** (run 2, 1478 s). Run 1: 160/161, the one failure was the existing `08-runs` "Performance < 500 ms" test (max 637.8 ms under host load; see Flakiness). |
+| `npm run build:client` | entry 572.45 kB | **pass, entry chunk `index-*.js` 572.45 kB (gzip 149.11 kB)**, unchanged; +11.75 kB vs pre-S4 560.70 kB (AC-9.20 budget 15 kB). Entry-chunk grep: `leaflet`, `L.TileLayer`, `BarcodeDetector`, `zxing`, `webrtc`, `react-qr-scanner`, `OS-PLUG-GLOC`, `watchPosition`, `registerPlugin`, `exitApp` → 0 hits each; entry CSS has no leaflet rules (AC-9.20, AC-11.14). |
+
+Per file (integration, run 2): 01-happy-path 2, 02-insufficient-points 5, 03-idempotency 12, 04-concurrency 9, 05-expiry 14, 06-lockout 8, 07-immutability 4, 08-runs 28, 09-reward-images 27, 10-etl 19, **12-staff-vouchers 33** → 161 pass, 0 fail.
+
+#### Results per area
+- **LiveRun tracking math (liveRunTrack, 34/34).** Haversine (0,0)→(1,0) and (0,0)→(0,1) = π·R/180 = 111 195.08 m (±1 m), identical points = 0 (incl. poles/antimeridian), symmetry, quarter meridian, antipodes, London→Paris; 400 m fixture within 0.5 %. Accuracy 25 accepted / 25.0001 and 25.1 dropped; stale 15 000 ms passes / 15 001 ms dropped (also for the first fix); order: equal or older timestamp dropped, +1 ms passes; invalid: NaN/±Infinity, |lat| > 90, |lng| > 180, NaN timestamp, NaN/negative accuracy (range edges valid); check order invalid → accuracy → stale. Jitter 4.99 m rejected / 5.01 m counted; threshold = max(5, accuracy) (accuracy 20: 19.9 rejected / 20.1 counted); 60 random fixes within 4 m → 0 m; 3 m × 10 → 30 m ± 5. Jump 11.9 and 11.999 m/s accepted, 12.01 and 13 m/s rejected; dt = 30 s still uses 12 m/s, dt = 30.001 s uses 25 km/h; gap 800 m/120 s → `gap-accepted` +800 m, 900 m → jump; boundary 833.3 m passes / 833.4 m jump; a 200 m side-offset fix → `jump`, total = the track without it (± 1 m) and never above the clean track. Re-anchor: 1 km-off first anchor → 5 × jump → `reanchor` with 0 m, then normal accumulation; 4 jumps + a normal segment resets the counter; dropped fixes never trigger the re-anchor. Flooring: 5049.9 → 5.049, 99.999 → 0.099, 1001.9999 → 1.001, negatives → 0; a 5 000-value sweep 0–50 km: ≤ 3 decimals and never above the true metres. Duration: 0/499/1 499 ms → 1, 1 500 → 2, 86 400 000 (+499, +60 s, 1e12) → 86 400; `toPayload` clamps 0 / 0.4 / 1e9 s; `started_at` floored to the second with offset, no coordinates in the payload. `MIN_RUN_M` = 100 = `RUN_LIMITS.distance_m.min`. Pace null under 100 m and at 0 s. Quality: 10 good, 10.01 fair, 25 fair, 25.01 weak, no fix → none, exactly 10 s still a fix, 10 001 ms → none. `addFix` is pure; `track` is a new array only on append.
+- **Staff voucher endpoint (12-staff-vouchers, 33/33 on every post-fix run).** Every contract row: 200 (exact key set, `owner = { display_name }` only, `validated_by = { id, display_name }`, DB `used_by_user_id`/`used_idempotency_key`, owner's wallet shows `Used` with the same `used_at` and no `used_by_user_id`); key via header or body; lower-case + whitespace normalised; 200 replay ×3 with `Idempotent-Replayed: true` and identical `used_at`/`validated_by`; 400 `VALIDATION_ERROR` `fields.voucher_code` for missing/123/null/true/array/RUN-SO-4821/RUN-SOC-482/RDM-12345/""/13-digit/underscores/URL/65 chars/64-char padded + space; 400 `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_INVALID` (bad chars, 129 chars, non-string body key, header ≠ body), 128 chars accepted; 400 `MALFORMED_JSON`; 401 no cookie / unknown cookie / **expired session** (the case missing from Dev's smoke test) and 401 before body validation; 403 exact body `{ code: 'FORBIDDEN', error: 'Only staff can validate vouchers.' }` before validation, image route still "Only admins can change reward images.", admin revoked mid-session → 403; 404 `VOUCHER_NOT_FOUND`; 409 `ALREADY_USED` with the original `used_at` + `validated_by` (staff) and with `validated_by: null` (owner via E5); 409 `VOUCHER_EXPIRED` (`status Expired`, `used_at` NULL); key not consumed by 409s; 422 mismatch (2nd voucher stays Active; A2 may reuse the key); own voucher allowed. **Rate limit** (`staffRateLimit.now` driven by the test): 10 × 404 → 11th (an Active code) 429 `RATE_LIMITED`, `Retry-After: 60`, `retry_after_seconds: 60`, row untouched; A2 not limited; A1 replay still 200; +59.5 s → still 429 with `Retry-After: 1`; +60 s → 200; rolling window frees failures one by one (10 s, then 5 s); 20 × 400 + 10 × 409 not counted; 500s not counted; successes don't reset it; 422 answered on the fast path while limited. **Concurrency** (each ×5 on a fresh schema): A1 vs A2 different keys → one 200 + one 409 carrying the winner's `used_at`/`validated_by`; 10 parallel distinct keys → 1×200 + 9×409; 10 parallel same key → 1 fresh + 9 replays (no 409/500); same key + two codes → 200 + 422, one voucher used; **staff vs owner E5** ×10 → always exactly one 200 + one 409 `ALREADY_USED`, DB attribution matches the winner. **Invariants:** `point_ledger` COUNT/SUM identical around 200/replay/409/409/404/400/403/401 and around every race; stock unchanged; static grep of `staff.ts` clean. **Schema/trigger (AC-11.15, AC-11.24):** exact column types, FK `ON DELETE RESTRICT` (deleting the validating admin fails on `redemptions_used_by_user_id_fkey`), both CHECKs, the partial unique index definition; upgrade from a pre-S4 shape leaves the new columns NULL and every other column (incl. `used_at`) identical; direct SQL: pair without `used_at` → `REDEMPTION_USED_AT_ONCE`; re-attribute / change key / re-set / clear on a validated row → `REDEMPTION_USED_AT_ONCE`; `used_at + used_by` without key and `used_at + key` without `used_by` → `redemptions_used_by_chk`; bad key → `redemptions_used_idem_fmt`; `cost`, `cost + used_at`, `voucher_code` → `REDEMPTION_IMMUTABLE`; duplicate (staff, key) → `idx_redemptions_used_by_idempotency`; legal E5 and staff-triple transitions succeed. `07-immutability` unchanged and green. **Rollback (AC-11.25):** throwing `staffHooks.afterUpdate` → 500 `INTERNAL_ERROR` with no stack/message leak, nothing persisted, then the same key → 200 `replayed: false`. **No PII** in any 200/replay/409 body: no `email`, `user_id`, `date_of_birth`, `address*`, `cost`, `is_admin`, key columns at any depth, and none of the owner's email, DOB or (physical voucher) shipping address values.
+- **Manual Log Run flow (LogRunContainer, 16/16).** Success: one POST with exactly `distance_km, duration_seconds, started_at, idempotency_key`, header key = body key; `onLogged` gets the server result and "New balance" shows `result.balance`; 200 replay identical. 2 × NETWORK_ERROR then 201 → 3 POSTs, same key, identical bodies, "Attempt 2 of 3"; 3 failures → "We couldn't confirm your run" + Try again → same key/body. Per the **Sprint 2 spec** (S2 Dev tasks §4/§5) only NETWORK_ERROR is retried automatically; 500 `ROLLED_BACK`/`INTERNAL_ERROR` go straight to the error banner and Try again reuses the key (verified: 1 POST each, same key across all). Any field change (even changed back) → new key and the banner clears; "Log another run" → new key; 422 `SPEED_LIMIT_EXCEEDED` (speed shown as "31.50 km/h", "No points were awarded.", no Try again); 409 `RUN_ALREADY_LOGGED` (banner + inline start-time error, no Try again); 409 `ONBOARDING_INCOMPLETE` → Complete setup (closes, then calls it); 422 `IDEMPOTENCY_KEY_MISMATCH` drops the key; double submit while in flight → 1 request. "Track with GPS instead": absent without the prop; present with it (click → `onClose` then `onSwitchToLiveRun`, once each); hidden while submitting/retrying, back in the error state. The Sprint 2 behaviour is unchanged by the extraction.
+- **Back-button guard (BackButton, 15/15, stable 3/3 runs).** running → "Discard this run?", the watch is not stopped and fixes keep counting while the confirm is open; back again (×2) keeps a single confirm; `history.length` unchanged; minimise not called; Keep running → running. confirm-finish → back → discard confirm; Discard → closes, watch cleared, nothing stored. submitting and retrying → back does nothing (screen stays, no exit, no minimise; the pending entry was written before the first POST). error (ROLLED_BACK), ready-with-pending-banner, acquiring, too-short → the screen closes; the pending run stays in `rr.liveRun.pending.v1.<userId>` unchanged and without coordinates (too-short: nothing sent or stored). Open dismissible `Modal` → its `onClose` once, no minimise; `dismissible=false` → nothing; nothing open → `minimize` once. Web (`isNative` false) → no listener. StrictMode double-mount → exactly one active listener; unmount removes it; a late native event after unmount does nothing; the live run under StrictMode registers one handler (one press → one confirm).
+- **UX components (12/12).** Success ("Voucher validated" / "Marked as used", reward, code, customer, "StrideRewards member" fallback, Scan next), already-used ("Already used", "Do not hand over the reward.", "by Counter Staff" / "by the customer in the app"), expired ("Expired", "Expired on"): pairwise different heading, icon path, tone (`data-result`) and second line; assertive live region; a result phase with `voucher = null` never shows the success look; scanner slot unmounted in result phases. Invalid code: plain text, no `<a>`, 64 chars + "…", `window.open` not called. Manual entry "abc" → format error, no submit; " run-abc-1234 " → `onSubmitManualCode('RUN-ABC-1234')`. `WalletList`: no "Validate voucher" without the prop in loading/error/ready; with it, shown and clickable in all three (incl. empty ready).
+- **Static (manual greps):** AC-9.21 / AC-11.12 manifest has COARSE + FINE location, `android.hardware.location.gps` required=false, CAMERA, `android.hardware.camera` required=false, and no `FOREGROUND_SERVICE`; `ACCESS_BACKGROUND_LOCATION` appears only inside an XML comment (O-2). AC-9.20 / AC-11.14 entry-chunk greps clean (above).
+
+#### Bugs / observations
+No blocking or medium defects found. Observations (all **low**):
+- **O-1 (low, client) live-run reopen race.** `src/client/views/useLiveRun.ts:490-493` defers `history.back()` by one task on unmount; `:456-461` cancels it only if the timer has not fired yet and skips `pushState` when the top entry is already `{ liveRun: true }`. If a new LiveRun mounts after the deferred `history.back()` has run but before the browser delivers the resulting `popstate`, the new screen receives that `popstate` and closes itself. Repro: unmount a LiveRunContainer that was closed via Discard and mount a new one in the next task (seen in jsdom between tests; `BackButton.test.tsx` drains it in `afterEach`). Expected: the new screen stays open. Actual: it exits in `checking`/`acquiring`. Not reachable by a human tap in practice; noted for Dev. **FIXED (2026-12-07, Dev):** every guard entry is tagged with a per-instance `liveRunId`; the cleanup `history.back()` registers a one-shot popstate listener that marks its event as stale, a newer instance ignores exactly that event and only then pushes its own entry (or adopts the entry via `replaceState` when it cancels a not-yet-fired cleanup, e.g. StrictMode), and popstate is ignored while the instance's own entry is still current. Regression test: `tests/components/BackButton.test.tsx` → "history guard race (QA finding O-1, fixed 2026-12-07) > O-1 regression: unmount, then remount before the cleanup popstate is delivered → the new screen stays open" (fails on the old code with the screen closing itself, passes on the fix).
+- **O-2 (low, static gate) manifest comment.** `android/app/src/main/AndroidManifest.xml:41` is a comment containing the literal `ACCESS_BACKGROUND_LOCATION`. AC-9.21 says the manifest must "not contain" it; there is no such permission, but a literal grep gate would fail. Suggest rewording the comment. **FIXED (2026-12-07, Dev):** the comment now reads "No background-location or foreground-service permission: tracking is foreground-only (see E9)."; `grep -c "ACCESS_BACKGROUND_LOCATION\|FOREGROUND_SERVICE" android/app/src/main/AndroidManifest.xml` = 0; `npm run cap:sync` run (2 plugins: @capacitor/app@9.0.2, @capacitor/geolocation@9.0.0).
+- **O-3 (test environment) Node 26 `localStorage`.** This host runs Node v26.14.0 (`engines` says ≥ 22). Node ≥ 25 defines its own `localStorage` global, which is `undefined` without `--localstorage-file` and shadows jsdom's Storage in the vitest jsdom environment. `BackButton.test.tsx` installs an in-memory Storage; any future jsdom test that touches `pendingRun.ts` needs the same. No app impact (browsers/WebView have real storage).
+- **Spec notes (no change requested):** (a) R9.7(b) says "last *accepted* fix"; `liveRunTrack.ts:136` compares with the last fix that *passed R9.7* (incl. jitter-rejected ones), which is stricter and never adds distance. (b) A jitter rejection between jumps does not reset the consecutive-jump counter (documented by Dev). (c) The QA brief mentioned automatic retries on 5xx for the manual flow; the Sprint 2 spec retries NETWORK_ERROR only, and the code matches the spec.
+
+#### Flakiness
+- `08-runs` "Performance: POST /api/runs responds in < 500 ms" failed once in full run 1 (max 637.8 ms) while the host was saturated (each schema reset 3–7 s on Docker Desktop; full runs ~1 480 s vs ~77 s in S3). Re-run alone 3×: pass (median ~100 ms, max 101–128 ms); full run 2: pass (max 100.8 ms). Environmental, not a regression (`runs.ts` unchanged in S4).
+- `12-staff-vouchers`: the first standalone run had one **timeout** (the 10-iteration E5 race needed ~68 s > the 60 s default; all assertions passed in every iteration that ran). After adding a 300 s timeout to the race block: 33/33 in full run 1, full run 2 and a standalone run 3 (33/33, 356 s).
+- Component suites: 131/131 on 3 consecutive `npm test` runs; `BackButton` 15/15 ×3 standalone.
+
+#### Acceptance criteria: covered by automation
+- E9: AC-9.1 – AC-9.8 (unit). AC-9.12 partly (payload/key only via the back-button flows), AC-9.15 partly (too-short: no POST, nothing stored), AC-9.17 partly (pending entry kept on ROLLED_BACK and on close; no coordinates), AC-9.18 (leave guard via hardware back; Keep running keeps the watch; Discard clears it and stores nothing). AC-9.20, AC-9.21 by manual grep.
+- E11: AC-11.15 – AC-11.26 (integration). Client: AC-11.1 partly (server `normaliseVoucherCode` via the 400 cases; client `parseVoucherCode` via the modal's manual entry), AC-11.2 at `WalletList` level, AC-11.4/AC-11.7 look and copy at modal level, AC-11.6 at modal level, AC-11.9 at modal level, AC-11.12 and AC-11.14 by manual grep.
+- Sprint 2 regression: the manual Log Run container (key lifecycle, retries, Try again, error mappings), which had no automated test before.
+
+#### Not covered by automation (carry over or schedule)
+- **E9 container tests (`tests/components/LiveRun.test.tsx`)**: AC-9.9 (permission flows), AC-9.10 (start gating incl. the 30 s weak-signal path), AC-9.11 (foreground copy), AC-9.12 full happy path (1.2 km/420 s, exactly one POST, `onBalance` with the response balance, stop called once), AC-9.13 (retry same key in the live run), AC-9.14 (one key per run, Start another), AC-9.16 (terminal errors clear the pending entry), AC-9.17 restart/remount + Save now + other user id + corrupt JSON, AC-9.19 across all flows, AC-9.22 (rendered `LiveRunMap` attribution; needs react-leaflet in jsdom).
+- **E11 container tests (`tests/components/StaffVoucherScanner.test.tsx`)**: AC-11.2 at `WalletView` level (`isStaff`), AC-11.3 (one POST, header key, paused while submitting), AC-11.4 new key per code, AC-11.5 retry same key, AC-11.8 camera error mapping (`cameraPhaseFor`) and insecure context, AC-11.10 2 s debounce, AC-11.11 camera released on close/hidden, AC-11.13 404/429 countdown/403 through the container.
+- **E10 seed suite (`tests/integration/11-seed-images.test.ts`, AC-10.1 – AC-10.7)**: not written in this pass (Dev smoke 11/11 only). AC-10.1 also needs the BA wording fix for the NULL energy-gel photo (Dev notes "For QA / BA / UX" item 1).
+
+#### On-device checks that remain manual (from [S4 Dev wiring notes](#s4-dev-wiring-notes) "On-device QA checklist"; QA cannot run a device)
+1. Location permission flow (explainer → OS dialog; Approximate → `approximate-only`; upgrade to precise; Don't allow → `permission-denied`; Settings path).
+2. Precise revoked in Settings while closed → `approximate-only`.
+3. Location off in quick settings → `location-off` (record the code; expected `OS-PLUG-GLOC-0007`); Try again works.
+4. Real outdoor run ≥ 1 km on a known route: ±5 %, points = floor(m/50), server row matches, balances update without reload, fixes ~1 s apart.
+5. Screen lock 2 min mid-run: gap banner, timer includes locked time, no crash, GPS chip recovers; wake lock behaviour recorded.
+6. Hardware back / Android 13+ back gesture at each step (the table above), double press during a run, minimise then reopen still signed in on the same screen; browser back in Chrome on Render.
+7. Airplane mode at Finish → retries → "saved on this phone"; force-close, reopen → pending banner → Save now → exactly one run and one `run_credit`.
+8. OSM tiles over https, attribution visible, follow + Re-center.
+9. Camera permission (staff account): prompt, deny → `camera-denied` copy, Retry camera after enabling; non-admin sees no button.
+10. Real voucher QR: Active → success; again → already-used "by {staff}"; used in-app → "by the customer in the app"; expired → expired; URL QR → invalid-code and nothing opens; camera indicator off on close / app switch; torch toggle.
+11. Two staff devices racing the same code → one success, one already-used (DB: one `used_by_user_id`).
+12. 11 unknown typed codes → the 11th `rate-limited` with countdown; Scan next enabled at 0.
+13. Desktop Chrome on Windows: `zxing_reader.wasm` loads once; offline before first scan → `camera-error` copy, manual entry works; `http://<LAN-IP>` → `unsupported` (GPS) and `insecure-context` (camera).
+Record the device model, Android version, WebView version and plugin versions.
+
+
+- **2026-12-07:** QA PASSED (161/161 integration, 131/131 component), signed off by the PO. Dev fixed QA's low findings O-1 and O-2 the same day. After the fix: `npm run typecheck` passed; `npm test` gave **132/132** (6 files) three runs in a row; `npm run build:client` passed (entry 572.45 kB); and the manifest grep returned 0. Integration tests were not re-run because no server code changed. Status set to SPRINT 4 COMPLETE (on-device checks outstanding).

@@ -69,6 +69,7 @@ Postgres applies `POSTGRES_*` only when the volume is first created. If you chan
 - **Image uploads** are limited to 2 MiB by the API. nginx allows request bodies up to 3 MiB to leave room for multipart overhead.
 - **Files:** `server.Dockerfile`, `client.Dockerfile`, `docker/nginx.conf`, `docker-compose.yml`, `.dockerignore`. The Dockerfiles sit at the repository root because Compose's bake builder on Windows rejects a Dockerfile in a subfolder (`additional privileges requested: --allow=fs.read=...`).
 - `.env` is excluded from the build context, so local secrets never end up in an image.
+- **Catalog photos (Sprint 4).** The seed hotlinks an Unsplash photo for each catalog item into `reward_items.image_url`. Existing rows are only filled where `image_url` and `image` are both empty, so admin uploads and stock are never touched. After deploying a new server image to Render, open the `server` service Shell and run `npm run seed -- --no-demo` once (`NODE_ENV=production` also skips the demo user). Re-running is safe. To replace a broken photo later, scope the fix to the old value: `UPDATE reward_items SET image_url = '<new>' WHERE slug = '<slug>' AND image_url = '<old>';`.
 
 ## Local development (without Docker for the app)
 

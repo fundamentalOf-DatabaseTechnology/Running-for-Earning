@@ -65,6 +65,25 @@ export function formatSpeedKmh(kmh: number, locale: string = DEFAULT_LOCALE): st
   return `${kmh.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km/h`;
 }
 
+/** Sprint 4 live-run timer: 0 → "0:00:00", 3930 → "1:05:30" (always h:mm:ss, whole seconds floored). */
+export function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  const h = Math.floor(s / 3600);
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const sec = String(s % 60).padStart(2, '0');
+  return `${h}:${m}:${sec}`;
+}
+
+/**
+ * Sprint 4 live distance: floored metres → km with exactly 2 decimals, never rounded up
+ * (1239 → "1.23", 1999 → "1.99"). R9.5: the client never overstates distance.
+ */
+export function formatLiveKm(distanceM: number): string {
+  const m = Math.max(0, Math.floor(Number.isFinite(distanceM) ? distanceM : 0));
+  const tens = Math.floor(m / 10);
+  return `${Math.floor(tens / 100)}.${String(tens % 100).padStart(2, '0')}`;
+}
+
 /** "Alex Rivera" → "A" (avatar initial, R3.7). */
 export function getInitial(name: string | null | undefined): string {
   const ch = (name ?? '').trim().charAt(0);

@@ -105,6 +105,18 @@ export function isPositiveInt4(v: unknown): v is number {
 
 export const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
+/** R11.1 (Sprint 4 E11): the redemptions_voucher_code_fmt CHECK; the QR payload is exactly voucher_code (R5.9). */
+export const VOUCHER_CODE_RE = /^RUN-[A-Z0-9]{3}-[0-9]{4}$/;
+export const VOUCHER_CODE_MAX_RAW = 64;
+export const VOUCHER_CODE_FIELD_ERROR = 'Enter a code like RUN-ABC-1234.';
+
+/** R11.1: trim + upper-case; null if missing, non-string, longer than 64 characters or not RUN-XXX-9999. */
+export function normaliseVoucherCode(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > VOUCHER_CODE_MAX_RAW) return null;
+  const code = raw.trim().toUpperCase();
+  return VOUCHER_CODE_RE.test(code) ? code : null;
+}
+
 export const ADDRESS_LIMITS = { name: 100, street: 200, city: 100, postal_code: 20, country: 56 } as const;
 export type AddressField = keyof typeof ADDRESS_LIMITS;
 export type ShippingAddress = Record<AddressField, string>;

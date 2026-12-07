@@ -61,6 +61,11 @@ export interface RunLogFormProps {
   onLogAnother?: () => void;
   /** ONBOARDING_INCOMPLETE view: "Complete setup". Omit to show only Close. */
   onCompleteOnboarding?: () => void;
+  /**
+   * Sprint 4 E9: secondary "Track with GPS instead" link in the form view (idle / error, never while busy).
+   * Container: close the modal and open `LiveRunScreen`. Omit to hide.
+   */
+  onSwitchToLiveRun?: () => void;
   /** Clock for validation and the date picker bounds (tests). Defaults to the current time. */
   now?: Date;
   /** Extra classes on the root element (e.g. page padding when used outside a Modal). */
@@ -112,6 +117,7 @@ function FormView({
   onSubmit,
   onTryAgain,
   onCancel,
+  onSwitchToLiveRun,
   now,
   className,
 }: RunLogFormProps) {
@@ -233,6 +239,25 @@ function FormView({
           Log run
         </Button>
       </div>
+
+      {onSwitchToLiveRun && !busy ? (
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={onSwitchToLiveRun}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-bold text-indigo-700 underline-offset-4 transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z"
+              />
+            </svg>
+            Track with GPS instead
+          </button>
+        </div>
+      ) : null}
     </form>
   );
 }

@@ -49,6 +49,28 @@ export const RUN_LIMITS = {
   future_tolerance_minutes: 5,
 } as const;
 
+/**
+ * Sprint 4 E9 (R9.21, S4-Q-3, D9.6): OpenStreetMap tiles. https only (Android `cleartext: false`).
+ * The attribution must stay visible (OSM tile usage policy). Swap for a keyed provider here only.
+ */
+export const MAP_TILES = {
+  url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19,
+} as const;
+
+/** Sprint 4 E9 live-run display constants (R9.10, R9.12, R9.21). Display only; the track logic owns its own. */
+export const LIVE_RUN = {
+  /** Zoom when centred on the runner. */
+  follow_zoom: 16,
+  /** World view before the first fix. */
+  world_zoom: 2,
+  world_center: [20, 0] as const,
+  /** Beyond this many points the polyline keeps only every 5th extra point. */
+  polyline_full_points: 20_000,
+  polyline_thin_step: 5,
+} as const;
+
 /** Onboarding weekly-goal slider (mockup: 5–60 km, step 5, default 15). */
 export const WEEKLY_GOAL_SLIDER = { min: 5, max: 60, step: 5, default: 15 } as const;
 

@@ -33,11 +33,13 @@ interface DashboardViewProps {
   onNavigate: (section: AppSection) => void;
   /** Sprint 2: opens the Log-a-run dialog (ProfileHeader "Log a run"). */
   onLogRun?: () => void;
+  /** Sprint 4 E9: opens the live GPS run (ProfileHeader → WeeklyGoalProgress "Start GPS run"). */
+  onStartLiveRun?: () => void;
   /** Sprint 2: latest logged run (201 or 200 replay); patches the balance and quietly reloads the ledger. */
   lastRun?: RunLogResult | null;
 }
 
-export function DashboardView({ user, onBalance, onUser, onNavigate, onLogRun, lastRun }: DashboardViewProps) {
+export function DashboardView({ user, onBalance, onUser, onNavigate, onLogRun, onStartLiveRun, lastRun }: DashboardViewProps) {
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [profile, setProfile] = useState<ProfilePayload | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -105,6 +107,7 @@ export function DashboardView({ user, onBalance, onUser, onNavigate, onLogRun, l
             weekly_goal_progress_pct={profile?.weekly_goal_progress_pct ?? 0}
             onEditProfile={openEdit}
             onLogRun={onLogRun}
+            onStartLiveRun={onStartLiveRun}
           />
         </div>
         <div className="lg:col-span-5">

@@ -101,6 +101,15 @@ Draft (R2.8): store `{ step, slide, profile: ProfileFormValues, permissions }` u
 
 Helpers in `shared/validation.ts`: `validateRunLog`, `toRunPayload`, `getRunPreview`, `runPointsFor`, `exceedsRunSpeedLimit`, `parseDistanceInput`, `parseDurationInput`, `parseLocalStart`, `toLocalISOWithOffset`, `RUN_ERROR_MESSAGES`. Constants: `RUN_LIMITS`, `createRunLogFormValues()`. Entry points: `AppShell onLogRun`, `ProfileHeader onLogRun` (→ `WeeklyGoalProgress`). Wiring notes for Dev are in the handoff ("S2 UX deliverables").
 
+### LiveRun/ and Wallet scanner (Sprint 4, E9 + E11)
+| Component | Props | States covered |
+|---|---|---|
+| `LiveRunScreen` | `phase: LiveRunPhase`, `platform`, `elapsedSeconds`, `distanceM`, `pointsPreview`, `paceSecondsPerKm`, `gpsQuality`, `accuracyM`, `startEnabled`, `weakSignalHint`, `gapNotice?`, `pendingRun?`, `retryAttempt?`, `maxRetries?`, `error?`, `result?`, `mapSlot`, callbacks (`onRequestPermission`, `onRetryPermission`, `onOpenManualLog`, `onStart`, `onFinish`, `onConfirmFinish`, `onKeepRunning`, `onClose`, `onConfirmDiscard`, `onTryAgain`, `onDiscardPending`, `onSavePending`, `onDismissGapNotice`, `onDone`, `onCompleteOnboarding?`, `onStartAnother?`) | every `LiveRunPhase` (permissions, location off, unsupported, acquiring/ready/running, confirm finish/discard, too short, submitting/retrying, success, error kinds) |
+| `LiveRunMap` | `track`, `position`, `follow`, `onUserPan`, `onRecenter`, `tileUrl?`, `attribution?` | **Imports Leaflet. Load only with `React.lazy(() => import('./LiveRun/LiveRunMap'))`**; not exported as a value from `index.ts` |
+| `StaffVoucherScannerModal` | `open`, `phase: StaffScanPhase`, `platform`, `scannerSlot`, `voucher`, `lastValue`, `retryAfterSeconds`, `retryAttempt`, `maxRetries`, `error`, `manualCode`, `manualError`, `onManualCodeChange`, `onSubmitManualCode(code)`, `onScanNext`, `onTryAgain`, `onRetryCamera`, `onClose` | every `StaffScanPhase`; manual code entry validated with `parseVoucherCode` |
+
+Entry points: `AppShell`/`ProfileHeader`/`WeeklyGoalProgress` `onStartLiveRun?`, `RunLogForm`/`LogRunModal` `onSwitchToLiveRun?`, `WalletList` `onValidateVoucher?` (staff only). Full contracts are in the handoff ("S4 UX notes").
+
 ## Composition sketch (Dev)
 
 ```tsx

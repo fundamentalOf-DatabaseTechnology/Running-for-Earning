@@ -246,6 +246,121 @@ export interface RunLogError extends ApiError<RunLogErrorCode> {
   max_speed_kmh?: number;
 }
 
+/* ------------------------------------------------------------------ */
+/* Live GPS run (Sprint 4, E9)                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `LiveRunScreen` phase (E9 UX note 2). The container's phase machine sets it; the screen only renders it.
+ * See the "S4 UX notes" in the handoff for the state → render table.
+ */
+export type LiveRunPhase =
+  | 'checking'
+  | 'explain-permission'
+  | 'permission-denied'
+  | 'approximate-only'
+  | 'location-off'
+  | 'unsupported'
+  | 'acquiring'
+  | 'ready'
+  | 'running'
+  | 'confirm-finish'
+  | 'confirm-discard'
+  | 'too-short'
+  | 'submitting'
+  | 'retrying'
+  | 'success'
+  | 'error';
+
+/** R9.11: good ≤ 10 m, fair ≤ 25 m, weak > 25 m, none = no fix for > 10 s. */
+export type GpsQuality = 'good' | 'fair' | 'weak' | 'none';
+
+/** Where the app runs (`Capacitor.getPlatform()`; anything that is not 'android' → 'web'). */
+export type AppPlatform = 'android' | 'web';
+
+/** One accepted track point for the map: [latitude, longitude]. In memory only, never sent or stored (S4-Q-6). */
+export type LatLngTuple = [lat: number, lng: number];
+
+/** Latest fix for the map marker + accuracy circle. */
+export interface LiveRunPosition {
+  lat: number;
+  lng: number;
+  accuracyM: number;
+}
+
+/** R9.15 pending-run banner data (payload only, no coordinates). */
+export interface PendingRunSummary {
+  /** The stored payload's `started_at` (ISO with offset). */
+  startedAt: string;
+  distanceKm: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Staff voucher validation (Sprint 4, E11)                            */
+/* ------------------------------------------------------------------ */
+
+/** `StaffVoucherScannerModal` phase (E11 UX note 2). */
+export type StaffScanPhase =
+  | 'starting'
+  | 'scanning'
+  | 'submitting'
+  | 'retrying'
+  | 'success'
+  | 'already-used'
+  | 'expired'
+  | 'not-found'
+  | 'invalid-code'
+  | 'rate-limited'
+  | 'forbidden'
+  | 'error'
+  | 'camera-denied'
+  | 'no-camera'
+  | 'camera-busy'
+  | 'insecure-context'
+  | 'camera-error';
+
+/** R11.15: the voucher as staff see it (`POST /api/staff/vouchers/redeem` → `voucher`, also on 409s). No owner PII. */
+export interface StaffVoucher {
+  id: number;
+  redemption_code: string;
+  voucher_code: string;
+  item: { id: number; title: string; image: string | null; fulfillment: Fulfillment };
+  status: VoucherStatus;
+  created_at: ISODateTime;
+  voucher_expires_at: ISODateTime;
+  used_at: ISODateTime | null;
+  /** `display_name` may be null → "StrideRewards member". */
+  owner: { display_name: string | null };
+  /** `null` = the owner marked it used in the app (E5). */
+  validated_by: { id: number; display_name: string | null } | null;
+}
+
+/** 200 body (new or replay; both render as success). */
+export interface StaffValidateResult {
+  voucher: StaffVoucher;
+  replayed: boolean;
+}
+
+export type StaffValidateErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'IDEMPOTENCY_KEY_REQUIRED'
+  | 'IDEMPOTENCY_KEY_INVALID'
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'VOUCHER_NOT_FOUND'
+  | 'ALREADY_USED'
+  | 'VOUCHER_EXPIRED'
+  | 'IDEMPOTENCY_KEY_MISMATCH'
+  | 'RATE_LIMITED'
+  | GenericServerErrorCode
+  | NetworkErrorCode;
+
+/** `POST /api/staff/vouchers/redeem` errors. 409s carry `voucher`; 429 carries `retry_after_seconds`. */
+export interface StaffValidateError extends ApiError<StaffValidateErrorCode> {
+  voucher?: StaffVoucher;
+  retry_after_seconds?: number;
+}
+
 /** Generic async-data status used by list/detail components. */
 export type LoadStatus = 'loading' | 'ready' | 'error';
 

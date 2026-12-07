@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   MarkUsedConfirmModal,
@@ -10,10 +10,19 @@ import {
 } from '../components';
 import { api, ApiFailure, toApiError } from '../api';
 
+// Sprint 4 E11: staff-only scanner (its container + modal, then the QR library one level deeper) loads only
+// when "Validate voucher" is tapped (AC-11.14).
+const StaffVoucherScanner = lazy(() => import('./StaffVoucherScanner'));
+
 interface WalletViewProps {
   /** Reports the Active voucher count for the nav badge. */
   onVouchersChanged: (activeCount: number) => void;
   onBrowseCatalog: () => void;
+  /**
+   * Sprint 4 E11 (R11.12): `session.user.is_admin`. A display hint only (the server re-checks every request).
+   * When false the "Validate voucher" entry is not rendered at all.
+   */
+  isStaff?: boolean;
 }
 
 /** BRD D4: the QR payload is exactly the voucher_code string (R5.9). */
@@ -21,7 +30,11 @@ const renderQrCode = (voucherCode: string) => (
   <QRCodeSVG value={voucherCode} size={176} level="M" marginSize={0} aria-label={`QR code for ${voucherCode}`} />
 );
 
-export function WalletView({ onVouchersChanged, onBrowseCatalog }: WalletViewProps) {
+export function WalletView({ onVouchersChanged, onBrowseCatalog, isStaff = false }: WalletViewProps) {
+  const [scannerOpen, setScannerOpen] = useState(false);
+  /** A staff member may validate one of their own vouchers: refresh the list when the scanner closes. */
+  const validatedRef = useRef(false);
+
   const [listStatus, setListStatus] = useState<LoadStatus>('loading');
   const [vouchers, setVouchers] = useState<WalletVoucher[] | null>(null);
 
@@ -141,12 +154,31 @@ export function WalletView({ onVouchersChanged, onBrowseCatalog }: WalletViewPro
   }
 
   return (
-    <WalletList
-      vouchers={vouchers}
-      status={listStatus}
-      onSelectVoucher={openVoucher}
-      onRetry={() => void loadList()}
-      onBrowseCatalog={onBrowseCatalog}
-    />
+    <>
+      <WalletList
+        vouchers={vouchers}
+        status={listStatus}
+        onSelectVoucher={openVoucher}
+        onRetry={() => void loadList()}
+        onBrowseCatalog={onBrowseCatalog}
+        onValidateVoucher={isStaff ? () => setScannerOpen(true) : undefined}
+      />
+      {isStaff && scannerOpen ? (
+        <Suspense fallback={null}>
+          <StaffVoucherScanner
+            onValidated={() => {
+              validatedRef.current = true;
+            }}
+            onClose={() => {
+              setScannerOpen(false);
+              if (validatedRef.current) {
+                validatedRef.current = false;
+                void loadList();
+              }
+            }}
+          />
+        </Suspense>
+      ) : null}
+    </>
   );
 }

@@ -33,15 +33,23 @@ export const imageHooks: {
 
 /* ------------------------------------------------------------------ middleware */
 
-/** R7.9: 403 unless users.is_admin. Must run after requireSession. */
-export async function requireAdmin(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  const userId = sessionUserId(req);
-  const r = await getPool().query<{ is_admin: boolean }>('SELECT is_admin FROM users WHERE id = $1', [userId]);
-  if (r.rows[0]?.is_admin !== true) {
-    throw new HttpError(403, 'FORBIDDEN', 'Only admins can change reward images.');
-  }
-  next();
+/**
+ * R7.9 / R11.2: 403 FORBIDDEN with `message` unless users.is_admin. Must run after requireSession.
+ * A factory so each router keeps its own 403 copy (the image route's message is asserted verbatim).
+ */
+export function requireAdminWith(message: string) {
+  return async function requireAdminGuard(req: Request, _res: Response, next: NextFunction): Promise<void> {
+    const userId = sessionUserId(req);
+    const r = await getPool().query<{ is_admin: boolean }>('SELECT is_admin FROM users WHERE id = $1', [userId]);
+    if (r.rows[0]?.is_admin !== true) {
+      throw new HttpError(403, 'FORBIDDEN', message);
+    }
+    next();
+  };
 }
+
+/** R7.9: the Sprint 3 image-route guard (message unchanged). */
+export const requireAdmin = requireAdminWith('Only admins can change reward images.');
 
 /* ------------------------------------------------------------------ helpers */
 

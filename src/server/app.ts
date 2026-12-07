@@ -9,6 +9,7 @@ import { onboardingRouter } from './onboarding.js';
 import { profileRouter } from './profile.js';
 import { rewardsRouter } from './rewards.js';
 import { runsRouter } from './runs.js';
+import { staffRouter } from './staff.js';
 
 /** Builds the Express app (no listen, no DB connect): importable by integration tests. */
 export function createApp(): express.Express {
@@ -38,6 +39,8 @@ export function createApp(): express.Express {
   api.use('/runs', runsRouter);
   // E7: multipart parsing (multer) is mounted on the upload route only; express.json above is unchanged.
   api.use('/admin', adminRouter);
+  // E11 (Sprint 4): staff voucher validation; its own router so the 403 copy differs from /admin (R11.2).
+  api.use('/staff', staffRouter);
   api.use(notFoundHandler);
   app.use('/api', api);
 

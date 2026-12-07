@@ -392,3 +392,16 @@ export function getRunPreview(values: RunLogFormValues): RunPreviewData {
     exceedsSpeedLimit: exceeds,
   };
 }
+
+/* ------------------------------------------------------------------ E11 (Sprint 4): staff voucher validation */
+
+/** R11.1: same rules as the server's normaliseVoucherCode (redemptions_voucher_code_fmt; QR payload = voucher_code). */
+export const VOUCHER_CODE_RE = /^RUN-[A-Z0-9]{3}-[0-9]{4}$/;
+export const VOUCHER_CODE_ERROR = 'Enter a code like RUN-ABC-1234.';
+
+/** Trim + upper-case; null if not a string, longer than 64 characters, or not RUN-XXX-9999. */
+export function parseVoucherCode(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 64) return null;
+  const code = raw.trim().toUpperCase();
+  return VOUCHER_CODE_RE.test(code) ? code : null;
+}

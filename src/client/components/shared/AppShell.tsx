@@ -23,10 +23,17 @@ export interface AppShellProps {
    * logged from any section. Omit to hide.
    */
   onLogRun?: () => void;
+  /**
+   * Sprint 4 E9: opens `LiveRunScreen`. Renders "Start GPS run" under "Log a run" in the desktop sidebar
+   * and a compact "GPS" button in the mobile header. Omit to hide.
+   */
+  onStartLiveRun?: () => void;
   children: ReactNode;
 }
 
 const PLUS_ICON = 'M12 4v16m8-8H4';
+const PIN_ICON =
+  'M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z';
 
 const NAV: ReadonlyArray<{ id: AppSection; label: string; short: string; icon: string }> = [
   {
@@ -57,6 +64,7 @@ export function AppShell({
   activeVoucherCount,
   appName = DEFAULT_APP_NAME,
   onLogRun,
+  onStartLiveRun,
   children,
 }: AppShellProps) {
   const balanceText = balance == null ? '—' : formatPoints(balance);
@@ -85,6 +93,21 @@ export function AppShell({
                 <path strokeLinecap="round" strokeLinejoin="round" d={PLUS_ICON} />
               </svg>
               Log a run
+            </button>
+          ) : null}
+          {onStartLiveRun ? (
+            <button
+              type="button"
+              onClick={onStartLiveRun}
+              className={cx(
+                'flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-3 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950',
+                onLogRun ? '-mt-6' : '-mt-4',
+              )}
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d={PIN_ICON} />
+              </svg>
+              Start GPS run
             </button>
           ) : null}
           <nav aria-label="Primary" className="space-y-1.5">
@@ -162,6 +185,19 @@ export function AppShell({
                     <path strokeLinecap="round" strokeLinejoin="round" d={PLUS_ICON} />
                   </svg>
                   <span aria-hidden="true">Log run</span>
+                </button>
+              ) : null}
+              {onStartLiveRun ? (
+                <button
+                  type="button"
+                  onClick={onStartLiveRun}
+                  aria-label="Start GPS run"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+                >
+                  <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d={PIN_ICON} />
+                  </svg>
+                  <span aria-hidden="true">GPS</span>
                 </button>
               ) : null}
               <button

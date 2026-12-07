@@ -1,4 +1,4 @@
--- Running & Earning: Sprint 1 + Sprint 2 + Sprint 3 schema (PostgreSQL 16).
+-- Running & Earning: Sprint 1 + Sprint 2 + Sprint 3 + Sprint 4 schema (PostgreSQL 16).
 -- Source of truth: .agents/work/handoff.md (E1-E6 DDL). Idempotent: applied at every server start by ensureSchema().
 -- Greenfield: no backfill statements. point_ledger is append-only (never UPDATE/DELETE/TRUNCATE it).
 
@@ -164,6 +164,24 @@ CREATE TABLE IF NOT EXISTS redemptions (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_redemptions_user_idempotency ON redemptions (user_id, idempotency_key);
 CREATE INDEX        IF NOT EXISTS idx_redemptions_user             ON redemptions (user_id, created_at DESC);
 
+-- ---------------------------------------------------------------- E11 (Sprint 4): staff voucher validation
+-- R11.10: who validated + the staff idempotency key. Existing rows stay NULL (no backfill).
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_by_user_id INT NULL
+  CONSTRAINT redemptions_used_by_user_id_fkey REFERENCES users(id) ON DELETE RESTRICT;
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_idempotency_key VARCHAR(128) NULL
+  CONSTRAINT redemptions_used_idem_fmt CHECK (used_idempotency_key IS NULL OR used_idempotency_key ~ '^[A-Za-z0-9_-]{1,128}$');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'redemptions_used_by_chk' AND conrelid = 'redemptions'::regclass) THEN
+    ALTER TABLE redemptions ADD CONSTRAINT redemptions_used_by_chk CHECK (
+          (used_by_user_id IS NULL) = (used_idempotency_key IS NULL)
+      AND (used_by_user_id IS NULL OR used_at IS NOT NULL));
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_redemptions_used_by_idempotency
+  ON redemptions (used_by_user_id, used_idempotency_key) WHERE used_by_user_id IS NOT NULL;
+
 -- ---------------------------------------------------------------- E5: voucher status + redemptions update guard
 -- R5.1: single source of truth for voucher status (IMMUTABLE: the caller passes the time, normally now())
 CREATE OR REPLACE FUNCTION voucher_status(p_used_at TIMESTAMPTZ, p_expires_at TIMESTAMPTZ, p_at TIMESTAMPTZ)
@@ -173,15 +191,17 @@ RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
               ELSE 'Active' END
 $$;
 
--- R5.6: redemptions is append-only except a one-time NULL -> timestamp transition of used_at
+-- R5.6 + R11.11: redemptions is append-only except ONE NULL -> value transition of used_at
+-- (optionally with used_by_user_id + used_idempotency_key in the same statement).
 CREATE OR REPLACE FUNCTION redemptions_guard_update() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF (to_jsonb(NEW) - 'used_at') IS DISTINCT FROM (to_jsonb(OLD) - 'used_at') THEN
-    RAISE EXCEPTION 'REDEMPTION_IMMUTABLE: only used_at may be updated on redemptions'
+  IF (to_jsonb(NEW) - 'used_at' - 'used_by_user_id' - 'used_idempotency_key')
+     IS DISTINCT FROM (to_jsonb(OLD) - 'used_at' - 'used_by_user_id' - 'used_idempotency_key') THEN
+    RAISE EXCEPTION 'REDEMPTION_IMMUTABLE: only used_at, used_by_user_id and used_idempotency_key may be updated on redemptions'
       USING ERRCODE = 'P0001';
   END IF;
   IF OLD.used_at IS NOT NULL OR NEW.used_at IS NULL THEN
-    RAISE EXCEPTION 'REDEMPTION_USED_AT_ONCE: used_at can be set once and never changed or cleared'
+    RAISE EXCEPTION 'REDEMPTION_USED_AT_ONCE: used_at (and who validated) can be set once and never changed or cleared'
       USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;

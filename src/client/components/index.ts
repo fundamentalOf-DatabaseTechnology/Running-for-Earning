@@ -74,6 +74,25 @@ export { VoucherDetail, type VoucherDetailProps } from './Wallet/VoucherDetail';
 export { VoucherQrCode, type VoucherQrCodeProps } from './Wallet/VoucherQrCode';
 export { MarkUsedConfirmModal, type MarkUsedConfirmModalProps } from './Wallet/MarkUsedConfirmModal';
 export { voucherValidityText } from './Wallet/voucherDates';
+// Sprint 4 E11: staff voucher validation (the camera <Scanner> is injected by the container via `scannerSlot`).
+export {
+  StaffVoucherScannerModal,
+  STAFF_SCAN_COPY,
+  displayScannedValue,
+  type StaffVoucherScannerModalProps,
+} from './Wallet/StaffVoucherScannerModal';
+
+// Live GPS run (Sprint 4, E9). LiveRunMap imports Leaflet, so ONLY its props type is exported here (erased at
+// build time). Load the component itself lazily: lazy(() => import('../components/LiveRun/LiveRunMap')).
+export {
+  LiveRunScreen,
+  LiveRunMapFallback,
+  GpsQualityChip,
+  LIVE_RUN_COPY,
+  getLiveRunErrorView,
+  type LiveRunScreenProps,
+} from './LiveRun/LiveRunScreen';
+export type { LiveRunMapProps } from './LiveRun/LiveRunMap';
 
 // Runs (Sprint 2, E6)
 export { RunLogForm, type RunLogFormProps, type RunLogPhase } from './Runs/RunLogForm';
