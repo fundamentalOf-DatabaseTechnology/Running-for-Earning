@@ -17,6 +17,7 @@ import RouteMap from '@/components/RouteMap';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { formatPace } from '@/lib/format';
 import {
   computeSplits,
   currentPace,
@@ -100,13 +101,17 @@ export default function TrackRunScreen() {
     };
   }, []);
 
-  const startWatching = async () => {
+  /**
+   * Starts the GPS watcher and reports whether it is live. The caller owns the
+   * status and the timer, so a refusal can never leave the clock running behind
+   * a "Ready" pill.
+   */
+  const startWatching = async (): Promise<boolean> => {
     const granted = await requestLocationPermission();
 
     if (!granted) {
       setPermissionError(t('track.permissionDenied'));
-      setStatus('idle');
-      return;
+      return false;
     }
 
     setPermissionError(null);
@@ -117,9 +122,10 @@ export default function TrackRunScreen() {
         setPoints((previous) => [...previous, sample]);
         setCurrentPosition({ latitude: sample.latitude, longitude: sample.longitude });
       });
+      return true;
     } catch {
       setPermissionError(t('track.permissionDenied'));
-      setStatus('idle');
+      return false;
     }
   };
 
@@ -131,11 +137,27 @@ export default function TrackRunScreen() {
     }, 1000);
   };
 
-  const handleStart = async () => {
+  /**
+   * Shared by Start and Resume: the timer only keeps running while the watcher
+   * is live. On refusal the clock is rewound and the previous status restored,
+   * so a denied permission during Resume returns to Paused (not Ready, which
+   * would hide the Stop/Save path for the samples already recorded).
+   */
+  const beginTracking = async (fallback: Status) => {
+    const resumeFrom = elapsedRef.current;
+
     setStatus('tracking');
     startTimer();
-    await startWatching();
+
+    if (await startWatching()) return;
+
+    stopTimer();
+    elapsedRef.current = resumeFrom;
+    setElapsed(resumeFrom);
+    setStatus(fallback);
   };
+
+  const handleStart = () => beginTracking('idle');
 
   const handlePause = () => {
     setStatus('paused');
@@ -143,11 +165,7 @@ export default function TrackRunScreen() {
     stopWatching();
   };
 
-  const handleResume = async () => {
-    setStatus('tracking');
-    startTimer();
-    await startWatching();
-  };
+  const handleResume = () => beginTracking('paused');
 
   const handleStop = () => {
     stopTimer();
@@ -173,6 +191,11 @@ export default function TrackRunScreen() {
   const splits = computeSplits(points);
   const canSave = status === 'finished' && distanceKm > 0.01;
 
+  // Pace over the whole run, not the 30-second live window: the server stores
+  // whatever we send and the activity page shows it as this run's average.
+  const averagePace =
+    distanceKm > 0 && elapsed > 0 ? formatPace(elapsed / distanceKm) : undefined;
+
   const handleSave = async () => {
     if (!canSave || isSaving) return;
 
@@ -182,19 +205,30 @@ export default function TrackRunScreen() {
     try {
       await logActivity(token, {
         distanceKm: Math.round(distanceKm * 100) / 100,
-        durationMinutes: Math.max(1, Math.round(elapsed / 60)),
-        averagePace: pace ?? undefined,
+        // Fractional minutes: rounding 89 s up to "1 min" would claim a
+        // sub-2.8 min/km pace and trip the server's anti-cheat on a real run.
+        durationMinutes: Math.max(0.01, Math.round((elapsed / 60) * 100) / 100),
+        averagePace,
         routeGeoJSON: {
           type: 'LineString',
           coordinates: points.map((point) => [point.longitude, point.latitude]),
         },
         splits,
       });
-
-      router.back();
     } catch (err) {
       setSaveError(err instanceof Error && err.message ? err.message : t('track.genericError'));
       setIsSaving(false);
+      return;
+    }
+
+    setIsSaving(false);
+
+    // A deep link or a page reload has no history entry, and `back()` would be
+    // a no-op that leaves the button stuck on "Saving…" after a successful save.
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(app)/(tabs)');
     }
   };
 

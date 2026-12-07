@@ -299,6 +299,8 @@ SDK 53+ cannot receive it.
 ## Layout
 
 ```
+documents/             erd.md (Mermaid ERD) + erd.dbml (dbdiagram.io)
+
 backend/
   server.js            express app, route mounting, /health
   middleware/auth.js   requireAuth + requireRole (JWT, ban enforcement)
@@ -366,6 +368,8 @@ frontend/
 
 | File | Contents |
 | --- | --- |
+| [documents/erd.md](documents/erd.md) | **Entity–relationship diagram** — 16 collections, every field, 31 relationships, embedded structures, index catalogue |
+| [documents/erd.dbml](documents/erd.dbml) | The same schema as DBML, for importing into [dbdiagram.io](https://dbdiagram.io) |
 | [workspace.md](workspace.md) | Living project notes: data model, API behaviour, business rules, gotchas |
 | [.github/instructions/backend.instructions.md](.github/instructions/backend.instructions.md) | Backend conventions (routes, auth, ledger writes) |
 | [.github/instructions/database.instructions.md](.github/instructions/database.instructions.md) | Schema/index/migration rules |

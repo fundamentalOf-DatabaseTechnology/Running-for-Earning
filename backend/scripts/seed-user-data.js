@@ -31,7 +31,9 @@ const BASE_LAT = 49.4875;
 const BASE_LNG = 8.466;
 
 const RUNS = [
-  { daysAgo: 1, hour: 7, distanceKm: 8.2, durationMinutes: 44, name: 'Morning loop', shape: 'loop' },
+  // The newest run is dated today so the dashboard's "This week" hero always has
+  // data, whichever weekday the seed happens to be run on.
+  { daysAgo: 0, hour: 7, distanceKm: 8.2, durationMinutes: 44, name: 'Morning loop', shape: 'loop' },
   { daysAgo: 2, hour: 18, distanceKm: 5.1, durationMinutes: 29, name: 'Easy shakeout', shape: 'loop' },
   { daysAgo: 4, hour: 6, distanceKm: 12.4, durationMinutes: 63, name: 'Long run', shape: 'loop' },
   { daysAgo: 6, hour: 19, distanceKm: 6.3, durationMinutes: 34, name: 'Tempo', shape: 'loop' },

@@ -1,0 +1,335 @@
+// Running for Earning — MongoDB (Mongoose) schema
+// Import at https://dbdiagram.io → "Import" → paste this file,
+// or drag-and-drop it onto the canvas.
+//
+// DBML has no native "embedded document" concept, so embedded objects/arrays
+// are declared as Object types and their cross-collection references (if any)
+// are listed with `Ref:` at the bottom.
+//
+// MongoDB enforces no foreign keys: every `Ref:` below is an application-level
+// reference declared as `ref: 'Model'` in backend/models/*.js.
+
+Project running_for_earning {
+  database_type: 'MongoDB'
+  Note: '''
+  Running for Earning — 16 collections.
+  Verified against the live Atlas database (names, counts, indexes).
+  '''
+}
+
+// ─────────────── Identity & social ───────────────
+
+Table users {
+  _id ObjectId [pk]
+  username varchar [not null, note: 'trimmed']
+  email varchar [not null, unique, note: 'lowercase']
+  password varchar [not null, note: 'bcrypt hash; stripped by toJSON()']
+  role varchar [not null, note: 'admin | runner | third_party; default runner']
+  avatarUrl varchar [note: 'nullable, object-storage URL']
+  stats json [note: 'embedded: totalRuns, totalDistanceKm, totalTimeMinutes']
+  isBanned boolean [not null, default: false]
+  bannedAt datetime [note: 'nullable']
+  chatPublicKey varchar [note: 'X25519 public key; set once, nullable']
+  deviceToken varchar [note: 'Expo / FCM push token, nullable']
+  isOnboarded boolean [not null, default: false]
+  bio varchar [note: 'default empty, max 280']
+  followers ObjectId[] [note: 'ref users._id (self)']
+  following ObjectId[] [note: 'ref users._id (self)']
+  healthProfile json [note: 'nullable: age, gender, weightKg, heightCm, weeklyGoalKm']
+  badges ObjectId[] [note: 'denormalised mirror of userbadges.badgeId']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    email [unique]
+  }
+}
+
+Table activities {
+  _id ObjectId [pk]
+  userId ObjectId [not null, ref: > users._id]
+  distanceKm number [not null, note: 'min 0']
+  durationMinutes number [not null, note: 'min 0']
+  averagePace varchar [note: 'string like 5:21, nullable']
+  routeGeoJSON json [note: 'GeoJSON LineString, nullable']
+  splits json [note: 'embedded array of {km, pace}']
+  images varchar[] [note: 'object-storage URLs']
+  visibility varchar [not null, note: 'public | private | followers; default public']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (userId, createdAt)
+    (visibility, createdAt)
+  }
+}
+
+Table reactions {
+  _id ObjectId [pk]
+  activityId ObjectId [not null, ref: > activities._id]
+  userId ObjectId [not null, ref: > users._id]
+  type varchar [note: 'like | clap | fire; default like']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (activityId, userId) [unique, note: 'one reaction per user per activity']
+  }
+}
+
+Table comments {
+  _id ObjectId [pk]
+  activityId ObjectId [not null, ref: > activities._id]
+  userId ObjectId [not null, ref: > users._id]
+  text varchar [not null, note: 'max 500']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (activityId, createdAt)
+  }
+}
+
+Table badges {
+  _id ObjectId [pk]
+  name varchar [not null, unique, note: 'catalogue identifier']
+  description varchar
+  iconUrl varchar
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    name [unique]
+  }
+}
+
+Table userbadges {
+  _id ObjectId [pk]
+  userId ObjectId [not null, ref: > users._id]
+  badgeId ObjectId [not null, ref: > badges._id]
+  eventId ObjectId [note: 'nullable, ref events._id — where it was earned']
+  awardedAt datetime [note: 'default now']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (userId, badgeId) [unique, note: 'a badge is earned once']
+    (userId, awardedAt)
+  }
+}
+
+// ─────────────── Clubs & events ───────────────
+
+Table organizations {
+  _id ObjectId [pk]
+  name varchar [not null]
+  description varchar
+  logoUrl varchar
+  createdBy ObjectId [not null, ref: > users._id]
+  createdAt datetime
+  updatedAt datetime
+}
+
+Table organizationmembers {
+  _id ObjectId [pk]
+  organizationId ObjectId [not null, ref: > organizations._id]
+  userId ObjectId [not null, ref: > users._id]
+  status varchar [note: 'pending | approved | rejected; default pending']
+  orgRole varchar [note: 'member | manager | owner; default member']
+  joinedAt datetime [note: 'default now']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (organizationId, userId) [unique, note: 'one membership row per pair']
+  }
+}
+
+Table events {
+  _id ObjectId [pk]
+  title varchar [not null]
+  description varchar
+  date datetime [not null, note: 'must be in the future on create']
+  location varchar [not null, note: 'display text']
+  distanceKm number [not null, note: 'min 0']
+  organizationId ObjectId [note: 'nullable, ref organizations._id']
+  createdBy ObjectId [not null, ref: > users._id]
+  maxParticipants number [not null, default: 0, note: '0 = unlimited']
+  locationCoordinates json [note: 'nullable GeoJSON Point {type, coordinates:[lng,lat]}, 2dsphere']
+  coverPhotoUrl varchar [note: 'nullable']
+  photos json [note: 'embedded array of {url, uploadedBy, createdAt}']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    date
+    organizationId
+    createdBy
+  }
+}
+
+Table eventparticipants {
+  _id ObjectId [pk]
+  eventId ObjectId [not null, ref: > events._id]
+  userId ObjectId [not null, ref: > users._id]
+  status varchar [note: 'registered | cancelled; default registered']
+  registeredAt datetime [note: 'default now']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (eventId, userId) [unique, note: 'one registration per pair']
+  }
+}
+
+// ─────────────── Rewards & points ───────────────
+
+Table products {
+  _id ObjectId [pk]
+  name varchar [not null]
+  description varchar
+  imageUrl varchar [note: 'nullable, object-storage URL']
+  pointsCost number [not null, note: 'min 1']
+  stock number [not null, default: 0, note: 'min 0']
+  createdBy ObjectId [not null, ref: > users._id]
+  isActive boolean [not null, default: true]
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (isActive, stock, pointsCost)
+  }
+}
+
+Table redemptions {
+  _id ObjectId [pk]
+  userId ObjectId [not null, ref: > users._id]
+  productId ObjectId [not null, ref: > products._id]
+  pointsSpent number [not null, note: 'min 1']
+  idempotencyKey varchar [not null, note: 'client retry token']
+  voucherCode varchar [not null, unique, note: 'uppercase']
+  usedAt datetime [note: 'nullable']
+  status varchar [note: 'active | used | expired; default active']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (userId, idempotencyKey) [unique, note: 'a retry returns the first redemption']
+    (userId, createdAt)
+    voucherCode [unique]
+  }
+}
+
+Table pointledgers {
+  _id ObjectId [pk]
+  userId ObjectId [not null, ref: > users._id]
+  delta number [not null, note: 'signed: positive earns, negative spends']
+  reason varchar [not null]
+  prevHash varchar [not null, note: 'previous entry currentHash — hash chain']
+  currentHash varchar [not null, unique]
+  nonce number [not null, default: 0, note: 'reserved']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (userId, createdAt)
+    currentHash [unique]
+  }
+}
+
+// ─────────────── Messaging & notifications ───────────────
+
+Table chats {
+  _id ObjectId [pk]
+  kind varchar [not null, note: 'direct | group | organization; default direct']
+  participants ObjectId[] [not null, note: 'ref users._id; direct = exactly 2']
+  name varchar [note: 'group / club title, nullable']
+  organizationId ObjectId [note: 'nullable, ref organizations._id']
+  createdBy ObjectId [note: 'nullable, ref users._id']
+  pairKey varchar [not null, unique, note: 'sorted pair | org:<id> | group:<id>']
+  lastMessage ObjectId [note: 'nullable, ref messages._id']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    pairKey [unique]
+    (participants, updatedAt)
+    kind
+  }
+}
+
+Table messages {
+  _id ObjectId [pk]
+  chatId ObjectId [not null, ref: > chats._id]
+  senderId ObjectId [not null, ref: > users._id]
+  scheme varchar [not null, note: 'x25519-v1']
+  ciphertext varchar [not null, note: 'opaque to the server']
+  nonce varchar [not null]
+  senderKey varchar [not null, note: 'per-message ephemeral public key']
+  wrappedKey varchar [note: 'nullable, content key sealed for the sender']
+  keyNonce varchar [note: 'nullable']
+  wrappedKeys json [note: 'embedded array of {userId, key, nonce}']
+  readBy ObjectId[] [note: 'ref users._id']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (chatId, createdAt)
+    senderId
+  }
+}
+
+Table notifications {
+  _id ObjectId [pk]
+  recipientId ObjectId [not null, ref: > users._id]
+  type varchar [not null, note: 'comment | badge | redemption | system']
+  title varchar [not null, note: 'max 120']
+  body varchar [not null, note: 'max 500']
+  data json [note: 'Map<string,string>, reused as FCM data']
+  readAt datetime [note: 'nullable; null = unread']
+  createdAt datetime
+  updatedAt datetime
+
+  indexes {
+    (recipientId, createdAt)
+  }
+}
+
+// ─────────────── References (application-level) ───────────────
+
+Ref: activities.userId > users._id
+Ref: reactions.activityId > activities._id
+Ref: reactions.userId > users._id
+Ref: comments.activityId > activities._id
+Ref: comments.userId > users._id
+Ref: userbadges.userId > users._id
+Ref: userbadges.badgeId > badges._id
+Ref: userbadges.eventId > events._id
+Ref: organizations.createdBy > users._id
+Ref: organizationmembers.organizationId > organizations._id
+Ref: organizationmembers.userId > users._id
+Ref: events.organizationId > organizations._id
+Ref: events.createdBy > users._id
+Ref: eventparticipants.eventId > events._id
+Ref: eventparticipants.userId > users._id
+Ref: products.createdBy > users._id
+Ref: redemptions.userId > users._id
+Ref: redemptions.productId > products._id
+Ref: pointledgers.userId > users._id
+Ref: chats.organizationId > organizations._id
+Ref: chats.createdBy > users._id
+Ref: chats.lastMessage > messages._id
+Ref: messages.chatId > chats._id
+Ref: messages.senderId > users._id
+Ref: notifications.recipientId > users._id
+
+// Many-to-many that live in arrays rather than join collections.
+// dbdiagram.io cannot draw many-to-many, so they are documented here:
+//   users.followers[] / users.following[]  → users._id   (self, mutual)
+//   chats.participants[]                   → users._id
+//   messages.readBy[]                      → users._id
+//   messages.wrappedKeys[].userId          → users._id
+//   events.photos[].uploadedBy             → users._id   (embedded)
+//
+// Hash chain (not a normal FK):
+//   pointledgers.prevHash = the currentHash of the same user's previous entry.

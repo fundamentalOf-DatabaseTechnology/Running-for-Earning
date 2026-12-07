@@ -21,6 +21,7 @@ Runners log runs, earn points, and redeem them for products created by third-par
 ## 2. Layout
 
 ```
+documents/                      erd.md (Mermaid ERD) + erd.dbml (dbdiagram.io)
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
@@ -171,6 +172,11 @@ currently `http://localhost:5000`.
 ---
 
 ## 5. Data model
+
+> Full diagram: [`documents/erd.md`](./documents/erd.md) — 16 collections, all fields,
+> 31 relationships, embedded structures, and the index catalogue read back from Atlas.
+> [`documents/erd.dbml`](./documents/erd.dbml) is the same schema for dbdiagram.io.
+> The section below is the prose summary of the same facts.
 
 **User** — `username`, `email` (unique, lowercased), `password` (bcrypt, 10 rounds),
 `role` (`admin` | `runner` | `third_party`, default `runner`), `avatarUrl`,
@@ -592,6 +598,15 @@ rather than everyone rolling back. Cancelling is a soft status change to
   `RouteMap.web.tsx` draws the recorded track as an SVG polyline projected into the
   view, with the current fix as a dot inside the same bounding box, so the route and
   your position are visible even without `react-native-maps`.
+  The timer is only allowed to run while the GPS watcher is live: `beginTracking()`
+  starts both, and on a refusal it stops the clock, rewinds it and restores the
+  previous status (Ready after Start, Paused after Resume) — otherwise the timer
+  keeps counting behind a "Ready" pill and inflates the saved duration. Saving
+  sends **fractional** minutes (`elapsed / 60`, 2 dp) because rounding 89 s up to
+  "1 min" claims a sub-2.8 min/km pace and trips the server's anti-cheat on a real
+  run, and it sends the whole-run pace rather than the 30 s live window. Landing
+  back is `router.canGoBack() ? back() : replace('/(app)/(tabs)')`, since a deep
+  link has no history and a bare `back()` leaves the button stuck on "Saving…".
 - **Auth** — `AuthProvider` persists token + user via `expo-secure-store`,
   with a `localStorage` fallback on web (`src/lib/storage.ts`).
 - **Theme** — `ThemeContext` follows `useColorScheme()` until the user picks a
