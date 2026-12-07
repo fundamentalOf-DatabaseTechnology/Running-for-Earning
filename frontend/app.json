@@ -77,7 +77,8 @@
         {
           "color": "#4f7df9"
         }
-      ]
+      ],
+      "expo-font"
     ],
     "extra": {
       "router": {
