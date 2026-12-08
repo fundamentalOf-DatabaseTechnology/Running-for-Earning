@@ -52,7 +52,24 @@
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/19 (DRAFT → `main`, titled "[KAN-10] Phase 0: analytics compose skeleton + PG logical replication").
 
 ## QA Verification
-- **Verdict:** PENDING
+- **Verdict:** PASS
+- **QA run:** branch `feat/KAN-10-analytics-compose-cdc-prereqs` @ `73b43cb` (in sync with `origin/feat/KAN-10-analytics-compose-cdc-prereqs`; PR #19 draft). All checks re-run independently by QA, not taken from dev notes.
 - **AC Verification Notes:**
-- **Regression Suite Status:**
-- **Failure Details (if FAIL):**
+  - **AC-1 PASS** — `docker compose -f analytics/docker-compose.yml config` → exit 0 (valid). `config --services` with no profile → 0 services (nothing starts by default). With `--profile analytics` → exactly 8 services: kafka, kafka-connect, minio, minio-init, spark, dremio, superset, catalog-db. All services carry `profiles: ["analytics"]`; dedicated network `running-rewards-analytics` + named volumes defined; ports/creds env-overridable.
+  - **AC-2 PASS** — live db container (`devcontainer-db-1`, postgres:16-alpine, up & healthy): `SHOW wal_level;` → `logical`; `max_replication_slots=4`, `max_wal_senders=4`. `pg_roles` → `debezium`, `rolreplication=true`, `rolcanlogin=true`. Role verified working: connected as `debezium` (password from `analytics/.env.example`) and ran `SELECT current_user` → `debezium`.
+  - **AC-3 PASS** — `pg_publication_tables` for `rewards_publication` → exactly `public.users`, `public.point_ledger`, `public.redemptions`, `public.reward_items` (4 rows, no others). `sessions` and `login_attempts` both exist in the schema and are NOT members — exclusion confirmed meaningful. Only one publication exists (`rewards_publication`). `debezium` has SELECT on all 4 tables + USAGE on schema public.
+  - **AC-4 PASS** — `git diff main...HEAD` secret grep: no real secrets added. Only matches are `change-me-*` placeholders in `analytics/.env.example` (DEBEZIUM/MINIO/CATALOG_DB) and the pre-existing dev-default `POSTGRES_PASSWORD: postgres` line (context from `main`, not added by this PR). `analytics/.env.example` exists with placeholder-only values; `kafka-connect`'s `DATABASE_PASSWORD` defaults to empty (good). `.gitignore` rules `.env` / `.env.*` / `!.env.example` present; `git check-ignore` confirms `analytics/.env` is ignored.
+  - **AC-5 PASS** — `cd src && npm run lint` (tsc --noEmit) → clean, exit 0. `cd src && npm test` → 19 files / 202 tests, all passed, 0 failed. `docker compose -f .devcontainer/docker-compose.yml config` → exit 0, valid; services unchanged (`db`, `app`).
+- **Regression Suite Status:** PASS (lint + 202/202 tests + devcontainer compose config valid). db change is additive (one `command:` line + two env passthroughs); existing `POSTGRES_*`, ports, volumes, healthcheck untouched.
+- **File-Level Review:** PASS.
+  - `analytics/docker-compose.yml` — well structured: all 8 services profile-gated, KRaft single-broker Kafka config sensible (RF=1 demo defaults), healthchecks on kafka/kafka-connect/minio/catalog-db, one-shot `minio-init` with `mb --ignore-existing` (idempotent), memory budget documented in header, spark/superset are explicit stubs.
+  - `analytics/replication/ensure-replication-publication.sql` — genuinely idempotent: creates publication if missing, adds only existing expected tables, DROPS any non-expected member (enforces AC-3 "exactly"), grants guarded by role existence. Re-runnable by design.
+  - `.devcontainer/initdb/02-cdc-replication.sh` — idempotent DO block (CREATE-or-ALTER role), `set -euo pipefail` + `ON_ERROR_STOP`, publication created only when ≥1 reward table exists (correct: initdb runs before app schema).
+  - `scripts/dev-up.sh` — additive, non-fatal ensure step after schema apply. `bash -n` OK on both new scripts. **No files under `src/` touched** (app code untouched, confirmed via `git diff main...HEAD --stat`).
+- **Failure Details (if FAIL):** n/a — PASS.
+- **QA Concerns for later phases (non-blocking):**
+  1. Dev-default fallback `DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD:-debezium}` is committed in `.devcontainer/docker-compose.yml` (and as the fallback in the initdb script). Acceptable for dev (matches documented default), but production must source real credentials from `.env` — consider an empty default like kafka-connect's `DATABASE_PASSWORD` for consistency.
+  2. The initdb script interpolates `$DEBEZIUM_PASSWORD` directly into the SQL heredoc — a password containing a single quote would break the DO block (dev-only risk; fine with placeholder values).
+  3. Fresh-volume initdb path (role + publication created by `02-cdc-replication.sh`) was reviewed statically only — runtime verification would require the destructive volume re-creation listed in Dev Implementation; QA did not run it (data-preservation constraint). The pre-existing-volume path was fully verified live instead.
+  4. Untracked file `project-docs/ai_coding_tools_and_good_practices.html` present in the working tree — not part of this PR; coordinator to decide whether to commit or remove.
+- **Wiring note for Phase 1+:** `DATABASE_PORT` default in `analytics/docker-compose.yml` is `54329` (published dev-db port); keep in mind when the connector config lands.
