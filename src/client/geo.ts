@@ -12,6 +12,8 @@
  *  - Web: `requestPermissions()` throws "Not implemented on web."; `checkPermissions()` uses the Permissions API
  *    and throws "Permissions API not available in this browser" without it; watch errors are the browser's
  *    GeolocationPositionError (code 1 PERMISSION_DENIED, 2 POSITION_UNAVAILABLE, 3 TIMEOUT).
+ *  - Because of the above, the WEB path of `capacitorGeoSource` uses `navigator.permissions` and
+ *    `navigator.geolocation.watchPosition` directly; only native (Android) goes through the plugin.
  *  - Android: errors carry `code` 'OS-PLUG-GLOC-00NN' (GeolocationErrors.kt). `checkPermissions` and
  *    `requestPermissions` reject with 0007 when Location services are off.
  */
@@ -89,37 +91,83 @@ export const WATCH_OPTIONS = {
   minimumUpdateInterval: 1_000,
 } as const;
 
-const loadPlugin = () => import('@capacitor/geolocation').then((m) => m.Geolocation);
+type GeoPlugin = typeof import('@capacitor/geolocation').Geolocation;
+
+/**
+ * Loads the plugin WRAPPED in a plain object. Never resolve a promise with the plugin itself: Capacitor plugins are
+ * Proxies that return a method wrapper for any property, so promise resolution sees a `then` and calls
+ * `Geolocation.then(resolve, reject)` — which rejects with "'Geolocation.then()' is not implemented on web" (or the
+ * native equivalent) and never settles the outer promise, hanging the caller forever.
+ */
+const loadPlugin = async (): Promise<{ plugin: GeoPlugin }> => {
+  const m = await import('@capacitor/geolocation');
+  return { plugin: m.Geolocation };
+};
+
+const isNative = () => getAppPlatform() !== 'web';
+
+/** Web: Permissions API state → GeoPermission. Unknown / unavailable → 'prompt' (the browser asks on the first watch). */
+async function checkWebPermission(): Promise<GeoPermission> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return 'prompt';
+    const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+    if (status.state === 'granted') return 'granted';
+    if (status.state === 'denied') return 'denied';
+    return 'prompt';
+  } catch {
+    return 'prompt';
+  }
+}
+
+/** Web: browser watchPosition (callback API). Resolves to an idempotent stop function. */
+function watchWeb(onFix: (f: GeoFix) => void, onError: (e: GeoError) => void): Promise<() => Promise<void>> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return Promise.reject<() => Promise<void>>({ kind: 'unsupported', message: 'Geolocation is not available in this browser.' } satisfies GeoError);
+  }
+  const id = navigator.geolocation.watchPosition(
+    (pos) => onFix({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy, timestamp: pos.timestamp }),
+    (err) => onError(toGeoError(err)),
+    { enableHighAccuracy: WATCH_OPTIONS.enableHighAccuracy, timeout: WATCH_OPTIONS.timeout, maximumAge: WATCH_OPTIONS.maximumAge },
+  );
+  let stopped = false;
+  return Promise.resolve(async () => {
+    if (stopped) return;
+    stopped = true;
+    navigator.geolocation.clearWatch(id);
+  });
+}
 
 export const capacitorGeoSource: GeoSource = {
   platform: getAppPlatform,
   supported() {
-    if (getAppPlatform() === 'android') return true;
+    if (isNative()) return true;
     return typeof window !== 'undefined' && window.isSecureContext === true && typeof navigator !== 'undefined' && !!navigator.geolocation;
   },
   async check() {
+    if (!isNative()) return checkWebPermission();
     try {
-      const g = await loadPlugin();
-      return mapPermissionStatus(await g.checkPermissions());
+      const { plugin } = await loadPlugin();
+      return mapPermissionStatus(await plugin.checkPermissions());
     } catch (err) {
-      // Web without the Permissions API: unknown → let the browser prompt on the first watch.
-      if (getAppPlatform() === 'web') return 'prompt';
       throw toGeoError(err);
     }
   },
   async request() {
+    // Web has no request API: the browser prompts on the first watch.
+    if (!isNative()) return checkWebPermission();
     try {
-      const g = await loadPlugin();
-      return mapPermissionStatus(await g.requestPermissions({ permissions: ['location', 'coarseLocation'] }));
+      const { plugin } = await loadPlugin();
+      return mapPermissionStatus(await plugin.requestPermissions({ permissions: ['location', 'coarseLocation'] }));
     } catch (err) {
       throw toGeoError(err);
     }
   },
   async watch(onFix, onError) {
+    if (!isNative()) return watchWeb(onFix, onError);
     let id: string;
-    let g: Awaited<ReturnType<typeof loadPlugin>>;
+    let g: GeoPlugin;
     try {
-      g = await loadPlugin();
+      g = (await loadPlugin()).plugin;
       id = await g.watchPosition({ ...WATCH_OPTIONS }, (pos, err) => {
         if (err || !pos) {
           onError(toGeoError(err));
