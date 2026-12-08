@@ -1,4 +1,4 @@
-# Render Blueprint: StrideRewards (Running & Earning).
+# Render Blueprint: Running & Earning.
 # Deploy: Render Dashboard -> New -> Blueprint -> select this repository.
 #
 #   browser --https--> client (nginx: SPA + /api proxy) --private network--> server (Express) --internal--> db

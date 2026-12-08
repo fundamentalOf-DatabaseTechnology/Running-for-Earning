@@ -1,6 +1,6 @@
 import { cx } from './cx';
 
-/** Default product name. Doc §7 brands the as-built app "Running & Earning" (the mockup says "StrideRewards"). */
+/** Default product name: "Running & Earning" (doc §7). */
 export const DEFAULT_APP_NAME = 'Running & Earning';
 
 export interface BrandMarkProps {

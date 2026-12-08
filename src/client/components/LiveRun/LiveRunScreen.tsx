@@ -91,8 +91,8 @@ export const LIVE_RUN_COPY = {
   title: 'GPS run',
   /** R9.1 mandatory foreground-only guidance (ready + running). */
   foreground:
-    'Keep StrideRewards open and your screen on while you run. Tracking pauses if you lock the phone or switch apps.',
-  webInfo: 'GPS tracking works best in the StrideRewards Android app.',
+    'Keep Running & Earning open and your screen on while you run. Tracking pauses if you lock the phone or switch apps.',
+  webInfo: 'GPS tracking works best in the Running & Earning Android app.',
   weakSignal: 'Weak GPS signal: you can start, but distance may be under-counted until the signal improves',
   tooShort: "Runs under 0.1 km can't earn points",
   unsupported: 'GPS tracking needs a secure (https) connection and location support. Use Log a run instead.',
@@ -734,7 +734,7 @@ function StateView(props: LiveRunScreenProps & { headingRef: RefObject<HTMLHeadi
           <StateHeader headingRef={headingRef} tone="error" icon={<Svg d={ICON.pin} />} title="Location access is blocked" alert>
             {android ? (
               <p>
-                To track runs, open <strong>Settings → Apps → StrideRewards → Permissions → Location</strong>, choose{' '}
+                To track runs, open <strong>Settings → Apps → Running & Earning → Permissions → Location</strong>, choose{' '}
                 <strong>“Allow only while using the app”</strong> and turn on <strong>“Use precise location”</strong>. Then come back and tap Try again.
               </p>
             ) : (
@@ -760,7 +760,7 @@ function StateView(props: LiveRunScreenProps & { headingRef: RefObject<HTMLHeadi
             <p>You shared your approximate location only. It isn't accurate enough to measure a run.</p>
             {android ? (
               <p>
-                Open <strong>Settings → Apps → StrideRewards → Permissions → Location</strong>, keep <strong>“Allow only while using the app”</strong> and
+                Open <strong>Settings → Apps → Running & Earning → Permissions → Location</strong>, keep <strong>“Allow only while using the app”</strong> and
                 turn on <strong>“Use precise location”</strong>. Then tap Try again.
               </p>
             ) : (

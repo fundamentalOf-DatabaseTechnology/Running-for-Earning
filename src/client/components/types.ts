@@ -329,7 +329,7 @@ export interface StaffVoucher {
   created_at: ISODateTime;
   voucher_expires_at: ISODateTime;
   used_at: ISODateTime | null;
-  /** `display_name` may be null → "StrideRewards member". */
+  /** `display_name` may be null → "Running & Earning member". */
   owner: { display_name: string | null };
   /** `null` = the owner marked it used in the app (E5). */
   validated_by: { id: number; display_name: string | null } | null;

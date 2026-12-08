@@ -63,11 +63,11 @@ export const STAFF_SCAN_COPY = {
   expiredTitle: 'Expired',
   doNotHandOver: 'Do not hand over the reward.',
   notFound: 'No voucher with this code.',
-  invalid: "This QR code isn't a StrideRewards voucher.",
+  invalid: "This QR code isn't a Running & Earning voucher.",
   forbidden: "Your account doesn't have staff access.",
   error: "Couldn't validate. Check the connection.",
-  memberFallback: 'StrideRewards member',
-  cameraDeniedAndroid: 'Allow camera access in Settings → Apps → StrideRewards → Permissions → Camera, then tap Retry camera.',
+  memberFallback: 'Running & Earning member',
+  cameraDeniedAndroid: 'Allow camera access in Settings → Apps → Running & Earning → Permissions → Camera, then tap Retry camera.',
   cameraDeniedWeb: "Allow camera access in your browser's site settings, then tap Retry camera.",
   noCamera: "This device has no camera we can use. Type the code instead.",
   cameraBusy: 'The camera is being used by another app',
@@ -256,7 +256,7 @@ function PhaseView(props: StaffVoucherScannerModalProps & { headingRef: HeadingR
       );
     case 'invalid-code':
       return (
-        <Notice headingRef={headingRef} tone="neutral" icon={ICON.info} title="Not a StrideRewards voucher">
+        <Notice headingRef={headingRef} tone="neutral" icon={ICON.info} title="Not a Running & Earning voucher">
           <p>{STAFF_SCAN_COPY.invalid}</p>
           {props.lastValue ? <CodeText value={props.lastValue} label="Scanned content" /> : null}
           <ScanNext onScanNext={props.onScanNext} />

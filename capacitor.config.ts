@@ -1,12 +1,12 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 /**
- * StrideRewards Android shell. The web bundle is the regular Vite client, built in `mobile` mode
+ * Running & Earning Android shell. The web bundle is the regular Vite client, built in `mobile` mode
  * (`npm run build:mobile`) so that VITE_API_BASE points at the production Render API (.env.mobile).
  */
 const config: CapacitorConfig = {
   appId: 'com.striderewards.app',
-  appName: 'StrideRewards',
+  appName: 'Running & Earning',
   webDir: 'dist/client',
   server: {
     // WebView origin is https://localhost: a secure context, so the Secure rr_session cookie is accepted.

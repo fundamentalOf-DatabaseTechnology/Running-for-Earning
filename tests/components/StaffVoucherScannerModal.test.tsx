@@ -84,7 +84,7 @@ describe('StaffVoucherScannerModal result phases', () => {
     expect(p.onScanNext).toHaveBeenCalledTimes(1);
   });
 
-  it('success with owner.display_name null → "StrideRewards member"', () => {
+  it('success with owner.display_name null → "Running & Earning member"', () => {
     render(<StaffVoucherScannerModal {...props({ phase: 'success', voucher: voucher({ owner: { display_name: null } }) })} />);
     expect(screen.getByText(STAFF_SCAN_COPY.memberFallback)).toBeInTheDocument();
   });
