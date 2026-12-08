@@ -32,6 +32,14 @@ $DC exec -T db psql -U postgres -d postgres -tAc \
   || $DC exec -T db psql -U postgres -c "CREATE DATABASE running_rewards;"
 $DC exec -T db psql -U postgres -d running_rewards -q < "$ROOT/src/server/schema.sql"
 
+# 2b. Ensure the CDC logical publication (KAN-10 Phase 0) covers exactly the
+# four reward tables. Idempotent; non-fatal so dev boot never breaks on it.
+log "Ensuring logical replication publication (rewards_publication)..."
+if ! $DC exec -T db psql -U postgres -d running_rewards -v ON_ERROR_STOP=1 -q \
+     < "$ROOT/analytics/replication/ensure-replication-publication.sql"; then
+  log "WARNING: could not ensure rewards_publication — rerun analytics/replication/ensure-replication-publication.sh after the app schema exists."
+fi
+
 # 3. Seed QA/Dev accounts (Node pg driver — connects to localhost:54329)
 log "Seeding QA/Dev accounts..."
 cd "$ROOT/src"
