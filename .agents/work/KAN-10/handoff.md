@@ -48,7 +48,7 @@
       `docker compose -f .devcontainer/docker-compose.yml exec db psql -U postgres -d postgres -c "CREATE ROLE debezium WITH LOGIN REPLICATION PASSWORD '<from .env DEBEZIUM_PASSWORD>';" && ./analytics/replication/ensure-replication-publication.sh`
       Verify: `docker compose -f .devcontainer/docker-compose.yml exec db psql -U postgres -d running_rewards -c "SELECT rolname, rolcanlogin, rolreplication FROM pg_roles WHERE rolname='debezium';"`
     - Full fresh-volume path (role + publication from initdb) can be verified with: `docker compose -f .devcontainer/docker-compose.yml down && docker volume rm devcontainer_postgres-data && docker compose -f .devcontainer/docker-compose.yml up -d db` (DESTRUCTIVE to local dev data — QA to run at their discretion), then the `SHOW wal_level` / `pg_roles` / `pg_publication_tables` checks above.
-- **GitHub PR:**
+- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/19 (DRAFT → `main`, titled "[KAN-10] Phase 0: analytics compose skeleton + PG logical replication").
 
 ## QA Verification
 - **Verdict:** PENDING
