@@ -79,7 +79,7 @@ Build an offline analytics layer for the Running-for-Earning reward app that str
 | ADR-4 | Iceberg catalog | JDBC catalog backed by a dedicated Postgres DB in the analytics compose (simple, local) | Minimal moving parts; Nessie/Polaris REST catalogs are an upgrade path |
 | ADR-5 | Streaming consumer | PySpark Structured Streaming, file source on bronze, `forEachBatch` merge/upsert into Iceberg | Handles CDC semantics (insert/update/delete tombstones) cleanly |
 | ADR-6 | BI | Superset with `sqlalchemy-dremio` driver (custom Superset image) | Native Dremio connector, free, dashboard-oriented |
-| ADR-7 | Deployment | Separate `docker-compose.analytics.yml` (standalone file, optional compose profile) so the dev/devcontainer stack stays untouched | Analytics stack ≈ 8–10 GB RAM; don't force it on every dev start |
+| ADR-7 | Deployment | Separate `analytics/docker-compose.yml` (standalone file, optional compose profile) so the dev/devcontainer stack stays untouched | Analytics stack ≈ 8–10 GB RAM; don't force it on every dev start |
 
 Suggested images/versions: Kafka 3.7+ KRaft (e.g. `bitnami/kafka` or `confluentinc/cp-kafka`), `debezium/connect:2.x`, `minio/minio` + `minio/mc`, `apache/spark:3.5.x` (+ `iceberg-spark-runtime-3.5_2.12`, `hadoop-aws`/S3FileIO jars), `dremio/dremio-oss:latest`, `apache/superset:latest`.
 
@@ -171,4 +171,4 @@ Suggested images/versions: Kafka 3.7+ KRaft (e.g. `bitnami/kafka` or `confluenti
 
 1. Demo latency target — is "within 5 minutes" acceptable, or tune for <1 min (smaller sink flush + trigger intervals)?
 2. Historical reprocessing (rebuild gold from bronze)? If yes, keep bronze JSON forever (cheap in MinIO).
-3. Analytics stack in this repo (`docker-compose.analytics.yml`) or a sibling repo? (Default: this repo, separate compose file.)
+3. Analytics stack in this repo (`analytics/docker-compose.yml`) or a sibling repo? (Default: this repo, separate compose file.)

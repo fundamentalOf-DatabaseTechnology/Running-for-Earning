@@ -9,7 +9,7 @@
 - **Summary / Expected vs. Actual:**
   Stand up the foundation of the analytics stack (see plan: `project-docs/big-data-pipeline-plan.md`, §5 Phase 0) without touching the existing dev/devcontainer compose stack.
 - **Acceptance Criteria:**
-  - [ ] AC-1: Given the repo root, When `docker compose -f docker-compose.analytics.yml config` is run, Then the file validates and defines the analytics network/volumes skeleton (kafka, kafka-connect, minio, spark, dremio, superset, catalog-db services may be stubbed/defined, not all started by default)
+  - [ ] AC-1: Given the repo root, When `docker compose -f analytics/docker-compose.yml config` is run, Then the file validates and defines the analytics network/volumes skeleton (kafka, kafka-connect, minio, spark, dremio, superset, catalog-db services may be stubbed/defined, not all started by default)
   - [ ] AC-2: Given the app Postgres (`running_rewards`), When `SHOW wal_level;` is queried, Then it returns `logical`; the `debezium` role exists with REPLICATION privilege
   - [ ] AC-3: A logical publication exists containing exactly `users`, `point_ledger`, `redemptions`, `reward_items` (excluding `sessions`, `login_attempts`)
   - [ ] AC-4: Credentials are supplied via `.env` (no hardcoded secrets committed; `.env.example` provided)
