@@ -1,7 +1,7 @@
 # Ticket: KAN-10 — Phase 0: Analytics compose skeleton + PG logical replication enablement
 - **Type:** Requirement (Story, child of epic KAN-9 — Big Data Pipeline)
 - **Branch:** `feat/KAN-10-analytics-compose-cdc-prereqs`
-- **Current Stage:** DEV
+- **Current Stage:** QA
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
@@ -44,9 +44,10 @@
   - Runtime verification (Docker available, db container recreated with new command, data volume preserved):
     - AC-2 (part 1): `SHOW wal_level;` → `logical` (also `max_replication_slots=4`, `max_wal_senders=4`). ✅
     - AC-3: ensure SQL applied via `analytics/replication/ensure-replication-publication.sh`; `pg_publication_tables` shows `rewards_publication` = exactly `public.users, public.point_ledger, public.redemptions, public.reward_items` (sessions/login_attempts excluded). ✅
-    - AC-2 (part 2) PENDING on this machine (see manual step below): the `debezium` role is created by initdb only on a FRESH volume; this dev db has a pre-existing volume (initdb did not re-run), and the role-creation step was blocked by the local approval policy during dev. Manual one-liner (then re-run the ensure script to pick up the SELECT grants):
-      `docker compose -f .devcontainer/docker-compose.yml exec db psql -U postgres -d postgres -c "CREATE ROLE debezium WITH LOGIN REPLICATION PASSWORD '<from .env DEBEZIUM_PASSWORD>';" && ./analytics/replication/ensure-replication-publication.sh`
-      Verify: `docker compose -f .devcontainer/docker-compose.yml exec db psql -U postgres -d running_rewards -c "SELECT rolname, rolcanlogin, rolreplication FROM pg_roles WHERE rolname='debezium';"`
+    - AC-2 (part 2) COMPLETED by coordinator with explicit user approval (2025-12): role created on the pre-existing volume with the dev-default password from `analytics/.env.example`:
+      `docker compose -f .devcontainer/docker-compose.yml exec db psql -U postgres -d postgres -c "CREATE ROLE debezium WITH LOGIN REPLICATION PASSWORD 'debezium';"` then `./analytics/replication/ensure-replication-publication.sh` (SELECT grants).
+      Verified live: `pg_roles` → `debezium: rolreplication=t`; `pg_publication_tables` → exactly the 4 reward tables. ✅ AC-2 fully satisfied on this machine.
+      Note: password is the documented dev default (matches `analytics/.env.example`); production/real credentials must come from `.env` (never committed).
     - Full fresh-volume path (role + publication from initdb) can be verified with: `docker compose -f .devcontainer/docker-compose.yml down && docker volume rm devcontainer_postgres-data && docker compose -f .devcontainer/docker-compose.yml up -d db` (DESTRUCTIVE to local dev data — QA to run at their discretion), then the `SHOW wal_level` / `pg_roles` / `pg_publication_tables` checks above.
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/19 (DRAFT → `main`, titled "[KAN-10] Phase 0: analytics compose skeleton + PG logical replication").
 
