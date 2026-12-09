@@ -8,6 +8,8 @@
  *  - the history/back-button guard + beforeunload while running (R9.14),
  *  - Finish → frozen payload + ONE idempotency key per finished run, reused for every retry (R9.13),
  *  - the pending run in localStorage, payload only (R9.15),
+ *  - Sprint 5 (D12.8): the simplified route (`route_data`) frozen IN MEMORY next to the payload and key, sent with
+ *    the run, dropped by the R12.7 fallback; never written to localStorage (R12.10), so "Save now" sends no route,
  *  - `onLogged(result)` → the caller maps `result.balance` exactly like LogRunContainer.
  * Everything that device callbacks read goes through refs, so late callbacks never see stale state.
  */
@@ -44,12 +46,14 @@ import {
   START_WAIT_MS,
   toPayload,
   type GeoFix,
+  type RoutePoint,
   type TrackState,
 } from '../liveRunTrack';
+import { toRouteData } from '../routeSimplify';
 import { pushBackHandler } from '../backButton';
 import { newIdempotencyKey } from './idempotency';
 import { clearPendingRun, loadPendingRun, savePendingRun, type PendingRunEntry } from './pendingRun';
-import { MAX_ATTEMPTS, submitRun } from './runSubmit';
+import { MAX_ATTEMPTS, submitRunWithRoute } from './runSubmit';
 
 /** R9.15: on these the pending entry is removed (the run can never succeed as stored). */
 export const TERMINAL_RUN_CODES: ReadonlySet<string> = new Set([
@@ -140,6 +144,8 @@ export function useLiveRun(opts: UseLiveRunOptions): UseLiveRunResult {
   const [retryAttempt, setRetryAttempt] = useState(0);
   const [error, setError] = useState<RunLogError | null>(null);
   const [result, setResult] = useState<RunLogResult | null>(null);
+  /** R12.13: true only when the POST that succeeded carried `route_data`. */
+  const [routeSaved, setRouteSaved] = useState(false);
   const [track, setTrack] = useState<LatLngTuple[]>(() => []);
   const [position, setPosition] = useState<LiveRunPosition | null>(null);
   const [follow, setFollow] = useState(true);
@@ -161,7 +167,8 @@ export function useLiveRun(opts: UseLiveRunOptions): UseLiveRunResult {
   const lastFixPerfRef = useRef<number | null>(null);
   const accuracyRef = useRef<number | null>(null);
   const hiddenAtRef = useRef<number | null>(null);
-  const frozenRef = useRef<{ payload: RunPayload; key: string } | null>(null);
+  /** R9.13 + D12.8: the frozen run. `routeData` lives in memory only (never in localStorage, R12.10). */
+  const frozenRef = useRef<{ payload: RunPayload; key: string; routeData: RoutePoint[] | null } | null>(null);
   const wakeRef = useRef<WakeLockSentinel | null>(null);
 
   const setPhase = (p: LiveRunPhase) => {
@@ -319,6 +326,7 @@ export function useLiveRun(opts: UseLiveRunOptions): UseLiveRunResult {
     setGapNotice(null);
     setError(null);
     setResult(null);
+    setRouteSaved(false);
     setRetryAttempt(0);
     setFollow(true);
   };
@@ -332,19 +340,26 @@ export function useLiveRun(opts: UseLiveRunOptions): UseLiveRunResult {
     setRetryAttempt(0);
     setPhase('submitting');
     try {
-      const data = await submitRun(frozen.payload, frozen.key, {
+      const outcome = await submitRunWithRoute(frozen.payload, frozen.key, frozen.routeData, {
         onRetry: (attempt) => {
           setRetryAttempt(attempt);
           setPhase('retrying');
         },
+        // R12.7: the server rejected only the route; it is re-sent once without it. Later "Try again"s of this run
+        // (same key) then also go without the route, since the server will not accept it.
+        onRouteRejected: () => {
+          if (frozenRef.current === frozen) frozen.routeData = null;
+        },
         isCurrent,
       });
-      if (!data || !isCurrent()) return;
+      if (!outcome || !isCurrent()) return;
+      const data = outcome.result;
       // 201 and 200 replay are the same success.
       clearPendingRun(userId);
       setPendingRun(null);
       frozenRef.current = null;
       setResult(data);
+      setRouteSaved(outcome.routeSaved);
       setPhase('success');
       optsRef.current.onLogged(data);
     } catch (err) {
@@ -375,8 +390,10 @@ export function useLiveRun(opts: UseLiveRunOptions): UseLiveRunResult {
     }
     const payload = toPayload(trackRef.current, startMsRef.current, durationSeconds);
     const key = newIdempotencyKey();
-    frozenRef.current = { payload, key };
-    // Persist BEFORE the first POST (payload + key only; never coordinates).
+    // R12.4/R12.5: simplified route (≤ 2 000 points, 6 decimals), or null (< 2 points → field omitted).
+    const routeData = toRouteData(trackRef.current);
+    frozenRef.current = { payload, key, routeData };
+    // Persist BEFORE the first POST (payload + key only; never coordinates, R12.10).
     savePendingRun(userId, { payload, idempotency_key: key, saved_at: new Date().toISOString() });
     void send();
   };
@@ -630,7 +647,8 @@ export function useLiveRun(opts: UseLiveRunOptions): UseLiveRunResult {
     flowGenRef.current += 1; // cancel a permission check in flight
     stopWatch();
     resetRun();
-    frozenRef.current = { payload: entry.payload, key: entry.idempotency_key };
+    // R12.10 / S5-A-2: a stored pending run has no route, so "Save now" sends exactly the four S2 keys.
+    frozenRef.current = { payload: entry.payload, key: entry.idempotency_key, routeData: null };
     setDistanceM(Math.round(entry.payload.distance_km * 1000));
     setElapsed(entry.payload.duration_seconds);
     void send();
@@ -677,6 +695,7 @@ export function useLiveRun(opts: UseLiveRunOptions): UseLiveRunResult {
       maxRetries: MAX_ATTEMPTS,
       error,
       result,
+      routeSaved,
       onRequestPermission,
       onRetryPermission,
       onOpenManualLog,

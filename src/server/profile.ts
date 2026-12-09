@@ -29,6 +29,8 @@ interface LedgerRow {
   redemption_code: string | null;
   item_id: number | null;
   item_title: string | null;
+  run_id: number | null;
+  run_has_route: boolean;
 }
 
 profileRouter.get('/', requireSession, async (req, res) => {
@@ -42,10 +44,12 @@ profileRouter.get('/', requireSession, async (req, res) => {
     const expiring_soon = await getExpiringSoon(client, userId);
     const ledger = await client.query<LedgerRow>(
       `SELECT pl.id, pl.delta, pl.reason, pl.created_at, pl.expires_at, pl.source_ledger_id,
-              r.redemption_code, r.item_id, ri.title AS item_title
+              r.redemption_code, r.item_id, ri.title AS item_title,
+              ru.id AS run_id, (ru.route_data IS NOT NULL) AS run_has_route
          FROM point_ledger pl
          LEFT JOIN redemptions r   ON r.ledger_id = pl.id
          LEFT JOIN reward_items ri ON ri.id = r.item_id
+         LEFT JOIN runs ru         ON ru.ledger_id = pl.id   -- E12 R12.8: a flag only, never ru.route_data
         WHERE pl.user_id = $1
         ORDER BY pl.id DESC`,
       [userId],
@@ -68,6 +72,8 @@ profileRouter.get('/', requireSession, async (req, res) => {
             row.redemption_code && row.item_id !== null
               ? { redemption_code: row.redemption_code, item_id: row.item_id }
               : null,
+          // E12 (Sprint 5): non-null only for run_credit rows that have a runs row (seed rows -> null).
+          run: row.run_id !== null ? { id: row.run_id, has_route: row.run_has_route } : null,
         })),
       },
     };

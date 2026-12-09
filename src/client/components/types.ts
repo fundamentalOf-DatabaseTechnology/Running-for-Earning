@@ -48,6 +48,18 @@ export interface LedgerItem {
   expires_at: ISODateTime | null;
   source_ledger_id: number | null;
   redemption: { redemption_code: string; item_id: number } | null;
+  /**
+   * Sprint 5 E12 (R12.11, GET /api/profile): set only on `run_credit` rows that have a `runs` row; `null` otherwise
+   * (welcome bonus, redemption, expiry, seed/demo run credits). Optional so pre-S5 fixtures stay valid.
+   * Never carries coordinates (R12.8).
+   */
+  run?: LedgerRunRef | null;
+}
+
+/** Sprint 5 E12: the run behind a `run_credit` ledger row (no coordinates). */
+export interface LedgerRunRef {
+  id: number;
+  has_route: boolean;
 }
 
 /** `GET /api/profile` → `expiring_soon` (FIFO, unspent points only). `null` hides the banner. */
@@ -245,6 +257,32 @@ export interface RunLogError extends ApiError<RunLogErrorCode> {
   speed_kmh?: number;
   max_speed_kmh?: number;
 }
+
+/* ------------------------------------------------------------------ */
+/* Historical maps (Sprint 5, E12)                                     */
+/* ------------------------------------------------------------------ */
+
+/** One stored route point (R12.2): 6-decimal lat/lng, `ts` = GPS fix time in epoch ms (strictly increasing). */
+export interface RunRoutePoint {
+  lat: number;
+  lng: number;
+  ts: number;
+}
+
+/**
+ * `GET /api/runs/:id` → `run`: the S2 run fields plus the route. Legacy, manual and restart-saved runs have
+ * `has_route: false, route_data: null` (a 200, not a 404).
+ */
+export interface RunDetail extends LoggedRun {
+  has_route: boolean;
+  route_data: RunRoutePoint[] | null;
+}
+
+/** `RunDetailModal` status. */
+export type RunDetailStatus = 'loading' | 'ready' | 'error';
+
+/** 404 RUN_NOT_FOUND → 'not-found' (no retry); network / 5xx → 'generic' (Try again). 401 is handled by the container. */
+export type RunDetailErrorKind = 'not-found' | 'generic';
 
 /* ------------------------------------------------------------------ */
 /* Live GPS run (Sprint 4, E9)                                         */

@@ -1,3 +1,5 @@
+> **SPRINT 5 COMPLETE (Historical Maps, E12), 2026-12-10: QA passed, PO signed off; on-device checks 1–5 outstanding.** See [Sprint 5](#sprint-5) at the end of this file.
+>
 > **SPRINT 4 COMPLETE (2026-12-07): QA passed, PO signed off; on-device checks outstanding** (see [S4 QA results](#s4-qa-results); QA low findings O-1 and O-2 FIXED by Dev the same day; the 13-item on-device checklist is still to be run on an Android phone). Sprint 3 COMPLETE (2026-12-06, PO signed off); see [Sprint 3](#sprint-3).
 
 # Sprint 2 — Run logging, anti-cheat speed gate, +20 PTS/km run credit (Epic E6)
@@ -3651,3 +3653,546 @@ Record the device model, Android version, WebView version and plugin versions.
 
 
 - **2026-12-07:** QA PASSED (161/161 integration, 131/131 component), signed off by the PO. Dev fixed QA's low findings O-1 and O-2 the same day. After the fix: `npm run typecheck` passed; `npm test` gave **132/132** (6 files) three runs in a row; `npm run build:client` passed (entry 572.45 kB); and the manifest grep returned 0. Integration tests were not re-run because no server code changed. Status set to SPRINT 4 COMPLETE (on-device checks outstanding).
+
+---
+
+<a id="sprint-5"></a>
+# Sprint 5 — Historical Maps: view the route of a past run (E12)
+
+| Field | Value |
+|---|---|
+| Ticket | **S5** (Sprint 5, one epic: **E12 Historical Maps**, "open a past run and see the route I ran on a map") |
+| Status | **SPRINT 5 COMPLETE (2026-12-10): QA passed, PO signed off; on-device checks 1–5 outstanding.** Earlier: QA PASSED (2026-12-09; no defects, 4 informational observations; on-device checks 1–5 still manual; see [S5 QA results](#s5-qa-results)). Dev D12.1 – D12.10 done, UX done, 2026-12-09; not committed. Spec by BA, 2026-12-09. Open questions S5-Q-2 … S5-Q-7 still run on BA defaults. **S5-Q-1 (privacy reversal) APPROVED by the PO, 2026-12-09.** |
+| Owner (current) | BA (done) → UX (done) → Dev (done: backend, pure modules, UI wiring) → QA (done) → PO (signed off 2026-12-10) |
+| Next role | Run on-device checks 1–5 (including O5-1 screen-lock timing). See [S5 QA results](#s5-qa-results). |
+| Date | 2026-12-09 |
+| Stack | Unchanged: React 18 + Vite, Express 5 + Node 22 (TypeScript), PostgreSQL 16, `pg`, no ORM, parameterised SQL only. Android shell: Capacitor 9.1.0. **No new dependency** (react-leaflet 4.2.1 / leaflet 1.9.4 from Sprint 4 are reused). |
+| Sources | **User scope for Sprint 5** (2026-12-09): `route_data` JSONB column on `runs` with a migration; the Sprint 4 live-GPS save path persists the route; one-run API endpoint scoped to the `rr_session` user; payload size control (point cap / simplification; `route_data` kept out of list endpoints); presentational `RunDetailModal` (props only) with start/end markers, run stats and loading / no-route / error states, reusing the Sprint 4 map package; QA coverage for round-trip, ownership, legacy runs and large routes. As-built code read for this spec: `src/server/{runs,validation,profile,errors,app}.ts`, `schema.sql`, `src/client/liveRunTrack.ts`, `views/{pendingRun,runSubmit,useLiveRun}.ts`, `components/{LiveRun/LiveRunMap,Dashboard/LedgerList,types,constants,shared/format}`, `docker/nginx.conf`. Sprint 2 E6 (R6.1–R6.13), Sprint 4 E9 (R9.2, R9.13, R9.15, R9.21, UX note 3, AC-9.19, AC-9.20) and S4-Q-6. |
+| Precedence | User scope > Sprint 1–4 conventions (as built) > Docs/Deck. BA assumptions are **[S5-A-n]**; open questions **[S5-Q-n]**. |
+
+## S5 Supersessions (read first)
+The Sprint 5 user scope deliberately changes these Sprint 4 decisions. Everything else in E9 stays binding.
+
+| Sprint 4 item | Was | Sprint 5 |
+|---|---|---|
+| **S4-Q-6 / S4-A-6** | "Send only distance and time. No GPS route goes to the server." | **Superseded.** A live GPS run sends a simplified route (`route_data`) with the run (R12.4). Privacy change approved by the PO, 2026-12-09 (S5-Q-1). |
+| **R9.2** | `POST /api/runs` body is exactly the four S2 fields; "no track, no coordinates, no new fields". | One **optional** field `route_data` is added (R12.3). Manual runs (`LogRunContainer`) still send exactly the four S2 fields. Responses are unchanged. |
+| **AC-9.19** | No request body and no `localStorage` value contains coordinates. | **Request body:** the live-run POST now contains `route_data`. **`localStorage`:** unchanged; still no coordinates (R12.10). |
+| **E9 UX note 3** (explainer copy) | "your route stays on your phone; we only save distance, time and start time" | Copy must change (R12.13); the old sentence is now false. |
+| **D9.8 / S4.0** | No server change for E9. | Server changes listed in S5.0. |
+| **E9 UX note 9** | Run history and route replay out of scope. | A read-only route view of one past run is in scope. Replay/animation is still out of scope. |
+| **S4 Privacy notes** | "GPS coordinates stay on the device." | Replaced by [S5 Privacy notes](#s5-privacy). |
+
+## S5 Open questions / assumptions (BA defaults apply until the PO answers)
+| # | Question | BA default (used in this spec) |
+|---|---|---|
+| **S5-Q-1** | Storing GPS routes on the server reverses the PO decision S4-Q-6 and is personal location data (it can reveal home/work). Does the PO confirm? Is an opt-out ("Don't save my route") or an explicit consent step required? | **ANSWERED: APPROVED by the PO, 2026-12-09.** Routes are stored on the server. **[S5-A-1]** No opt-out toggle in Sprint 5 (BA default, not changed by the PO); the pre-permission explainer and the Finish screen say that the route is saved to the account (R12.13). |
+| **S5-Q-2** | Should the route be written to `localStorage` with the pending run (R9.15), so a run saved after an app restart still has its map? | **[S5-A-2]** **No.** The pending entry stays coordinate-free (AC-9.19 for storage still holds). A run saved via "Save now" after a restart has no route and shows the no-route state. In-session retries keep the route in memory and do send it. |
+| **S5-Q-3** | Deletion/retention: `runs` is immutable (R6.12, trigger), so a user cannot delete a route. Is a right-to-erasure path needed? | **[S5-A-3]** Out of scope for Sprint 5. Note: any future deletion needs an explicit, audited exception to `runs_immutable()` (e.g. a route-only redaction), decided by the PO. |
+| **S5-Q-4** | Entry point: tap a "Run credit" row in the existing Points history, or build a dedicated run-history screen (with a new `GET /api/runs` list)? | **[S5-A-4]** **Points-history rows** (R12.11). No new list screen and no `GET /api/runs` list endpoint in Sprint 5. The only list endpoint touched is `GET /api/profile`, and it never returns `route_data` (R12.8). |
+| **S5-Q-5** | Should the server cross-check the route against `distance_km` (anti-cheat)? | **[S5-A-5]** No. The route is display data only. It never changes points, the speed gate or idempotency (R12.6). |
+| **S5-Q-6** | Another user's run: 403 or 404? | **[S5-A-6]** **404 `RUN_NOT_FOUND`**, byte-identical to a non-existent id, so run ids cannot be probed (same pattern as `VOUCHER_NOT_FOUND`). |
+| **S5-Q-7** | Point cap and precision. | **[S5-A-7]** Max **2 000** points per route after client simplification; coordinates rounded to **6 decimals** (~0.11 m); `ts` integer epoch ms. Rationale in R12.5. |
+
+---
+
+<a id="s5-conventions"></a>
+## S5.0 Conventions inherited (still binding)
+- Everything in **S2.0**, **S3.0** and **S4.0** applies: `/api` base, JSON error envelope, identity only from `rr_session` via `requireSession` (sliding 24 h), never a `user_id` from body/query, idempotency key format and transport, ledger append-only, balance = `SUM(delta)` (server-authoritative).
+- `schema.sql` stays idempotent and is applied by `ensureSchema()`; "migration" in this project means an idempotent block appended to `src/server/schema.sql` (the Sprint 3/4 `ALTER TABLE … ADD COLUMN IF NOT EXISTS` pattern). No migration tool is added.
+- **Server changes in Sprint 5 are limited to:** `schema.sql` (one column + one CHECK), `validation.ts` (route validation), `runs.ts` (persist route; new `GET /:id`), `profile.ts` (ledger items gain `run`), `app.ts` (per-route JSON body limit for `/api/runs`). `point_ledger`, `redemptions`, `reward_items`, `users`, the ETL and `dw` are not touched. If Dev finds another server change necessary, stop and ask the BA/PO.
+- UX components are presentational React 18 + TS + Tailwind, props and callbacks only, exported from `components/index.ts`. Leaflet code is never imported by `RunDetailModal`; it lives in a separately lazy-loaded `RunRouteMap` injected through a `mapSlot` (the S4 `LiveRunMap` pattern).
+- **Bundle budget:** Leaflet/react-leaflet must not enter the entry chunk (AC-9.20 greps still apply). Entry chunk may grow by **≤ 8 kB** over the S4 figure (572.45 kB).
+
+---
+
+## Epic E12 — Historical Maps
+
+### User stories (BA)
+- **E12-S1**: As a runner, I want to open one of my past GPS runs and see the route I ran on a map, with where I started and finished.
+- **E12-S2**: As a runner, I want to see that run's stats (date, distance, time, pace, points) next to the map.
+- **E12-S3**: As a runner with older or manually logged runs, I want a clear message that no map exists for that run, instead of a blank or broken map.
+- **E12-S4**: As a runner, I need to be sure no one else can see my routes.
+- **E12-S5**: As a runner on a weak connection, I want saving a GPS run to stay reliable even though it now carries a route; a route problem must never cost me my points.
+
+### Business rules (BA)
+| ID | Rule | Source |
+|---|---|---|
+| R12.1 | **Column:** `runs.route_data JSONB NULL`, no default. `NULL` means "no route" (every pre-Sprint-5 run, every manual run, every GPS run saved without a route). There is **no backfill**: existing rows stay NULL, and the `runs_immutable()` trigger forbids setting it later. The route can only be written by the `INSERT` in `logRunInTransaction`. | User scope; R6.12 |
+| R12.2 | **JSON shape (stored and returned):** an ordered JSON array, oldest first, of 2 … 2 000 objects with **exactly** the keys `lat`, `lng`, `ts`: `[{"lat":51.507351,"lng":-0.127758,"ts":1765263000123}, …]`. `lat` number in [-90, 90]; `lng` number in [-180, 180]; both rounded to 6 decimals; `ts` integer, epoch **milliseconds** UTC (the GPS fix timestamp, `GeoFix.timestamp`), **strictly increasing**. | User scope; **[S5-A-7]** |
+| R12.3 | **Request field:** `POST /api/runs` accepts an optional body field `route_data` with the R12.2 shape. Absent or JSON `null` → stored as NULL. Any other value must pass R12.5 or the request is 400. The `Idempotency-Key` handling, all S2 fields and all S2 responses are unchanged. The POST **response does not echo** `route_data` (the `run` object keeps the exact S2 key set). | R9.2 (amended) |
+| R12.4 | **Who sends it:** only the live GPS flow (`useLiveRun` / `LiveRunContainer`) sends `route_data`, built from the accepted track points (the same points drawn on the live map, R9.8/R9.9) and simplified by R12.5 before sending. If the simplified route has fewer than 2 points, the field is **omitted**. The manual `LogRunContainer` never sends it. | User scope |
+| R12.5 | **Size control.** (a) **Client simplification** (`simplifyRoute`): Ramer–Douglas–Peucker on a local equirectangular projection (metres, relative to the first point) with tolerance **3 m**; if the result has > 2 000 points, double the tolerance and repeat (at most 8 times, i.e. up to 384 m); if still > 2 000, uniform decimation to 2 000. First and last points are always kept; order and `ts` are preserved; the algorithm is iterative (no recursion; tracks can reach 86 400 points). Then round `lat`/`lng` to 6 decimals. (b) **Server validation** (`validateRouteData` in `validation.ts`, constants `ROUTE_LIMITS = { min_points: 2, max_points: 2000, ts_tolerance_ms: 120000, coord_decimals: 6 }`): array; 2 … 2 000 elements; each a plain object with exactly `lat`, `lng`, `ts`; `lat`/`lng` finite JSON numbers in range (numbers as strings → 400); `ts` a JSON integer, strictly greater than the previous `ts`, and within `[started_at_ms − 120 000, started_at_ms + duration_seconds × 1000 + 120 000]`. Failures → 400 `VALIDATION_ERROR` with `fields.route_data` (one message, e.g. "Route can have at most 2000 points."), collected together with the S2 field errors. The server stores the validated array with `lat`/`lng` re-rounded to 6 decimals and nothing else. (c) **Body limit:** `POST /api/runs` gets its own JSON parser with limit **256 kb**, mounted before the global `express.json({ limit: '32kb' })` (body-parser skips an already-parsed body); every other route keeps 32 kb. Worst case 2 000 points ≈ 110 kB. Over 256 kb → existing 413 `PAYLOAD_TOO_LARGE`. nginx `client_max_body_size 3m` already covers it. | User scope; `app.ts`; **[S5-A-7]** |
+| R12.6 | **Route never affects credit or idempotency.** Points, the 25 km/h gate (R6.3), the time window and the duplicate guard ignore the route. For R6.8, "same payload" stays **distance_m + duration_seconds + started_at only**: a same-key replay with a different or missing `route_data` returns the **original** run (200, `replayed: true`) and does not change the stored route. A request rejected for its route persists nothing and does not consume the key (R6.4). | R6.4, R6.8; **[S5-A-5]** |
+| R12.7 | **Route fallback (no lost runs):** if a live-run POST that carried `route_data` gets **413 `PAYLOAD_TOO_LARGE`**, or **400 `VALIDATION_ERROR` whose `fields` has only the key `route_data`**, the client immediately re-sends **once** with the **same idempotency key** and the same S2 fields, with `route_data` omitted. (Legal because the rejected request consumed nothing.) The result of that request is handled exactly as today. Any other 400 stays terminal as in R9.15. | R6.4; R9.13 |
+| R12.8 | **List endpoints never carry routes.** No list response (today: `GET /api/profile`) may include `route_data` or any coordinate. The only response that contains `route_data` is `GET /api/runs/:id`. SQL for lists must not select the column (use `route_data IS NOT NULL` for a flag). | User scope |
+| R12.9 | **Ownership:** `GET /api/runs/:id` returns a run only if `runs.user_id` = the session user, in **one** query (`WHERE id = $1 AND user_id = $2`). Not found, not owned, and malformed ids all return the same **404 `RUN_NOT_FOUND`** body. No admin override. | CLAUDE.md sessions; **[S5-A-6]** |
+| R12.10 | **Pending runs stay coordinate-free:** `pendingRun.ts` is unchanged (it already rebuilds entries from the three S2 fields only). The frozen route is held **in memory** for the in-session retries and "Try again" (same key, same body, R9.13). "Save now" of a stored pending run sends no `route_data`. | **[S5-A-2]** |
+| R12.11 | **Entry point:** in the Dashboard's Points history, a `run_credit` row whose ledger item has `run != null` opens that run's detail. Other rows are unchanged and not interactive. | **[S5-A-4]** |
+| R12.12 | **Map:** reuses react-leaflet/leaflet and `MAP_TILES` (https OSM, attribution always visible, S4-Q-3). The view fits the route bounds (padding 24 px, max zoom 17). Start and finish markers are `CircleMarker`s (no PNG icons) with permanent text tooltips "Start" and "Finish". Tile requests reveal the area of the route to the OSM tile servers (already accepted in S4-Q-3). | S4 dependency notes; R9.21 |
+| R12.13 | **Copy changes (privacy honesty):** E9 explainer: replace "your route stays on your phone; we only save distance, time and start time" with **"When you finish, we save your distance, time and a simplified map of your route to your account, so you can view it later."** The LiveRun success state adds one line: "Route saved. View it from Points history." (only when the POST carried a route and returned 201/200). | **[S5-A-1]** |
+
+### API contract (BA)
+
+**POST `/api/runs`** (cookie `rr_session`): S2 contract plus the optional field:
+```json
+{ "distance_km": 5.25, "duration_seconds": 1800, "started_at": "2026-12-05T07:30:00+01:00",
+  "idempotency_key": "3b0e6f0c-6c1e-4f0a-9a52-8f9d3c1b2e77",
+  "route_data": [ {"lat":51.507351,"lng":-0.127758,"ts":1764916200412},
+                  {"lat":51.507402,"lng":-0.127690,"ts":1764916203398} ] }
+```
+Responses: exactly the S2 table (201, 200 replay, 400, 401, 409, 422, 500), plus 413 `PAYLOAD_TOO_LARGE` above 256 kb. `400 VALIDATION_ERROR` may now contain `fields.route_data`. Response bodies unchanged (no `route_data`).
+
+**GET `/api/runs/:id`** (cookie `rr_session`; new)
+```json
+200 OK   Cache-Control: private, no-store
+{ "run": {
+    "id": 7, "distance_km": 5.25, "duration_seconds": 1800,
+    "started_at": "2026-12-05T06:30:00.000Z", "points_awarded": 105,
+    "ledger_id": 58, "created_at": "2026-12-06T10:00:00.000Z",
+    "has_route": true,
+    "route_data": [ {"lat":51.507351,"lng":-0.127758,"ts":1764916200412}, … ] } }
+```
+- `has_route` = `route_data IS NOT NULL`. For a legacy/manual run: `"has_route": false, "route_data": null` (200, not 404).
+- `:id` must match `^[1-9][0-9]{0,9}$` and be ≤ 2 147 483 647; otherwise 404 (never a 500 from an int overflow).
+- No onboarding check (read-only).
+
+| Status | code | When |
+|---|---|---|
+| 200 | – | Run exists and belongs to the session user |
+| 401 | `UNAUTHENTICATED` | No/invalid/expired `rr_session` (checked before the id) |
+| 404 | `RUN_NOT_FOUND` ("Run not found.") | Unknown id, another user's run, or malformed id. Identical body in all three cases. |
+| 500 | `INTERNAL_ERROR` | Unexpected (global handler; no stack) |
+
+**GET `/api/profile`** (existing; additive change): each `ledger.items[]` gains `"run": { "id": 7, "has_route": true } | null`. It is non-null only for `run_credit` rows that have a `runs` row (`LEFT JOIN runs ru ON ru.ledger_id = pl.id`; select `ru.id`, `ru.route_data IS NOT NULL`, never `ru.route_data`). Seed/demo `run_credit` rows with no `runs` row → `null`.
+
+### DB changes (append to `src/server/schema.sql`, after the `runs` block; idempotent; names are exact, QA checks them)
+- `ALTER TABLE runs ADD COLUMN IF NOT EXISTS route_data JSONB NULL CONSTRAINT runs_route_data_chk CHECK (…)`, where the CHECK is: `route_data IS NULL OR CASE WHEN jsonb_typeof(route_data) = 'array' THEN jsonb_array_length(route_data) BETWEEN 2 AND 2000 ELSE false END`. **The `CASE` is required:** PostgreSQL does not guarantee short-circuit `AND`, and `jsonb_array_length` raises on a scalar instead of failing the CHECK.
+- Header comment: "E12 (Sprint 5): R12.1. Nullable, no default, no backfill (runs are immutable)."
+- `ALTER TABLE … ADD COLUMN` fires no row triggers, so it works despite `runs_no_update_delete`. No index on `route_data` (it is only read by primary key).
+- No other table changes.
+
+---
+
+### UX deliverables and acceptance criteria (UX)
+Location: `src/client/components/Runs/` (the existing runs area inside `src/client/components/`), exported from `components/index.ts` (props types only for `RunRouteMap`).
+
+1. **`RunDetailModal`** (`Runs/RunDetailModal.tsx`): presentational, built on `shared/Modal` (so the Sprint 4 hardware-back handling closes it). Proposed props (UX may refine; keep names stable once published):
+   ```ts
+   export type RunDetailStatus = 'loading' | 'ready' | 'error';
+   export interface RunRoutePoint { lat: number; lng: number; ts: number }
+   export interface RunDetail {           // GET /api/runs/:id → run
+     id: number; distance_km: number; duration_seconds: number;
+     started_at: string; points_awarded: number; created_at: string;
+     has_route: boolean; route_data: RunRoutePoint[] | null;
+   }
+   export interface RunDetailModalProps {
+     open: boolean;
+     status: RunDetailStatus;
+     run: RunDetail | null;                 // set when status = 'ready'
+     errorKind: 'not-found' | 'generic' | null;   // set when status = 'error'
+     mapSlot: ReactNode;                    // the lazy RunRouteMap (only when run.has_route); null otherwise
+     onClose(): void;
+     onRetry(): void;                       // only offered for errorKind 'generic'
+   }
+   ```
+2. **States and copy** (each has a visible heading):
+   - `loading`: skeleton for the map area and stats, `aria-busy="true"`, "Loading run…". No map slot rendered.
+   - `ready` + route: map area (min height 240 px mobile, ~55% of the modal) showing `mapSlot`; stats panel below.
+   - `ready` + no route (`has_route` false / `route_data` null): stats panel plus an `EmptyState`: title **"No route map for this run"**, description **"Routes are saved only for runs tracked with GPS in the latest version of the app. Manually logged and older runs don't have a map."** No map, no tile request.
+   - `error` `not-found`: "This run isn't available." + Close only.
+   - `error` `generic`: "We couldn't load this run." + **Try again** (→ `onRetry`) + Close.
+3. **Stats panel** (all states with a run): start date and time in local time (`formatDateTime`), distance (`formatDistanceKm`), duration (`formatDuration`), average pace m:ss /km (`formatPace`; hidden if distance < 0.1 km), points "+N PTS". Reuse `shared/format.ts`; no new formatters unless missing.
+4. **`RunRouteMap`** (`Runs/RunRouteMap.tsx`, imports react-leaflet, **only ever loaded lazily**, default export): props `route: RunRoutePoint[]`, `tileUrl?`, `attribution?` (defaults `MAP_TILES`), `className?`. Renders `TileLayer`, one `Polyline` of all points, a **Start** `CircleMarker` (green) at `route[0]` and a **Finish** `CircleMarker` (checkered/dark) at `route[last]`, each with a permanent `Tooltip` text label (colour is not the only signal), fits bounds on mount (R12.12). Pan/zoom allowed; `scrollWheelZoom` off; attribution visible. It imports `leaflet/dist/leaflet.css` (as `LiveRunMap` does).
+5. **`LedgerList`**: new optional prop `onOpenRun?: (runId: number) => void`. When given, rows with `item.run` render as a button (whole row, ≥ 48 px touch target) with a trailing "View run" affordance and a small map icon if `run.has_route`; accessible name e.g. "Run credit, +105 PTS, view run". Without the prop, rendering is identical to today (existing tests stay green).
+6. **Accessibility:** the map is `aria-hidden`; the stats panel is the accessible content; focus moves into the modal on open and returns to the ledger row on close; Escape and the X close it.
+7. **Not in UX scope:** route replay/animation, elevation, splits, sharing/export, a run-history screen.
+
+**UX acceptance criteria**
+- **AC-12.U1** `RunDetailModal` renders each state above with the given copy; it makes no API call and imports nothing from `views/`, `api.ts` or react-leaflet (grep-checked).
+- **AC-12.U2** In `ready` + route it renders `mapSlot`; in `loading`, `error` and no-route states it does not.
+- **AC-12.U3** `onRetry` is reachable only for `generic` errors; `onClose` is called by X, Escape and backdrop.
+- **AC-12.U4** `RunRouteMap` shows the polyline, "Start" and "Finish" labels and the OSM attribution.
+- **AC-12.U5** `LedgerList` without `onOpenRun` renders exactly as before; with it, only rows with `run != null` are interactive.
+- UX records props and design decisions in an "S5 UX notes" section of this file.
+
+---
+
+### Dev tasks and acceptance criteria (Dev)
+**Start order:** (1) server: D12.1–D12.5; (2) client pure modules: D12.6–D12.7; (3) UI wiring after UX delivers: D12.8–D12.10.
+
+| # | Task | Files |
+|---|---|---|
+| D12.1 | **Schema:** the DB block above, verbatim names. | `src/server/schema.sql` |
+| D12.2 | **Validation:** `ROUTE_LIMITS`, `validateRouteData(raw, startedAtMs, durationSeconds) → { value: RoutePoint[] \| null } \| { error: string }` per R12.5(b); call it from `validateRunInput` so route errors are collected with the other fields (`RunInput` gains `route_data: RoutePoint[] \| null`). Time-window checks run only when `started_at` and `duration_seconds` are valid. | `src/server/validation.ts` |
+| D12.3 | **Persist:** add `route_data` to the `INSERT` in `logRunInTransaction` (`$8::jsonb`, passing `JSON.stringify(value)` or NULL). Do **not** add it to `RUN_COLUMNS`, `toRun()`, `findRunByKey()` or `samePayload()` (R12.3, R12.6). | `src/server/runs.ts` |
+| D12.4 | **Read endpoint:** `runsRouter.get('/:id', …)` per the contract (one ownership-scoped query, `Cache-Control: private, no-store`, 404 `RUN_NOT_FOUND` for every miss). Selects `RUN_COLUMNS, route_data`. | `src/server/runs.ts` |
+| D12.5 | **Body limit + profile:** in `app.ts`, `app.use('/api/runs', express.json({ limit: '256kb' }))` **before** the global 32 kb parser (R12.5c). In `profile.ts`, add the `LEFT JOIN runs` and the `run` field (R12.8). | `src/server/app.ts`, `src/server/profile.ts` |
+| D12.6 | **Track timestamps:** `TrackState` gains `route: RoutePoint[]`, appended with `{ lat, lng, ts: fix.timestamp }` in exactly the branches that append to `track` (invariant `route.length === track.length`). `toPayload` is **unchanged** (its key-set test stays green). | `src/client/liveRunTrack.ts` |
+| D12.7 | **Simplification:** new pure module `src/client/routeSimplify.ts`: `simplifyRoute(points, maxPoints = 2000) → RoutePoint[]` (R12.5a) and `toRouteData(state) → RoutePoint[] \| null` (null if < 2 points). Constants `ROUTE_SIMPLIFY_TOLERANCE_M = 3`, `ROUTE_MAX_POINTS = 2000`, `ROUTE_COORD_DECIMALS = 6`. | new |
+| D12.8 | **Send:** at Finish confirmation, freeze `route_data = toRouteData(track)` in memory next to the frozen payload and key (R9.13). `submitRun` gains an optional `routeData` argument and implements the R12.7 fallback (same key, one re-send without the route). `pendingRun.ts` unchanged; "Save now" passes no route (R12.10). `LogRunContainer` unchanged. Explainer and success copy per R12.13. | `views/useLiveRun.ts`, `views/runSubmit.ts`, `components/LiveRun/LiveRunScreen.tsx` (copy only) |
+| D12.9 | **Detail container:** `src/client/views/RunDetailContainer.tsx` (props `runId: number \| null`, `onClose`). Fetches `GET /api/runs/:id` with `api()`; 401 → the existing session-expired handler; 404 → `errorKind 'not-found'`; network/5xx → `'generic'` (Try again refetches). Ignores stale responses when `runId` changes. `const RunRouteMap = lazy(() => import('../components/Runs/RunRouteMap'))`, rendered into `mapSlot` inside `<Suspense>` **only** when `run.has_route`. | new |
+| D12.10 | **Wiring:** `LedgerItem` type gains `run: { id: number; has_route: boolean } \| null`; `DashboardView` passes `onOpenRun` to `LedgerList` and mounts `RunDetailContainer`. | `components/types.ts`, `views/DashboardView.tsx` |
+
+**Dev acceptance criteria**
+- **AC-12.D1** Only the server files listed in S5.0 changed; `runs.ts` still writes `point_ledger` only in the S2 INSERT (grep gate green); 08-runs passes unchanged.
+- **AC-12.D2** `npm run typecheck`, `npm test`, `npm run build:client` and `npm run test:integration` pass; entry chunk ≤ 572.45 kB + 8 kB and contains no `leaflet` / `L.TileLayer`; `RunRouteMap` is in its own chunk.
+- **AC-12.D3** Dev notes record: one example stored route (row count + byte size via `pg_column_size`), the measured body size of a 2 000-point POST, and the `simplifyRoute` output size for a 1-hour and a 3-hour synthetic track.
+
+---
+
+### QA acceptance criteria and test cases (QA)
+New files: `tests/integration/13-run-routes.test.ts` (Sprint 1 harness, real PostgreSQL 16, no DB mocks); `tests/components/routeSimplify.test.ts` (node env); `tests/components/RunDetailModal.test.tsx` (jsdom; react-leaflet stubbed except in AC-12.21); additions to `liveRunTrack.test.ts`, `LogRunContainer.test.tsx` and a live-run container test. Remember O-3: tests touching `localStorage` under Node ≥ 25 need the in-memory Storage shim.
+
+**Schema**
+- **AC-12.1** `runs.route_data` is `jsonb`, nullable, no default; constraint `runs_route_data_chk` exists. Upgrade from a pre-S5 schema with existing runs: rows keep `route_data` NULL and every other column identical; `ensureSchema()` twice is a no-op.
+- **AC-12.2** Direct SQL INSERTs: a JSON scalar, an object, `[]`, 1 element and 2 001 elements each fail with **`runs_route_data_chk`** (not "cannot get array length"); 2 and 2 000 elements succeed. `UPDATE runs SET route_data = …` → `RUN_IMMUTABLE`.
+
+**Route saves and comes back intact**
+- **AC-12.3** POST with a valid 50-point route → 201; response `run` has exactly the S2 key set (no `route_data`). `GET /api/runs/:id` → 200, `has_route: true`, `route_data` deep-equals the sent array (same order, same `ts`, `lat`/`lng` equal after 6-decimal rounding; sending 7-decimal values returns them rounded).
+- **AC-12.4** POST without `route_data`, and with `route_data: null` → 201; GET → `has_route: false`, `route_data: null`.
+- **AC-12.5** Validation (each → 400 `VALIDATION_ERROR` with `fields.route_data`, nothing persisted in `runs` or `point_ledger`, key not consumed: the same key then succeeds without a route): not an array; 1 point; 2 001 points; a missing key; an extra key (`alt`); `lat` 90.000001; `lng` -180.000001; `lat` as a string; `NaN`-like values; `ts` 1.5; equal consecutive `ts`; decreasing `ts`; first `ts` 121 s before `started_at`; last `ts` 121 s after the run end. Boundaries pass: exactly 2 and 2 000 points, `ts` exactly ±120 000 ms. A body with both a bad `distance_km` and a bad route returns both field errors.
+- **AC-12.6** Idempotency: same key + same S2 fields + same route ×3 → one 201 then 200 replays, one `runs` row, one `run_credit`. Same key + same S2 fields + **different** route or **no** route → 200 replay and the stored route is unchanged. Same key + different distance → 422 `IDEMPOTENCY_KEY_MISMATCH` (S2 behaviour).
+- **AC-12.7** Credit is unaffected: a run with a route gets exactly `floor(distance_m/50)` points; a route-carrying run above 25 km/h → 422 `SPEED_LIMIT_EXCEEDED`, nothing stored.
+
+**Ownership**
+- **AC-12.8** User B requesting user A's run id → **404 `RUN_NOT_FOUND`**; the response body is byte-identical to the one for a non-existent id and contains no route, distance or user data. B's own run → 200.
+- **AC-12.9** No cookie, unknown cookie, expired session → 401 `UNAUTHENTICATED` (even for a valid id). Ids `abc`, `0`, `-1`, `1.5`, `01`, `2147483648`, `99999999999` → 404 (never 500).
+- **AC-12.10** `GET /api/runs/:id` response has `Cache-Control` containing `no-store`. No query/body `user_id` changes the result.
+
+**Legacy runs and lists**
+- **AC-12.11** A run inserted before the migration (and a manual run) → GET 200 with `has_route: false`, `route_data: null`.
+- **AC-12.12** `GET /api/profile`: `run_credit` items with a run have `run: { id, has_route }` with correct values; welcome-bonus, redemption, expiry and seed run_credit rows have `run: null`. The serialized response contains neither `"route_data"` nor `"lat"`/`"lng"`. (R12.8)
+
+**Large routes**
+- **AC-12.13** A 2 000-point route with max-length numbers (body > 32 kB, ≈ 110 kB) → 201, proving the per-route limit; GET returns all 2 000 points intact. A body > 256 kb → 413 `PAYLOAD_TOO_LARGE`, nothing persisted. `PATCH /api/profile` with a 40 kB body still → 413 (other routes keep 32 kb).
+- **AC-12.14** GET of a 2 000-point route responds in < 500 ms (median of 5; note host load as in the S4 flakiness notes).
+- **AC-12.15** `simplifyRoute` (unit): a 10 000-point straight line → 2 points (first and last); a noisy 86 400-point (24 h, 1 Hz) track → ≤ 2 000 points, first and last kept, `ts` strictly increasing, every coordinate has ≤ 6 decimals; every dropped point lies within the final tolerance of the simplified polyline; deterministic for the same input; < 2 points → `toRouteData` returns null; finishes in < 1 s for 86 400 points.
+- **AC-12.16** `liveRunTrack`: `route.length === track.length` after every `addFix` in the existing fixtures; `route[i].ts` equals the accepted fix timestamp; `toPayload` key set unchanged.
+
+**Client flows**
+- **AC-12.17** Live run happy path: exactly one POST whose body keys are the four S2 keys **plus** `route_data` (≤ 2 000 points); header key = body key. A run whose track has < 2 points → no `route_data` key.
+- **AC-12.18** Retries (`NETWORK_ERROR` ×2 then 201; and Try again) send identical bodies including the identical `route_data`. After any flow, no `localStorage` value contains `lat`, `lng` or a coordinate array; "Save now" of a pending run sends exactly the four S2 keys.
+- **AC-12.19** Fallback (R12.7): first response 400 with `fields = { route_data }` → second POST with the same key and no `route_data` → success state. Same for 413. A 400 with `fields.distance_km` → terminal as before, no second POST.
+- **AC-12.20** Manual `LogRunContainer` body keys are still exactly the four S2 keys (existing test).
+- **AC-12.21** `RunDetailModal` / `RunDetailContainer`: loading → ready with route (map slot rendered; `RunRouteMap` loaded once); ready with null route → the no-route empty state copy and **no** map chunk loaded / no tile request; 404 → not-found copy without Try again; 500/network → generic copy, Try again refetches; 401 → session-expired handler called; `RunDetailModal` alone makes no fetch (spy on `fetch` = 0 calls). In a test that loads react-leaflet: Start and Finish labels and the "OpenStreetMap" attribution are present, and the polyline has `route.length` points.
+- **AC-12.22** `LedgerList`: rows with `run` open the modal for that run id; rows without are not buttons; keyboard (Enter/Space) works; focus returns to the row on close; Android back closes the modal (S4 back-button behaviour).
+- **AC-12.23** Explainer and success copy match R12.13; the old "your route stays on your phone" sentence appears nowhere in `src/client`.
+
+**On-device (Android, manual; record device/OS/WebView):**
+1. Real GPS run ≥ 1 km → Finish → Points history → open the run: the route matches the path run, Start/Finish markers in the right places, stats match the summary.
+2. A 60+ minute run: saves first time; record the request size and point count (Dev logs or proxy).
+3. Airplane mode at Finish → retries → force-close → reopen → Save now → the run is credited once and opens with the **no-route** state (S5-A-2).
+4. Open an older (pre-Sprint-5) run and a manual run → no-route state, no map tiles requested.
+5. Hardware back closes the modal, not the app.
+
+### Edge cases (E12)
+- Out-and-back or loop route: Start and Finish markers overlap; Finish is drawn on top; both labels stay readable (tooltip offset).
+- Re-anchor jumps (R9.9) and screen-lock gaps appear as straight segments in the stored route; this is expected and matches the distance accounting.
+- A run spanning the antimeridian: Leaflet draws a long line across the map; accepted (rare), no special handling.
+- `ts` from a device whose GPS clock differs from the system clock by > 120 s → route rejected → R12.7 fallback saves the run without a route.
+- A run credit whose `runs` row is missing (seed/demo) → `run: null`, row not clickable.
+- The user's session expires while the modal is open → the next fetch gets 401 → normal logout flow.
+- Very old app builds (Sprint 4) keep posting without `route_data` → stored NULL; no breakage.
+
+<a id="s5-privacy"></a>
+### S5 Privacy notes
+- Simplified GPS routes (≤ 2 000 points, ~0.11 m precision, with timestamps) are now stored on the server per run and readable only by the owner (R12.9). They can reveal home/work locations. Server-side storage approved by the PO, 2026-12-09 (S5-Q-1); deletion is not possible while `runs` is immutable (S5-Q-3).
+- Routes never appear in list responses, logs or `localStorage`. Dev must not log request bodies of `POST /api/runs`.
+- Map tiles still reveal the viewed area and IP to the OSM tile servers (S4-Q-3).
+
+### Out of scope for Sprint 5
+- A run-history screen and a `GET /api/runs` list endpoint (S5-Q-4); route replay/animation, splits, elevation, heatmaps; GPX/route export or sharing; route editing or deletion (S5-Q-3); an opt-out setting (S5-Q-1); server-side route anti-cheat (S5-Q-5); storing routes in `localStorage` (S5-Q-2); backfilling routes for existing runs (impossible: immutable rows, no data); offline tile caching; a "View route" button on the post-run summary.
+- Any new dependency.
+
+### S5 Definition of Done
+- [ ] AC-12.1 – AC-12.23 pass; UX AC-12.U1 – U5 met; Dev AC-12.D1 – D3 recorded; on-device checks 1–5 recorded.
+- [ ] Sprint 1–4 suites green (161 integration + 132 component baseline), stable over 3 runs.
+- [ ] Server changes limited to S5.0; ledger/runs grep gates clean; entry-chunk budget met.
+- [x] PO answers S5-Q-1 (approved, 2026-12-09).
+- [ ] PO answers (or explicitly accepts the defaults for) S5-Q-2 … S5-Q-7.
+
+Decisions and assumptions: **S5-A-1** server-side routes (PO approved 2026-12-09), no opt-out, copy updated; **S5-A-2** no route in `localStorage`; **S5-A-3** no deletion path; **S5-A-4** entry via Points-history rows, no list endpoint; **S5-A-5** route is display-only and excluded from payload equality; **S5-A-6** 404 for another user's run; **S5-A-7** 2 000-point cap, 6 decimals, epoch-ms `ts`, 3 m RDP tolerance, 256 kb body limit on `/api/runs`.
+
+---
+*Sprint 5 spec by BA, 2026-12-09. Status now: **READY FOR QA** (see the header table). Original status: READY FOR UX + DEV (backend). Dev: server D12.1–D12.5 first, then D12.6–D12.7; UI wiring D12.8–D12.10 after UX delivers `RunDetailModal`, `RunRouteMap` and the `LedgerList` prop. Then QA.*
+
+---
+
+<a id="s5-dev-notes"></a>
+## S5 Dev notes: backend, client pure modules and UI wiring (D12.1 – D12.10)
+**Dev, 2026-12-09. Status: D12.1 – D12.10 DONE (not committed). AC-12.D1 – D3 recorded. Next: QA.** PO decision used: S5-Q-1 approved; S5-Q-2 … Q-7 = BA defaults. No new dependency; no server change in the wiring pass.
+
+| # | Status | Notes |
+|---|---|---|
+| D12.1 | Done | `src/server/schema.sql`: idempotent block "E12 (Sprint 5): run routes" right after the `runs` trigger block. `ALTER TABLE runs ADD COLUMN IF NOT EXISTS route_data JSONB NULL CONSTRAINT runs_route_data_chk CHECK (route_data IS NULL OR CASE WHEN jsonb_typeof(route_data) = 'array' THEN jsonb_array_length(route_data) BETWEEN 2 AND 2000 ELSE false END)`. No default, no backfill, no index. `runs_immutable()` and both triggers untouched. |
+| D12.2 | Done | `src/server/validation.ts`: `ROUTE_LIMITS`, `RoutePoint`, `validateRouteData(raw, startedAtMs \| null, durationSeconds \| null)`. Called from `validateRunInput`; `RunInput.route_data: RoutePoint[] \| null`. One message per failure in `fields.route_data`, collected with the S2 field errors. The ts window is checked only when `started_at` and `duration_seconds` are valid. Output rebuilt from `lat`/`lng`/`ts` only, with lat/lng re-rounded to 6 decimals (`-0` → `0`). `ts` must be a safe integer. |
+| D12.3 | Done | `src/server/runs.ts`: `route_data` is `$8::jsonb` in the runs INSERT only (`JSON.stringify(value)` or NULL). Not in `RUN_COLUMNS`, `toRun()`, `findRunByKey()` or `samePayload()`. The POST response key set and replays are unchanged. |
+| D12.4 | Done | `runsRouter.get('/:id')`: `requireSession` (401 first) → id must match `^[1-9][0-9]{0,9}$` and be ≤ 2 147 483 647 → one query `SELECT RUN_COLUMNS, route_data FROM runs WHERE id = $1 AND user_id = $2`. Every miss throws the same `404 {"error":"Run not found.","code":"RUN_NOT_FOUND"}`. `Cache-Control: private, no-store` is set on 200 **and** 404. Response: `toRun()` + `has_route` + `route_data`. |
+| D12.5 | Done | `app.ts`: `app.use('/api/runs', express.json({ limit: '256kb' }))` before the global 32 kb parser (body-parser 2.4.0 skips via `onFinished.isFinished(req)`). `profile.ts`: `LEFT JOIN runs ru ON ru.ledger_id = pl.id`, selects `ru.id` and `ru.route_data IS NOT NULL` only; each item gains `run: {id, has_route} \| null`. |
+| D12.6 | Done | `src/client/liveRunTrack.ts`: `RoutePoint` type; `TrackState.route` is appended `{lat, lng, ts: fix.timestamp}` in the same three branches that append to `track` (first anchor, re-anchor, normal/gap segment). `toPayload` is unchanged. |
+| D12.7 | Done | New `src/client/routeSimplify.ts`: `simplifyRoute(points, maxPoints = 2000)` (iterative RDP, point-to-segment distance on a local equirectangular projection; tolerances 3, 6 … 384 m = 8 passes; then uniform decimation; first/last kept; 6-decimal rounding) and `toRouteData(state)` (null if < 2 points). Constants `ROUTE_SIMPLIFY_TOLERANCE_M`, `ROUTE_MAX_POINTS`, `ROUTE_COORD_DECIMALS`, `ROUTE_SIMPLIFY_MAX_PASSES`. Imported only by `useLiveRun` (lazy `LiveRunContainer` chunk). |
+| D12.8 | Done | `views/runSubmit.ts`: `submitRun(payload, key, opts, routeData = null)` (LogRunContainer still calls it with 3 args → exactly the four S2 keys) and `submitRunWithRoute(payload, key, routeData, opts) → { result, routeSaved } \| null`. `route_data` is added to the body only when `routeData` has ≥ 2 points. R12.7: `isRouteOnlyRejection(err)` = status 413 (any body, so an HTML 413 from a proxy counts too) or 400 `VALIDATION_ERROR` whose `fields` has exactly the one key `route_data`; then ONE re-send with the same key and the same S2 body, no `route_data` (network retries of that re-send use the normal 3-attempt loop, same key). Any other failure throws as before (a 400 with `fields.distance_km` + `route_data` is terminal). `views/useLiveRun.ts`: at Finish `frozenRef = { payload, key, routeData: toRouteData(track) }` (in memory only); retries and Try again resend the identical body. After a route rejection the frozen route is dropped (`onRouteRejected`), so a later Try again of the same run goes without it. `onSavePending` freezes `routeData: null` (S5-A-2). New state `routeSaved` (reset with the run) = `outcome.routeSaved`, returned in `screen` → `LiveRunScreen.routeSaved`: true only when the successful POST carried the route; false after the fallback and for Save now. `pendingRun.ts`, `toPayload`, `LogRunContainer` and `LiveRunScreen` unchanged by Dev (copy was done by UX). |
+| D12.9 | Done | New `src/client/views/RunDetailContainer.tsx` (named + default export; props `runId: number \| null`, `onClose`). `api('/api/runs/:id')`: in flight → `loading`; 200 with `run.id === runId` → `ready`; `ApiFailure` 404 → error `not-found` (Close only); anything else (network, 5xx, malformed 200) → error `generic`, Try again refetches. 401 goes through `api()`'s session-expired handler (then `generic` until the app unmounts). A request counter drops stale responses (runId change, close, unmount); closing resets the state, so a re-open never flashes the previous run. `RunRouteMap = lazy(() => import('../components/Runs/RunRouteMap'))` inside `<Suspense fallback={<RunRouteMapFallback />}>`, rendered into `mapSlot` only for `ready` + `has_route` + non-empty `route_data`. |
+| D12.10 | Done | `views/DashboardView.tsx`: `LedgerList onOpenRun={openRun}`; `RunDetailContainer` is itself **`React.lazy`** (see deviation 1), mounted on the first open and kept mounted. Focus returns to the row on close (`shared/Modal` restores the opener) and Android back closes the modal (`backButton.ts` → synthetic Escape on the top `aria-modal` dialog); both covered by tests. `LedgerItem.run` stays **optional** (UX deviation 1 kept); `ProfilePayload.ledger.items` is `LedgerItem[]`, so the server's `run` field flows through unchanged. |
+
+**Logging / privacy:** no code logs `POST /api/runs` bodies (no request logger exists; `runs.ts` logs only the rollback error object on a 500, which never contains the body). `route_data` appears only in the `GET /api/runs/:id` response.
+
+**AC-12.D1:** server changes are limited to the S5.0 list (`schema.sql`, `validation.ts`, `runs.ts`, `profile.ts`, `app.ts`). `runs.ts` writes `point_ledger` only in the S2 run_credit INSERT (grep: one `INSERT INTO point_ledger`). 08-runs passes unchanged.
+
+**AC-12.D2 (backend pass, superseded below):** `npm run typecheck` clean; `npm test` 132/132; `npm run test:integration` 161/161; entry chunk 572.45 kB.
+
+**AC-12.D2 — MET (UI wiring pass, 2026-12-09):**
+- `npm run typecheck`: clean (client, server, scripts).
+- `npm test`: **173/173**, 10 files, 3 runs, all green (150 before this pass + 10 `LiveRunRoute.test.tsx` + 13 `RunDetailContainer.test.tsx`).
+- `npm run test:integration`: **161/161**, 11 files, 3 of 3 runs green (PG 16, `rr-qa-pg`; 100 s / 92 s / 96 s). The only stderr lines are the expected `[runs]` / `[redeem] rolled back` logs from the QA fault-injection tests. No S5 integration suite yet (`13-run-routes.test.ts` is QA's).
+- `npm run build` (server + client): succeeds. **Entry chunk `index-*.js` 577.97 kB** (gzip 149.99 kB) = **+5.52 kB** over 572.45 kB (budget + 8 kB). Breakdown (sourcemap attribution): about +4.9 kB comes from the UX `LedgerList` run-row branch and `MapIcon`, about +0.6 kB from the Dashboard wiring and `runSubmit`. `RunDetailContainer-*.js` 9.86 kB (container + `RunDetailModal`) and `RunRouteMap-*.js` 3.61 kB are separate chunks; Leaflet is in the shared `TileLayer-*.js` chunk (154.15 kB, also used by `LiveRunMap`), referenced only from the two lazy map chunks. Grep of the entry chunk: `leaflet` 0, `L.TileLayer` 0, `_leaflet_` 0. `routeSimplify` is in `LiveRunContainer-*.js` (68.82 kB), not in the entry.
+- Without deviation 1 the entry was **587.19 kB (+14.74 kB, over budget)**: Vite emits `RunDetailModal` as about 8 kB in the entry.
+
+**Wiring tests (new):**
+- `tests/components/LiveRunRoute.test.tsx` (real `useLiveRun` + `runSubmit` + `api()`, fake GeoSource and fetch, `LiveRunMap` stubbed): happy path body = S2 keys + `route_data` (ordered, 6 decimals, integer `ts`), header key = body key, "Route saved" line shown; the pending entry has only the S2 payload + key; NETWORK_ERROR ×2 → identical bodies incl. route; 2-point track; `< 2` points → no key; R12.7 fallback for a 400 `{route_data}` and for a 413 (2nd POST same key, no route, no "Route saved" line); 400 with `distance_km` + `route_data` → terminal, 1 POST; fallback re-send 500 → Try again goes without the route, same key; `isRouteOnlyRejection` table; Save now → exactly the four S2 keys + the stored key, `routeSaved` false; no `localStorage` value contains `lat`/`lng`/`route_data`.
+- `tests/components/RunDetailContainer.test.tsx` (real `api()`, fetch stubbed, `RunRouteMap` module mocked with a load counter): no-route → empty state and the map chunk **not loaded**; with route → map slot gets all points, chunk loaded once (also after switching runs); 404 → not-found, no Try again; 500 / network / malformed 200 → generic, Try again refetches; 401 → session-expired handler; stale response ignored; `runId null` → no request. DashboardView: only rows with `run` are buttons; click/Enter opens `GET /api/runs/7`; Escape and Android back (`handleBackButton()` → `'dialog'`) close it and focus returns to the row. Source guard: `RunRouteMap` and `RunDetailContainer` are only `lazy()`-imported; no `leaflet` import in DashboardView, `components/index.ts` or `RunDetailModal`.
+
+**AC-12.D3 measurements** (temporary Dev smoke test against `rr_test`, deleted after the run; QA still owns `13-run-routes.test.ts`):
+- Stored route, 2 000 points with max-length coordinates (`-89.123456`, `-179.123456`): `jsonb_array_length` = 2 000, `octet_length(route_data::text)` = 123 556 B, `pg_column_size(route_data)` = **26 820 B** (TOAST-compressed; the synthetic data is very regular, so real tracks will compress less).
+- Body size of that 2 000-point POST: **111 712 B** (≈ 109 kB; above 32 kb, below 256 kb) → 201. GET of it took 10 ms. A body > 256 kb → 413 `PAYLOAD_TOO_LARGE`. `PATCH /api/profile` with a 40 kB body → 413.
+- `simplifyRoute` on synthetic 1 Hz noisy tracks (≈ 3 m/s, ±2 m noise): 1 h 3 600 → **424 points / 22 395 B**; 3 h 10 800 → **1 358 points / 71 695 B**; 24 h 86 400 → 1 215 points / 64 109 B (tolerance doubled) in 47 ms.
+- The smoke test also confirmed: CHECK rejections by `runs_route_data_chk` for scalar/object/`[]`/1/2 001 elements; `UPDATE` → `RUN_IMMUTABLE`; a 7-decimal round trip comes back rounded; null or absent route → `has_route:false`; the AC-12.5 validation list → 400 with only `fields.route_data` and the key not consumed; ±120 000 ms boundaries pass; a same-key replay with a different or missing route → 200 and the stored route is unchanged; a route plus > 25 km/h → 422; another user's id, malformed ids and an unknown id return byte-identical 404s; 401 without or with a bad cookie; profile has no `route_data`/`lat`/`lng`, and `run` is correct for run credits and null for the welcome bonus.
+
+**Spec notes / deviations:**
+- None in the server contract. One clarification: `Cache-Control: private, no-store` is also sent on the 404 (the spec only requires it on 200; it does no harm and keeps the miss responses identical).
+- `simplifyRoute` clamps `maxPoints` to ≥ 2. For input of ≤ 2 points it only rounds.
+- The R12.7 fallback resend and the frozen `route_data` are done in D12.8 (wiring pass, above).
+
+**Deviations in the wiring pass (D12.8 – D12.10):**
+1. **`RunDetailContainer` is lazy-loaded by `DashboardView`** (not only `RunRouteMap`). Reason: the entry-chunk budget (AC-12.D2). With a static import the entry was 587.19 kB (+14.74 kB); lazy it is 577.97 kB (+5.52 kB). Effect: the first "View run" tap downloads a 9.86 kB chunk (2.5 kB gzip) before the modal opens. While that chunk loads nothing is shown (`Suspense fallback={null}`), and Android back during that short window falls through to minimise. Leaflet is one more lazy level down, as specified.
+2. **Try again after a route rejection goes without the route.** R12.7 says one re-send without the route. If that re-send then fails (network / 5xx), the frozen route is already dropped, so a later Try again of the same run sends only the S2 fields. Resending a route the server already rejected would only fail again.
+3. **Any 413 triggers the fallback**, whatever the body code: an HTML 413 from a proxy parses as `INTERNAL_ERROR`. The spec names `413 PAYLOAD_TOO_LARGE`; checking the status is the robust reading.
+4. `submitRun` keeps its S2 signature, with `routeData` as an optional 4th argument; the route-aware path and its `routeSaved` flag live in the new `submitRunWithRoute`. No other spec deviation; `toPayload`'s key set and `pendingRun.ts` are untouched.
+5. A malformed 200 (no `run`, or another id) is shown as the generic error.
+6. Server: **no change in the wiring pass**; no server bug found.
+- Environment: Docker Desktop and the existing `rr-qa-pg` container were started to run the integration suite.
+
+---
+
+<a id="s5-ux-notes"></a>
+## S5 UX notes: RunDetailModal, RunRouteMap, LedgerList.onOpenRun, R12.13 copy
+**UX, 2026-12-09. Status: DONE (not committed). Dev can start D12.8 – D12.10.** No new dependency. UX had no shell in this session, so **`npm run typecheck` / `npm test` were NOT run by UX**: Dev please run both before wiring and report.
+
+| AC | Status | Where |
+|---|---|---|
+| AC-12.U1 | Met (tests pass 2026-12-09) | `Runs/RunDetailModal.tsx`; copy in exported `RUN_DETAIL_COPY`. Imports only `shared/*`, `types`, React. A source-grep test asserts no `views/`, `api`, `leaflet` import. |
+| AC-12.U2 | Met (tests pass 2026-12-09) | `mapSlot` is rendered only for `status 'ready'` + `run.has_route && run.route_data != null`. |
+| AC-12.U3 | Met (tests pass 2026-12-09) | Try again (→ `onRetry`) only for `errorKind 'generic'`; X / Escape / backdrop / footer Close → `onClose` (Android back = synthetic Escape via `backButton.ts`). |
+| AC-12.U4 | Met (tests pass 2026-12-09; react-leaflet stubbed) | `Runs/RunRouteMap.tsx`. The real-Leaflet render check stays with QA (AC-12.21). |
+| AC-12.U5 | Met (tests pass 2026-12-09) | `Dashboard/LedgerList.tsx`: without `onOpenRun` the non-run branch is byte-identical; a test compares `innerHTML` with a pre-S5 item list. |
+
+**Files**
+- New: `src/client/components/Runs/RunDetailModal.tsx` (`RunDetailModal`, `RunStatsPanel`, `RunRouteMapFallback`, `RUN_DETAIL_COPY`), `src/client/components/Runs/RunRouteMap.tsx` (Leaflet; default export, lazy only), `src/client/components/shared/MapIcon.tsx`.
+- Changed: `components/types.ts` (`RunRoutePoint`, `RunDetail`, `RunDetailStatus`, `RunDetailErrorKind`, `LedgerRunRef`, `LedgerItem.run?`), `components/constants.ts` (`RUN_ROUTE_MAP`), `components/Dashboard/LedgerList.tsx` (`onOpenRun?`), `components/LiveRun/LiveRunScreen.tsx` (R12.13 copy + `routeSaved?` prop), `components/index.ts` (exports; **only the props type** of `RunRouteMap`), `components/README.md`.
+- Tests: `tests/components/RunDetailModal.test.tsx` (modal states, close paths, no fetch, import grep, LedgerList U5 + focus return, R12.13 copy incl. a scan of `src/client` for "route stays on your phone"), `tests/components/RunRouteMap.test.tsx` (react-leaflet stubbed).
+
+**Props (stable from now on)**
+```ts
+// types.ts
+interface RunRoutePoint { lat: number; lng: number; ts: number }
+interface RunDetail extends LoggedRun { has_route: boolean; route_data: RunRoutePoint[] | null }   // = GET /api/runs/:id → run
+type RunDetailStatus = 'loading' | 'ready' | 'error';
+type RunDetailErrorKind = 'not-found' | 'generic';
+interface LedgerRunRef { id: number; has_route: boolean }
+interface LedgerItem { …; run?: LedgerRunRef | null }
+
+// Runs/RunDetailModal.tsx
+interface RunDetailModalProps {
+  open: boolean; status: RunDetailStatus; run: RunDetail | null; errorKind: RunDetailErrorKind | null;
+  mapSlot: ReactNode; onClose: () => void; onRetry: () => void;
+}
+// Runs/RunRouteMap.tsx (default export)
+interface RunRouteMapProps { route: RunRoutePoint[]; tileUrl?: string; attribution?: string; className?: string }
+// Dashboard/LedgerList.tsx
+interface LedgerListProps { …; onOpenRun?: (runId: number) => void }
+// LiveRun/LiveRunScreen.tsx
+interface LiveRunScreenProps { …; routeSaved?: boolean }
+```
+
+**Wiring sketch for Dev (D12.9 / D12.10 / D12.8)**
+```tsx
+const RunRouteMap = lazy(() => import('../components/Runs/RunRouteMap'));
+<RunDetailModal open={runId != null} status={status} run={run} errorKind={errorKind} onClose={onClose} onRetry={refetch}
+  mapSlot={run?.has_route && run.route_data ? <Suspense fallback={<RunRouteMapFallback />}><RunRouteMap route={run.route_data} /></Suspense> : null} />
+<LedgerList items={p.ledger.items} status="ready" onOpenRun={setOpenRunId} />
+<LiveRunScreen … routeSaved={postCarriedRoute && succeeded} />   // false after the R12.7 fallback and for "Save now"
+```
+
+**Design decisions**
+- Modal: `shared/Modal` size `lg` (bottom sheet on mobile). Each state's heading is the dialog title: "Loading run…", "Run on {Dec 5, 2026}", "This run isn't available.", "We couldn't load this run.". Footer: Close in every state; generic error adds Try again (primary).
+- Map area: `h-[45dvh] min-h-[240px] max-h-[28rem]`, rounded, `relative isolate` (keeps Leaflet's pane z-indexes below the modal's X), wrapped in `aria-hidden="true"`. `RunRouteMap` sets `keyboard={false}`, `zoomControl={false}` (pinch/double-tap/drag still work), `scrollWheelZoom={false}` and puts `tabindex="-1"` on the attribution links, so nothing focusable sits inside the aria-hidden area. The attribution stays visible and clickable.
+- Fit: `MapContainer bounds` + `boundsOptions { padding: [24, 24], maxZoom: 17 }` (constants `RUN_ROUTE_MAP`); bounds computed in JS (no `leaflet` value import is needed besides react-leaflet).
+- Markers: Start = green `#059669` filled circle with a white ring; Finish = dark `#0f172a` circle with a dashed white ring (a "checkered" hint; no PNG). Both have permanent text tooltips; Start points left and Finish right, so a loop / out-and-back keeps both labels readable; Finish is drawn after Start (on top).
+- Stats (`RunStatsPanel`, reusable): Started (`formatDateTime`, local), Distance, Duration, Avg pace (`formatPace(round(duration/distance))`, hidden < 0.1 km), Points "+N PTS".
+- No-route: stats first, then a dashed-border `EmptyState` with the map icon and the exact spec copy.
+- LedgerList: a run row is one `<button type="button">` covering the whole row (`min-h-12`, ≥ 48 px), with the points and a trailing "View run ›" (map icon only when `run.has_route`). Accessible name `"{label}, {+N} PTS, view run"`. Focus returns to the row on close (Modal restores the previously focused element).
+
+**Deviations / notes**
+1. `LedgerItem.run` is **optional** (`run?: … | null`) instead of D12.10's required field, so existing fixtures and tests keep compiling. Dev may keep it optional; the server always sends it.
+2. `RunDetail` **extends `LoggedRun`**, so it also has `ledger_id` (the endpoint returns it). That is one field more than the BA's sketch.
+3. `status 'ready'` with `run === null`, or `status 'error'` with `errorKind === null`, renders the **generic** error (defensive).
+4. Extra exports: `RunStatsPanel`, `RunRouteMapFallback`, `RUN_DETAIL_COPY`, `MapIcon`.
+5. R12.13: the explainer bullet and the success line are in `LIVE_RUN_COPY.routeExplainer` / `.routeSaved`. The success line is driven by the new `routeSaved?: boolean` prop. Dev decides its value in D12.8. Neither the confirm-finish dialog nor `pendingRun` copy changed, since the spec asks for neither. The old S4 copy table rows (E9 UX note 3, "S4 UX notes" explainer row) are left as history; S5 Supersessions already overrides them.
+6. AC-12.U4 test stubs react-leaflet (jsdom has no layout/canvas, and Leaflet clips a 0×0 map). `RunRouteMap` exposes `data-route-points` on its wrapper so QA can assert the point count in the real-Leaflet test.
+
+---
+
+<a id="s5-qa-results"></a>
+### S5 QA results (2026-12-09)
+
+**Status: QA PASSED.** There are no defects and 4 informational observations below. **Next: PO sign-off and the on-device checks 1–5.** These checks are manual because QA could not run a device. The PO signs off; QA does not.
+
+Environment: the existing `rr-qa-pg` container (PostgreSQL 16, `127.0.0.1:55432/rr_test`, the default in `vitest.integration.config.ts`). No DB mocks. Node v26.14.0 on this host (see S4 O-3). **Application code was not changed. Nothing was committed.** The new test files were type-checked ad hoc with `tsc --strict`: clean. `tests/` is still outside every tsconfig.
+
+#### Files added / changed (tests only)
+| File | Tests | What |
+|---|---|---|
+| `tests/integration/13-run-routes.test.ts` (new) | 37 | E12 server, AC-12.1 – AC-12.14. Also the server half of AC-12.19: the **real** client `submitRunWithRoute` (`views/runSubmit.ts`) runs against the real server. `fetch` is wrapped only to point `API_BASE` at the test server and add the cookie. |
+| `tests/components/LiveRunRoute.test.tsx` (extended) | 10 Dev + **13 QA** | Adds a "QA: R12.7 fallback edge cases and routeSaved" block (below). |
+| `tests/components/RunRouteMapLeaflet.test.tsx` (new, jsdom) | 7 | AC-12.21 / AC-12.U4 with **real** react-leaflet 4.2.1 + leaflet 1.9.4. Two test-only shims are installed before Leaflet loads: `SVGSVGElement.createSVGRect`, so Leaflet uses its SVG renderer, and a 400×300 `clientWidth`/`clientHeight`. No network is used; jsdom does not fetch `<img>` tiles. |
+| `tests/components/routeSimplify.test.ts` (new, node) | 11 | AC-12.15 `simplifyRoute` / `toRouteData` and AC-12.16 the `route` mirror in `liveRunTrack.addFix`. The spec files list had no test file for these yet. |
+
+#### Commands (actual results)
+| Command | Before (Dev baseline) | After (QA) |
+|---|---|---|
+| `npm run typecheck` | pass | **pass** (3 tsconfigs) |
+| `npm test` | 10 files, 173/173 | **12 files, 204/204**, green on **3 consecutive runs** (173 + 13 LiveRunRoute QA + 7 RunRouteMapLeaflet + 11 routeSimplify) |
+| `npm run test:integration` | 11 files, 161/161 | **12 files, 198/198**, green on **3 of 3 runs** (119 s / 106 s / 106 s). Per file: 01 2, 02 5, 03 12, 04 9, 05 14, 06 8, 07 4, 08 28, 09 27, 10 19, 12 33, **13 37**. No flaky test. `08-runs` perf: median 20 ms, max 21 ms. |
+| `npm run build` (server + client) | entry 577.97 kB | **pass. The entry chunk `index-CmGMeWxA.js` is 577.97 kB (gzip 149.99 kB)**, which is +5.52 kB over S4's 572.45 kB, within the 8 kB budget. Separate chunks: `RunDetailContainer-*.js` 9.86 kB, `RunRouteMap-*.js` 3.61 kB, `TileLayer-*.js` 154.15 kB (Leaflet), `LiveRunContainer-*.js` 68.82 kB. A grep of the entry for `leaflet`, `L.TileLayer`, `_leaflet_`, `simplifyRoute`, `routeSimplify` and `No route map for this run` gives 0 hits each. The entry CSS has 0 `leaflet` rules. The only reference to `TileLayer-*.js` from `RunDetailContainer-*.js` is the `__vite__mapDeps` preload list of `import("./RunRouteMap-*.js")`; its one static import is the entry. So Leaflet downloads only when a run with a route is opened. (The entry contains the `MAP_TILES` strings, `tile.openstreetmap` and `OpenStreetMap`, from `constants.ts`. That is data, not Leaflet code.) |
+
+#### Results per area
+- **Schema (AC-12.1, AC-12.2).** `route_data` is `jsonb`, `is_nullable YES`, no default. `runs_route_data_chk` is a `c` constraint whose definition has `route_data IS NULL`, the `CASE WHEN jsonb_typeof(route_data) = 'array'`, `>= 2`, `<= 2000` and `ELSE false`. There is no index on `route_data`, and the triggers are still `runs_no_truncate` and `runs_no_update_delete`. **`ensureSchema()` ×2 is a no-op.** Column info, every `runs` constraint definition, attribute order, indexes, triggers and an md5 of all rows are identical. **Upgrade:** I dropped the column on a DB holding runs and re-ran `ensureSchema()`. The md5 of every other column is identical, all `point_ledger` rows are identical, `route_data` is NULL everywhere, and GET returns `has_route:false`. **Direct SQL:** number, string, boolean, JSON `null`, object, `[]`, 1 element and 2 001 elements each fail with `runs_route_data_chk`, never "cannot get array length". 2 and 2 000 elements and SQL NULL succeed. **`runs_immutable()`:** `UPDATE … SET route_data` NULL→value, value→value, value→NULL, `SET route_data = route_data` and `DELETE` all raise `RUN_IMMUTABLE`, and the rows are unchanged.
+- **Round trip (AC-12.3, AC-12.4).** A 50-point route returns 201. The body keys are exactly `balance, replayed, run`, `run` has exactly the 7 S2 keys, and the body has no `route_data`, `"lat"` or `"lng"`. GET returns 200 with `Cache-Control: private, no-store` and body `{run}` with S2 keys + `has_route` + `route_data`. The S2 part deep-equals the POST `run`, `route_data` deep-equals the sent array, and the DB has exactly `lat, lng, ts` per point. **Precision rule:** 7- and 8-decimal input comes back rounded to 6 (`51.5073519` → `51.507352`). `-0.0000001` → `0`, never `-0`. `89.9999999 / -179.9999999` → `90 / -180`. `ts` is unchanged, and the stored text has no 7th decimal and no `-0`. A missing key and `route_data: null` both give 201, then GET returns 200 with `has_route:false, route_data:null`.
+- **Validation (AC-12.5).** I tested 33 invalid shapes. Each returns 400 `VALIDATION_ERROR` with **only** `fields.route_data` (a string), writes nothing to `runs` or `point_ledger`, and **does not consume the key**: each of the 33 keys then gets 201 `replayed:false` without a route. The shapes:
+  - not an array: object, string, number, boolean, `[]`
+  - point count: 1 point, 2 001 points
+  - bad elements: an element that is `null` or an array; missing `ts` or `lat`; extra `alt`; `accuracy` on every point; `latitude` instead of `lat`
+  - coordinates out of range: `lat` ±90.000001, `lng` ±180.000001
+  - wrong types: `lat`/`lng` as strings, `lat: null` (what `JSON.stringify` makes of NaN/Infinity), `"NaN"`, boolean `lng`
+  - bad `ts`: `ts` +0.5, as a string, as an ISO date; equal and decreasing `ts`; `ts` in seconds instead of milliseconds
+  - time window: first `ts` −121 s and −120 001 ms; last `ts` +121 s and +120 001 ms past the end
+
+  More checks:
+  - `1e400` in the raw body (Infinity after `JSON.parse`) → `fields.route_data`. A literal `NaN` → 400 `MALFORMED_JSON`.
+  - The > 2 000-point message is exactly "Route can have at most 2000 points.", and `ROUTE_LIMITS` equals the spec.
+  - **Boundaries pass:** 2 and 2 000 points, `ts` exactly −120 000 / +120 000 ms, `lat` ±90 and `lng` ±180.
+  - Bad `distance_km` + bad route → both fields. Bad duration + bad `started_at` + bad route → all three. With an invalid `started_at`, the ts window is skipped and only `started_at` is reported (D12.2).
+- **Idempotency and credit (AC-12.6, AC-12.7).** Same key + same route ×3 → 201, 200, 200 (`Idempotent-Replayed: true`) with an identical `run`, one run, one `run_credit` and SUM 355. Same key + a different route, no route, `null`, or a 2 000-point route → 200 replay each time, and the stored route is unchanged. A run first saved **without** a route stays route-less after a same-key replay **with** a route. Same key + a different distance → 422 `IDEMPOTENCY_KEY_MISMATCH` and nothing changes. Points are `floor(m/50)` whatever the geometry: 5.25 km → 105, 0.149 → 2, 1.0 → 20, 10.049 → 200, with 2 points 10 km apart or a 2 000-point route, and the ledger deltas match. A route + 10 km in 1 439 s → 422 `SPEED_LIMIT_EXCEEDED`, nothing stored, key not consumed. At 1 440 s (exactly 25 km/h) → 201.
+- **Ownership, ids, auth (AC-12.8 – AC-12.10).** These requests all return **byte-identical** bodies, `{"error":"Run not found.","code":"RUN_NOT_FOUND"}`, with the same `Content-Type`, `Content-Length` and `Cache-Control: private, no-store`:
+  - user B asking for A's run
+  - an unknown id and `2147483647`
+  - `abc`, `0`, `-1`, `1.5`, `01`, `2147483648`, `99999999999`, `1e3`, `0x10`, `null`, `<id>abc` (never a 500)
+
+  The 404 body contains no route, distance or user data. B's own run → 200, and A's own run → 200. `?user_id=A` or a body `user_id` does not let B read A's run, and A with `?user_id=B` still gets A's run. No cookie, an unknown cookie or an expired session → 401 `UNAUTHENTICATED` for a valid id and for a malformed id (401 is checked first).
+- **Lists (AC-12.11, AC-12.12, R12.8).** The test user had a welcome bonus, a route run (2 000 points), a manual run, a legacy run (direct SQL, NULL), a seed `run_credit` with no runs row, an expired credit with its `expiry_adjustment`, and a redemption. `GET /api/profile` items all have `run`: `{id, has_route:true}` for the route run and `{id, has_route:false}` for the manual and legacy runs. Seed credit, expired credit, welcome bonus, redemption and expiry adjustment have `null`. `run` keys are exactly `id, has_route`. The serialized response has no `route_data`, `"lat"`, `"lng"` or `-89.1`, and `balance` = SUM(delta). The legacy run's GET → 200 `has_route:false`. **Static gate:** every `route_data` in `profile.ts` is `route_data IS NOT NULL`. `runs.ts` has exactly one SELECT with `route_data`, and it has `WHERE id = $1 AND user_id = $2`. `RUN_COLUMNS` is unchanged. `auth`, `rewards`, `admin`, `staff`, `ledger`, `etl` and `onboarding` never mention `route_data`.
+- **Large routes and body limits (AC-12.13, AC-12.14).**
+  - A 2 000-point route with max-length coordinates is **112 156 B** → 201, and GET returns all 2 000 points intact. `pg_column_size` is 24 383 B.
+  - The `/api/runs` limit is exact: **262 144 B → 201, 262 145 B → 413** `{"error":"Request body is too large.","code":"PAYLOAD_TOO_LARGE"}`. A 5 000-point route also gets 413. Nothing is persisted, the ledger rows are identical, and the same key then gets 201.
+  - Every other route stays at 32 kb: `PATCH /api/profile`, `POST /api/rewards/redeem`, `POST /api/auth/login` and `POST /api/onboarding` each return 413 at 32 769 B and at 40 kB. `PATCH /api/profile` at exactly 32 768 B is parsed, and `/api/runs` at 40 kB → 201.
+  - GET of a 2 000-point route: median 9–12 ms, max 12–15 ms (limit 500 ms).
+- **Concurrency (×5 each, fresh schema per iteration).**
+  - 10 parallel POSTs, same key + same route → exactly one 201 and nine 200, one run id, one run, one `run_credit`, SUM 355, every response's balance 355, and the route stored once and intact.
+  - 10 parallel POSTs, same key + **10 different routes** → one 201 and nine 200 replays. The stored route is the one sent by the request that got the 201.
+  - 5 parallel different runs, each with its own route → five 201s, no route mixed up between rows, and SUM = 250 + 5 × 105 = max balance.
+- **Ledger invariants.** I took a snapshot of every `point_ledger` row around route saves, replays (same or other route), 400 / 413 / 422 rejections and GETs. Existing rows never change, and exactly one row is appended per credited run and none otherwise. The last POST balance = `/api/auth/me` balance = SUM(delta) = 460. Every `run_credit` links 1:1 to a run. `runs.ts` has one `INSERT INTO point_ledger`. The `08-runs` static gate (no UPDATE/DELETE/TRUNCATE of `runs`/`point_ledger` in `src/`) is green.
+- **R12.7 fallback against the real server (AC-12.19, real `submitRunWithRoute`).**
+  - A valid route → 1 POST, 201, `routeSaved:true`, route stored.
+  - **GPS clock off by > 120 s** (the spec edge case) → the real 400 with only `fields.route_data`, then **one** re-send: same header key and body key, exactly the four S2 keys. That gives 201 `replayed:false`, `routeSaved:false`, `onRouteRejected` ×1, one run, one `run_credit`, and stored route NULL. A later same-key send → 200 replay, still one credit, SUM 355.
+  - A 5 000-point route → the real **413** → one re-send without the route → 201, credited once.
+  - 400 with `distance_km` + `route_data` → terminal: 1 POST, `ApiFailure` with both fields, nothing persisted.
+  - A route-only 400 followed by a terminal re-send (409 `RUN_ALREADY_LOGGED`, 422 `SPEED_LIMIT_EXCEEDED`) → exactly 2 POSTs, no loop.
+  - A route with < 2 points → no `route_data` key, 1 POST.
+- **Client fallback and `routeSaved` (LiveRunRoute QA block, 13 tests, real `useLiveRun` + `runSubmit` + `api()`).**
+  - Route-only 400 → re-send gets NETWORK_ERROR once → retried with the same key, still no route → success, no "Route saved".
+  - Route-only 400 → re-send NETWORK_ERROR ×3 → error with Try again and the pending entry kept. Try again sends the same key with **no route** (Dev deviation 2 for network failures) → success, no "Route saved", pending cleared, storage coordinate-free.
+  - NETWORK_ERROR, then a route-only 400 on the retry → `[route, route, no route]`, the fallback happens once.
+  - 413 → re-send 500 → Try again without the route, same key (deviation 2 for 413).
+  - Route-only 400 → re-send 409 → terminal: exactly 2 POSTs, no Try again, pending cleared.
+  - Each of these gives **exactly 1 POST** with no route-less re-send: 400 with only `started_at`, 400 `VALIDATION_ERROR` without `fields`, 400 `MALFORMED_JSON`, 422 `SPEED_LIMIT_EXCEEDED`, 422 `IDEMPOTENCY_KEY_MISMATCH`.
+  - NETWORK_ERROR ×3 with the route kept in memory → Try again sends the identical body **with** the route → "Route saved" shown.
+  - A 200 replay of a route-carrying POST → "Route saved".
+  - After a fallback run, "Start another run" gets a new key and sends its own route → "Route saved" for the new run.
+  - Dev's existing 10 tests cover: happy path, pending entry without route, NETWORK ×2, < 2 points, 400/413 fallback, the terminal mixed 400, re-send 500 → Try again, `isRouteOnlyRejection`, and Save now.
+- **Real map (AC-12.21 / AC-12.U4, RunRouteMapLeaflet, 7 tests).**
+  - The SVG renderer is active (`L.Browser.svg`).
+  - **Polyline:** one `L.Polyline` holding every point in order with `line_color`. Its rendered SVG `<path d>` has exactly `route.length` vertices for a 25-point zig-zag, for example `M189 242L212 234L189 226…`.
+  - `data-route-points` = 25 and = 2000. The 2 000-point layer holds 2 000 latlngs (Leaflet simplifies sub-pixel vertices only when drawing).
+  - **Markers:** two `L.CircleMarker`s at `route[0]` and `route[last]`, fill `#059669` and `#0f172a`, Finish `dashArray '3 3'`. Two `.leaflet-tooltip` elements in the DOM read "Start" and "Finish", permanent, directions left and right. Finish's path comes after Start's, so it is drawn on top. On a loop route both labels still render.
+  - **Tiles and attribution:** one `L.TileLayer` with `MAP_TILES.url` (https). Tile `<img>` src matches `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. `.leaflet-control-attribution` contains "OpenStreetMap" with a link to `openstreetmap.org/copyright`, and every attribution link has `tabindex="-1"`.
+  - **Controls and view:** no zoom control; `scrollWheelZoom` and `keyboard` are disabled. Map bounds contain every point, zoom ≤ 17, and a 10 m 2-point route is capped at 17.
+  - **Real browser render (manual, not a committed test):** I built a throwaway Vite page in the session scratchpad that mounts only `RunRouteMap` (layout CSS for `h-full`/`w-full` added, since Tailwind was not in that harness). I screenshotted it with the **installed** headless Chrome, with all DNS blocked (`--host-resolver-rules="MAP * ~NOTFOUND"`), so no tile request left the machine. Result: indigo polyline, green Start dot labelled "Start" on its left, dark dashed Finish dot labelled "Finish" on its right, and "Leaflet | © OpenStreetMap contributors" visible at the bottom right. The DOM dump showed `data-route-points="40"`, 2 tooltips and real path geometry. Nothing was added to the project or `package.json`.
+  - **Not verifiable here:** the real tile images and the look inside the app's modal (Tailwind + `leaflet.css` in the real bundle, the `aria-hidden` wrapper and modal stacking). See on-device check 1.
+- **Simplification and track (AC-12.15, AC-12.16, routeSimplify, 11 tests).**
+  - The constants are 3 / 2 000 / 6.
+  - A 10 000-point straight line, both north-south and diagonal, simplifies to exactly 2 points (first and last).
+  - 1 h noisy track (3 600 points): every dropped point is within 3 m (+0.2 m slack for rounding) of the simplified segment.
+  - 24 h noisy track (86 400 points): 1 984 points in **143 ms**, max deviation 12.0 m (≤ 384 m). The output is deterministic and the input is not mutated.
+  - Every output point is an input point (rounded): `ts` strictly increasing, ≤ 6 decimals, no `-0`, first and last kept.
+  - A 5 000-corner zig-zag with 1 km amplitude survives 384 m and is uniformly decimated to exactly 2 000.
+  - `maxPoints` 10 → ≤ 10; 1 is clamped to 2; ≤ 2 inputs are only rounded; `[]` → `[]`. An out-and-back route keeps its turn-around point.
+  - `toRouteData`: 0 or 1 points → null, 2 → 2, 10 000 → ≤ 2 000.
+  - **`addFix`:** `route.length === track.length` after every one of 16 fixes covering normal, jitter, accuracy, stale, order, jump ×5, re-anchor, normal, gap-accepted and normal. `route[i]` = the accepted fix's `{lat, lng, timestamp}` = `track[i]`, and `ts` is strictly increasing. A rejected fix keeps the same `route` array. The `toPayload` key set is unchanged.
+
+#### Per-AC results
+| AC | Result | Where |
+|---|---|---|
+| AC-12.1 | **PASS** | 13-run-routes "AC-12.1 / AC-12.2 schema" (first two tests) |
+| AC-12.2 | **PASS** | 13 "direct SQL …", "runs_immutable() …" |
+| AC-12.3 | **PASS** | 13 "50-point route …", "precision rule …" |
+| AC-12.4 | **PASS** | 13 "AC-12.4: no route_data key, and route_data: null …" |
+| AC-12.5 | **PASS** | 13 "AC-12.5 route validation" (5 tests) |
+| AC-12.6 | **PASS** | 13 "AC-12.6 / AC-12.7" (first 4 tests) + concurrency block |
+| AC-12.7 | **PASS** | 13 "points = floor(…)", "above 25 km/h …" |
+| AC-12.8 | **PASS** | 13 "B asking for A's run …" |
+| AC-12.9 | **PASS** | 13 "no cookie, unknown cookie, expired session …" + malformed ids in AC-12.8 |
+| AC-12.10 | **PASS** | 13 "user_id in query or body …" + `Cache-Control` asserted on 200 and 404 |
+| AC-12.11 | **PASS** | 13 upgrade test + profile test (legacy run GET) |
+| AC-12.12 | **PASS** | 13 "ledger items carry run …" + R12.8 static gate |
+| AC-12.13 | **PASS** | 13 "AC-12.13 large routes and body limits" (3 tests) |
+| AC-12.14 | **PASS** | 13 "GET of a 2 000-point route < 500 ms" (median 9–12 ms) |
+| AC-12.15 | **PASS** | routeSimplify.test.ts (8 tests) |
+| AC-12.16 | **PASS** | routeSimplify.test.ts "AC-12.16" (3 tests) |
+| AC-12.17 | **PASS** | LiveRunRoute (Dev): happy path, 2-point / < 2-point |
+| AC-12.18 | **PASS** | LiveRunRoute (Dev): NETWORK ×2, pending entry, storage scan, Save now; QA: NETWORK ×3 → Try again identical body with route, storage scan after the fallback |
+| AC-12.19 | **PASS** | LiveRunRoute (Dev + QA, 400/413/terminal/re-send failures) and 13 "R12.7 fallback: real submitRunWithRoute against the real server" (6 tests) |
+| AC-12.20 | **PASS** | LogRunContainer.test.tsx:83 (exact four S2 keys), unchanged |
+| AC-12.21 | **PASS** (container states by Dev; the real-Leaflet part by QA) | RunDetailContainer.test.tsx (Dev: loading/ready/no-route without the chunk/404/500/network/401/stale), RunDetailModal.test.tsx (no fetch), **RunRouteMapLeaflet.test.tsx** (real Leaflet) + the headless-Chrome screenshot (manual) |
+| AC-12.22 | **PASS** with one gap | RunDetailContainer.test.tsx (Dev): only `run` rows are buttons, click/Enter open `GET /api/runs/7`, Escape and Android back close it, focus returns. **Space** is not simulated (jsdom `fireEvent` does not activate a native `<button>` on Space). The row is a native `<button type="button">`, so the browser provides it. |
+| AC-12.23 | **PASS** | RunDetailModal.test.tsx (Dev scan of `src/client`); QA grep: "route stays on your phone" 0 hits in `src/client`; `LiveRunScreen.tsx:109` / `:111` have the R12.13 copy |
+| AC-12.U1 – U5 | **PASS** | UX tests (RunDetailModal, RunRouteMap stubbed) + U4 with real Leaflet above |
+| AC-12.D1 | **PASS** | `git status src/server`: only `app.ts`, `profile.ts`, `runs.ts`, `schema.sql`, `validation.ts`; one `INSERT INTO point_ledger` in `runs.ts`; 08-runs 28/28 |
+| AC-12.D2 | **PASS** | commands table above |
+| AC-12.D3 | Recorded by Dev; QA re-measured: 2 000-point body 112 156 B, `pg_column_size` 24 383 B, 24 h simplify 143 ms / 1 984 points |
+
+#### Defects
+**None.** Production code was not changed.
+
+#### Observations (informational, no change requested; for PO/Dev)
+- **O5-1 (device risk, check on device; not reproduced).** The route `ts` window is `[started_at − 120 s, started_at + duration_seconds·1000 + 120 s]`. `duration_seconds` comes from `performance.now()` (S4 design), and the route `ts` values are GPS wall-clock times. If the Android WebView's monotonic clock does not advance while the phone is suspended during a screen lock, the duration will be shorter than the real elapsed time. Fixes after the lock would then fall past `end + 120 s`. The server would reject the route, and the R12.7 fallback would save the run **without** its map: points are safe, the map is lost. This ties to the S4 on-device check 5 ("timer includes locked time"). Please record during on-device check 2 or 3 whether a screen-locked run still shows "Route saved".
+- **O5-2.** A same-key replay that carries an **invalid** route gets 400 `fields.route_data`, not the 200 replay, because validation runs before the replay lookup. This matches S2 for invalid S2 fields. The client's R12.7 fallback turns it into a 200 replay, so no run is lost.
+- **O5-3.** `routeSaved` reflects the request, not the stored row. A 200 replay of a route-carrying POST shows "Route saved" even if the original was stored differently. In the app a replay always carries the same frozen route, or none after a rejection, so this is accurate in practice.
+- **O5-4.** On a route-carrying POST, 400 `MALFORMED_JSON` is not in `TERMINAL_RUN_CODES`, so the live run shows Try again and keeps the pending entry (unchanged S4 behaviour). There is no route fallback for it, which is correct because the fallback is only for `fields.route_data`/413. The client can't produce it anyway: `JSON.stringify` turns NaN into `null`, which the server rejects as a route-only 400.
+
+#### Not covered by automation
+- A real browser render **inside the app**: modal + Tailwind + `leaflet.css`, real OSM tiles, pinch and zoom. Only an isolated headless-Chrome render with tiles blocked was done (above).
+- AC-12.22 Space-key activation (native button behaviour, not simulated in jsdom).
+- `RunDetailContainer` after a 401: it then shows `generic` until the app unmounts (Dev note D12.9). Only the handler call is asserted.
+- Deviation 1 window: Android back during the first lazy load of `RunDetailContainer` (≈ 2.5 kB gzip) falls through to minimise. Not testable in jsdom with real chunk timing. Check on device (check 5).
+- nginx `client_max_body_size 3m` in front of the 256 kb limit (no nginx in the test env).
+
+#### On-device checks that remain manual (from the spec; QA cannot run a device; record the device model, Android version, WebView version and plugin versions)
+1. Real GPS run ≥ 1 km → Finish → Points history → open the run. The route should match the path run, the Start and Finish markers should be in the right places, and the stats should match the summary. Also check the look inside the modal (tiles, attribution, labels readable on a loop).
+2. A 60+ minute run should save the first time. Record the request size and point count. Also record whether the screen was locked during the run and whether "Route saved" appeared (O5-1).
+3. Airplane mode at Finish → retries → force-close → reopen → Save now. The run should be credited once and open with the **no-route** state (S5-A-2).
+4. Open an older (pre-Sprint-5) run and a manual run. Both should show the no-route state, with no map tiles requested (check in the WebView devtools Network tab).
+5. Hardware back closes the modal, not the app. Include a back press during the very first "View run" tap (deviation 1 lazy-load window).
+
+*QA, 2026-12-09. Not committed.*
+
+- **2026-12-10:** QA PASSED (198/198 integration, 204/204 component), signed off by the PO. Status set to SPRINT 5 COMPLETE (on-device checks 1–5 outstanding).

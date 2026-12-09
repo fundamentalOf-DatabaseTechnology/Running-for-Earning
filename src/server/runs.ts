@@ -7,6 +7,11 @@
  *
  * point_ledger is append-only: the only statement here that writes it is the run_credit INSERT.
  * runs is immutable: rows are only INSERTed (trigger runs_immutable()).
+ *
+ * E12 (Sprint 5): the optional route_data is validated with the other fields and written ONLY by the runs INSERT
+ * below. It is never part of RUN_COLUMNS / toRun() / findRunByKey() / samePayload() (R12.3, R12.6), so POST
+ * responses and idempotent replays are unchanged. GET /api/runs/:id is the only response carrying route_data.
+ * Privacy (S5): never log POST /api/runs request bodies (they contain GPS coordinates).
  */
 import { Router } from 'express';
 import { getPool, isUniqueViolation, type DbClient, type Queryable } from './db.js';
@@ -14,7 +19,16 @@ import { HttpError, unauthenticated, validationError } from './errors.js';
 import { requireSession, sessionUserId } from './auth.js';
 import { applyExpiryAdjustments, getBalance, settledBalance } from './ledger.js';
 import { readIdempotencyKey } from './rewards.js';
-import { bodyOf, exceedsSpeedLimit, RUN_LIMITS, runPoints, validateRunInput, type RunInput } from './validation.js';
+import {
+  bodyOf,
+  exceedsSpeedLimit,
+  MAX_INT4,
+  RUN_LIMITS,
+  runPoints,
+  validateRunInput,
+  type RoutePoint,
+  type RunInput,
+} from './validation.js';
 
 export const runsRouter = Router();
 runsRouter.use(requireSession);
@@ -197,11 +211,21 @@ export async function logRunInTransaction(
   // 14. The run row, linked 1:1 to its credit. distance_km = distance_m / 1000 computed exactly in SQL.
   let row: RunRow;
   try {
+    // R12.1/R12.3: route_data is written here and nowhere else (NULL = no route). Not returned (R12.3).
     const ins = await client.query<RunRow>(
-      `INSERT INTO runs (user_id, distance_km, duration_seconds, started_at, points_awarded, ledger_id, idempotency_key)
-       VALUES ($1, $2::int::numeric / 1000, $3, $4::timestamptz, $5, $6, $7)
+      `INSERT INTO runs (user_id, distance_km, duration_seconds, started_at, points_awarded, ledger_id, idempotency_key, route_data)
+       VALUES ($1, $2::int::numeric / 1000, $3, $4::timestamptz, $5, $6, $7, $8::jsonb)
        RETURNING ${RUN_COLUMNS}`,
-      [userId, input.distance_m, input.duration_seconds, input.started_at, points, ledgerId, key],
+      [
+        userId,
+        input.distance_m,
+        input.duration_seconds,
+        input.started_at,
+        points,
+        ledgerId,
+        key,
+        input.route_data === null ? null : JSON.stringify(input.route_data),
+      ],
     );
     row = ins.rows[0];
   } catch (err) {
@@ -219,3 +243,34 @@ export async function logRunInTransaction(
   const balance = await getBalance(client, userId);
   return { run: toRun(row), balance };
 }
+
+/* ------------------------------------------------------------------ E12 (Sprint 5): GET /api/runs/:id */
+
+/** R12.9 / API contract: canonical positive INT4 only ("01", "1.5", "0", "-1", > 2^31-1 are misses, never a 500). */
+const RUN_ID_RE = /^[1-9][0-9]{0,9}$/;
+function parseRunId(raw: unknown): number | null {
+  if (typeof raw !== 'string' || !RUN_ID_RE.test(raw)) return null;
+  const n = Number(raw);
+  return n <= MAX_INT4 ? n : null;
+}
+
+/** One body for every miss (unknown, another user's, malformed): run ids cannot be probed (S5-A-6). */
+const runNotFound = () => new HttpError(404, 'RUN_NOT_FOUND', 'Run not found.');
+
+runsRouter.get('/:id', async (req, res) => {
+  // 401 is answered by requireSession before this point; identity only from rr_session (never body/query).
+  const userId = sessionUserId(req);
+  res.set('Cache-Control', 'private, no-store'); // on 200 and 404 alike
+  const id = parseRunId(req.params.id);
+  if (id === null) throw runNotFound();
+  // R12.9: ONE ownership-scoped query.
+  const r = await getPool().query<RunRow & { route_data: RoutePoint[] | null }>(
+    `SELECT ${RUN_COLUMNS}, route_data FROM runs WHERE id = $1 AND user_id = $2`,
+    [id, userId],
+  );
+  const row = r.rows[0];
+  if (!row) throw runNotFound();
+  res.json({
+    run: { ...toRun(row), has_route: row.route_data !== null, route_data: row.route_data },
+  });
+});

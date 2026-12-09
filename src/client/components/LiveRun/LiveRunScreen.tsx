@@ -46,6 +46,12 @@ export interface LiveRunScreenProps {
   error?: RunLogError | null;
   /** 201 / 200-replay body. Read in `success` (both look the same). */
   result?: RunLogResult | null;
+  /**
+   * Sprint 5 R12.13: true when the successful POST (201 / 200 replay) carried `route_data`. Shows "Route saved. View it
+   * from Points history." in `success`. False/omitted after the R12.7 fallback (route dropped), for "Save now" of a
+   * pending run (no route, S5-A-2) and for tracks under 2 points.
+   */
+  routeSaved?: boolean;
   /** The lazy `LiveRunMap` inside `<Suspense>`. Rendered in acquiring / ready / running / confirm-*. */
   mapSlot: ReactNode;
 
@@ -98,6 +104,13 @@ export const LIVE_RUN_COPY = {
   unsupported: 'GPS tracking needs a secure (https) connection and location support. Use Log a run instead.',
   locationOff: 'Location is turned off. Turn on Location in your phone’s quick settings, then tap Try again.',
   savedOnPhone: 'Your run is saved on this phone.',
+  /** Sprint 5 R12.13 (S5-Q-1 approved): pre-permission explainer, third bullet. */
+  routeExplainer:
+    'When you finish, we save your distance, time and a simplified map of your route to your account, so you can view it later.',
+  /** Sprint 5 R12.13: success line, only when the POST carried a route and returned 201/200 (`routeSaved`). */
+  routeSaved: 'Route saved. View it from Points history.',
+  /** Sprint 5 (PO, 2026-12-09): "Finish run?" confirm dialog, shown when the run is long enough to be saved. */
+  finishRouteNote: 'A simplified map of your route will be saved to your account.',
 } as const;
 
 const MAP_PHASES: ReadonlySet<LiveRunPhase> = new Set<LiveRunPhase>(['acquiring', 'ready', 'running', 'confirm-finish', 'confirm-discard']);
@@ -590,7 +603,7 @@ function ConfirmDialog(props: LiveRunScreenProps & { keepRunningRef: RefObject<H
                 <span className="font-mono font-bold text-slate-900">{formatClock(elapsedSeconds)}</span>
                 {short ? '.' : <>. You'll earn <span className="font-mono font-bold text-emerald-700">+{formatPoints(pointsPreview)} PTS</span>.</>}
               </p>
-              {short ? <p className="font-semibold text-amber-800">{LIVE_RUN_COPY.tooShort}. Keep running to reach 0.1 km.</p> : null}
+              {short ? <p className="font-semibold text-amber-800">{LIVE_RUN_COPY.tooShort}. Keep running to reach 0.1 km.</p> : <p>{LIVE_RUN_COPY.finishRouteNote}</p>}
               {tooFast ? (
                 <p className="font-semibold text-amber-800">
                   Your average speed is over {RUN_LIMITS.max_speed_kmh} km/h, so this run will probably not earn points.
@@ -716,7 +729,7 @@ function StateView(props: LiveRunScreenProps & { headingRef: RefObject<HTMLHeadi
             </li>
             <li className="flex gap-3">
               <Svg d={ICON.pin} className="h-5 w-5 shrink-0 text-indigo-600" />
-              Your route stays on your phone. We only save distance, time and start time.
+              {LIVE_RUN_COPY.routeExplainer}
             </li>
           </ul>
           <Actions>
@@ -849,7 +862,13 @@ function StateView(props: LiveRunScreenProps & { headingRef: RefObject<HTMLHeadi
 
     case 'success':
       return props.result ? (
-        <SuccessView headingRef={headingRef} result={props.result} onDone={props.onDone} onStartAnother={props.onStartAnother} />
+        <SuccessView
+          headingRef={headingRef}
+          result={props.result}
+          routeSaved={props.routeSaved === true}
+          onDone={props.onDone}
+          onStartAnother={props.onStartAnother}
+        />
       ) : (
         <StateHeader headingRef={headingRef} tone="brand" icon={<Spinner size="md" label="" />} title="Saving your run…" />
       );
@@ -866,11 +885,13 @@ function StateView(props: LiveRunScreenProps & { headingRef: RefObject<HTMLHeadi
 function SuccessView({
   headingRef,
   result,
+  routeSaved,
   onDone,
   onStartAnother,
 }: {
   headingRef: RefObject<HTMLHeadingElement>;
   result: RunLogResult;
+  routeSaved: boolean;
   onDone: () => void;
   onStartAnother?: () => void;
 }) {
@@ -879,6 +900,7 @@ function SuccessView({
     <>
       <StateHeader headingRef={headingRef} tone="success" icon={<Svg d={ICON.check} />} title={`+${formatPoints(result.run.points_awarded)} PTS credited`}>
         <p role="status">Nice run! Your GPS run is saved and the points are in your balance.</p>
+        {routeSaved ? <p>{LIVE_RUN_COPY.routeSaved}</p> : null}
       </StateHeader>
       <div className="flex items-baseline justify-between rounded-2xl bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-4 text-white">
         <span className="text-xs font-bold uppercase tracking-wider text-indigo-200">New balance</span>

@@ -71,6 +71,17 @@ export const LIVE_RUN = {
   polyline_thin_step: 5,
 } as const;
 
+/** Sprint 5 E12 historical route map (R12.12). Display only. */
+export const RUN_ROUTE_MAP = {
+  /** fitBounds padding in px on every side. */
+  fit_padding_px: 24,
+  /** fitBounds never zooms in further than this (a 2-point or stationary route stays readable). */
+  fit_max_zoom: 17,
+  line_color: '#4f46e5',
+  start_color: '#059669',
+  finish_color: '#0f172a',
+} as const;
+
 /** Onboarding weekly-goal slider (mockup: 5–60 km, step 5, default 15). */
 export const WEEKLY_GOAL_SLIDER = { min: 5, max: 60, step: 5, default: 15 } as const;
 

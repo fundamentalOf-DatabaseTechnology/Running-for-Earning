@@ -116,6 +116,18 @@ DROP TRIGGER IF EXISTS runs_no_truncate ON runs;
 CREATE TRIGGER runs_no_truncate BEFORE TRUNCATE ON runs
   FOR EACH STATEMENT EXECUTE FUNCTION runs_immutable();
 
+-- ---------------------------------------------------------------- E12 (Sprint 5): run routes
+-- E12 (Sprint 5): R12.1. Nullable, no default, no backfill (runs are immutable).
+-- ADD COLUMN fires no row triggers, so runs_no_update_delete does not block it. Re-running is a no-op.
+-- The CASE is required: PostgreSQL does not guarantee short-circuit AND, and jsonb_array_length raises on a
+-- scalar/object instead of failing the CHECK. No index (route_data is only read by primary key).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS route_data JSONB NULL
+  CONSTRAINT runs_route_data_chk CHECK (
+    route_data IS NULL OR
+    CASE WHEN jsonb_typeof(route_data) = 'array'
+         THEN jsonb_array_length(route_data) BETWEEN 2 AND 2000
+         ELSE false END);
+
 -- ---------------------------------------------------------------- E4: reward_items, redemptions
 CREATE TABLE IF NOT EXISTS reward_items (
   id                  SERIAL       PRIMARY KEY,

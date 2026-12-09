@@ -29,6 +29,10 @@ export function createApp(): express.Express {
       exposedHeaders: ['Idempotent-Replayed'],
     }),
   );
+  // E12 (Sprint 5, R12.5c): POST /api/runs may carry a route (2 000 points ~ 110 kB), so /api/runs gets its own
+  // 256 kb JSON parser. It must stay BEFORE the global parser: body-parser skips an already-read body.
+  // Every other route keeps 32 kb. Over the limit -> 413 PAYLOAD_TOO_LARGE (errorHandler).
+  app.use('/api/runs', express.json({ limit: '256kb' }));
   app.use(express.json({ limit: '32kb' }));
 
   const api = express.Router();

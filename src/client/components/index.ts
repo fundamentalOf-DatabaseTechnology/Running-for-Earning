@@ -102,3 +102,16 @@ export { RunSummary, type RunSummaryProps } from './Runs/RunSummary';
 export { DurationField, type DurationFieldProps } from './Runs/DurationField';
 export { StartDateTimeField, type StartDateTimeFieldProps } from './Runs/StartDateTimeField';
 export { getRunErrorCopy, type RunErrorCopy } from './Runs/runErrorCopy';
+
+// Historical maps (Sprint 5, E12). RunRouteMap imports Leaflet, so ONLY its props type is exported here (erased at
+// build time). Load the component itself lazily: lazy(() => import('../components/Runs/RunRouteMap')).
+export {
+  RunDetailModal,
+  RunRouteMapFallback,
+  RunStatsPanel,
+  RUN_DETAIL_COPY,
+  type RunDetailModalProps,
+  type RunStatsPanelProps,
+} from './Runs/RunDetailModal';
+export type { RunRouteMapProps } from './Runs/RunRouteMap';
+export { MapIcon } from './shared/MapIcon';

@@ -110,6 +110,16 @@ Helpers in `shared/validation.ts`: `validateRunLog`, `toRunPayload`, `getRunPrev
 
 Entry points: `AppShell`/`ProfileHeader`/`WeeklyGoalProgress` `onStartLiveRun?`, `RunLogForm`/`LogRunModal` `onSwitchToLiveRun?`, `WalletList` `onValidateVoucher?` (staff only). Full contracts are in the handoff ("S4 UX notes").
 
+### Historical maps (Sprint 5, E12)
+| Component | Props | States covered |
+|---|---|---|
+| `RunDetailModal` | `open`, `status: RunDetailStatus`, `run: RunDetail \| null`, `errorKind: RunDetailErrorKind \| null`, `mapSlot`, `onClose`, `onRetry` | loading (skeleton, `aria-busy`), ready + route (map slot + stats), ready + no route (stats + "No route map for this run"), error not-found (Close only), error generic (Try again + Close) |
+| `RunStatsPanel` | `run` | start (local), distance, duration, avg pace (hidden < 0.1 km), "+N PTS" |
+| `RunRouteMapFallback` | none | map-area spinner for the `<Suspense>` around `RunRouteMap` |
+| `RunRouteMap` | `route`, `tileUrl?`, `attribution?`, `className?` | **Imports Leaflet. Load only with `React.lazy(() => import('./Runs/RunRouteMap'))`**; polyline, labelled Start/Finish markers, fit to bounds; not exported as a value from `index.ts` |
+
+Entry point: `LedgerList onOpenRun?(runId)`: rows with `item.run` become buttons. Full contracts are in the handoff ("S5 UX notes").
+
 ## Composition sketch (Dev)
 
 ```tsx

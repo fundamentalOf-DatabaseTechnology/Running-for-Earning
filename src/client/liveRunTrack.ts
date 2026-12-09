@@ -12,7 +12,9 @@
  *   R9.11 GPS quality bands
  * The state is treated as immutable: `addFix` returns a new state object, and `track` is a NEW array only
  * when a point is appended (so the map's memoised thinning does not recompute on every timer tick).
- * Coordinates live in memory only; `toPayload` returns distance/time/start, never coordinates (S4-Q-6).
+ * Coordinates live in memory only; `toPayload` returns distance/time/start, never coordinates.
+ * Sprint 5 (E12, D12.6): `route` mirrors `track` with the fix timestamps (`route.length === track.length`), so
+ * `routeSimplify.toRouteData` can build the optional `route_data` (R12.4). `toPayload` is unchanged.
  */
 import type { GpsQuality, LatLngTuple, RunPayload } from './components/types';
 import { toLocalISOWithOffset } from './components/shared/validation';
@@ -43,6 +45,13 @@ export interface GeoFix {
   timestamp: number;
 }
 
+/** E12 (R12.2): one route point; `ts` = the accepted fix's `GeoFix.timestamp` (epoch ms). */
+export interface RoutePoint {
+  lat: number;
+  lng: number;
+  ts: number;
+}
+
 export type FixReason = 'accuracy' | 'stale' | 'order' | 'invalid' | 'jitter' | 'jump' | 'gap-accepted' | 'reanchor';
 
 export interface TrackCounts {
@@ -64,6 +73,8 @@ export interface TrackState {
   totalM: number;
   /** Accepted points, oldest first. A new array only when a point is appended. */
   track: LatLngTuple[];
+  /** E12 (D12.6): the same accepted points with their fix timestamps. Appended exactly when `track` is. */
+  route: RoutePoint[];
   consecutiveJumps: number;
   counts: TrackCounts;
 }
@@ -118,6 +129,7 @@ export function createTrackState(): TrackState {
     lastPassedTs: null,
     totalM: 0,
     track: [],
+    route: [],
     consecutiveJumps: 0,
     counts: { dropped: 0, jitter: 0, jumps: 0, gaps: 0, reanchors: 0 },
   };
@@ -138,10 +150,11 @@ export function addFix(state: TrackState, fix: GeoFix, nowMs: number): AddFixRes
   }
   const passed: TrackState = { ...state, lastPassedTs: fix.timestamp };
   const point: LatLngTuple = [fix.lat, fix.lng];
+  const routePoint: RoutePoint = { lat: fix.lat, lng: fix.lng, ts: fix.timestamp };
 
   // First fix after Start becomes the first anchor (R9.10).
   if (!passed.anchor) {
-    return { state: { ...passed, anchor: fix, track: [...passed.track, point] }, accepted: true };
+    return { state: { ...passed, anchor: fix, track: [...passed.track, point], route: [...passed.route, routePoint] }, accepted: true };
   }
 
   // R9.9 re-anchor: after 5 consecutive jump rejections, this fix becomes the anchor with 0 m added.
@@ -151,6 +164,7 @@ export function addFix(state: TrackState, fix: GeoFix, nowMs: number): AddFixRes
         ...passed,
         anchor: fix,
         track: [...passed.track, point],
+        route: [...passed.route, routePoint],
         consecutiveJumps: 0,
         counts: bump(passed.counts, 'reanchors'),
       },
@@ -183,6 +197,7 @@ export function addFix(state: TrackState, fix: GeoFix, nowMs: number): AddFixRes
       anchor: fix,
       totalM: passed.totalM + d,
       track: [...passed.track, point],
+      route: [...passed.route, routePoint],
       consecutiveJumps: 0,
       counts: gap ? bump(passed.counts, 'gaps') : passed.counts,
     },

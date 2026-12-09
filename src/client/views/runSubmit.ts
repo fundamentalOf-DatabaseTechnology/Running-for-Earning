@@ -5,6 +5,7 @@
  */
 import type { RunLogResult, RunPayload } from '../components';
 import { api, ApiFailure, type ApiResponse } from '../api';
+import type { RoutePoint } from '../liveRunTrack';
 
 export const MAX_ATTEMPTS = 3;
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -50,12 +51,73 @@ export async function postIdempotent<T>(path: string, body: unknown, key: string
 }
 
 /**
- * POST /api/runs (Sprint 2 contract, unchanged): body `{ distance_km, duration_seconds, started_at,
- * idempotency_key }` + the `Idempotency-Key` header. 201 and 200 replay both resolve the result.
+ * POST /api/runs (Sprint 2 contract): body `{ distance_km, duration_seconds, started_at, idempotency_key }` + the
+ * `Idempotency-Key` header. 201 and 200 replay both resolve the result. Sprint 5 (D12.8): an optional `routeData`
+ * adds `route_data` to the body (live GPS runs only); without it the body is exactly the four S2 keys.
  */
-export async function submitRun(payload: RunPayload, key: string, opts: SubmitOptions = {}): Promise<RunLogResult | null> {
-  const res = await postIdempotent<RunLogResult>('/api/runs', { ...payload, idempotency_key: key }, key, opts);
-  return res ? res.data : null;
+export async function submitRun(
+  payload: RunPayload,
+  key: string,
+  opts: SubmitOptions = {},
+  routeData: RoutePoint[] | null = null,
+): Promise<RunLogResult | null> {
+  const outcome = await submitRunWithRoute(payload, key, routeData, opts);
+  return outcome ? outcome.result : null;
+}
+
+export interface RunSubmitOutcome {
+  result: RunLogResult;
+  /** True only when the request that succeeded carried `route_data` (R12.13 "Route saved" line). */
+  routeSaved: boolean;
+}
+
+export interface RouteSubmitOptions extends SubmitOptions {
+  /** Called when the server rejected the route (R12.7) and the run is re-sent without it. */
+  onRouteRejected?: () => void;
+}
+
+/**
+ * R12.7: true when a POST that carried `route_data` was rejected because of the route only: 413
+ * PAYLOAD_TOO_LARGE, or 400 VALIDATION_ERROR whose `fields` has exactly the one key `route_data`.
+ */
+export function isRouteOnlyRejection(err: unknown): boolean {
+  if (!(err instanceof ApiFailure)) return false;
+  if (err.status === 413) return true;
+  if (err.status !== 400 || err.code !== 'VALIDATION_ERROR') return false;
+  const fields = err.body.fields;
+  if (!fields || typeof fields !== 'object') return false;
+  const keys = Object.keys(fields);
+  return keys.length === 1 && keys[0] === 'route_data';
+}
+
+/**
+ * Live-run save (D12.8). Sends the run with `route_data` when `routeData` has ≥ 2 points; if the server rejects
+ * only the route (R12.7), re-sends ONCE with the same key and the same S2 fields and no `route_data` (legal: the
+ * rejected request persisted nothing and did not consume the key). Every other outcome is handled exactly as
+ * `submitRun` (network retries with the same key; any other failure throws).
+ */
+export async function submitRunWithRoute(
+  payload: RunPayload,
+  key: string,
+  routeData: RoutePoint[] | null,
+  opts: RouteSubmitOptions = {},
+): Promise<RunSubmitOutcome | null> {
+  const base = { ...payload, idempotency_key: key };
+  const withRoute = routeData != null && routeData.length >= 2;
+  if (!withRoute) {
+    const res = await postIdempotent<RunLogResult>('/api/runs', base, key, opts);
+    return res ? { result: res.data, routeSaved: false } : null;
+  }
+  try {
+    const res = await postIdempotent<RunLogResult>('/api/runs', { ...base, route_data: routeData }, key, opts);
+    return res ? { result: res.data, routeSaved: true } : null;
+  } catch (err) {
+    const isCurrent = opts.isCurrent ?? (() => true);
+    if (!isRouteOnlyRejection(err) || !isCurrent()) throw err;
+    opts.onRouteRejected?.();
+    const res = await postIdempotent<RunLogResult>('/api/runs', base, key, opts);
+    return res ? { result: res.data, routeSaved: false } : null;
+  }
 }
 
 /** Codes after which a run key must not be reused (the next submit gets a fresh key). */

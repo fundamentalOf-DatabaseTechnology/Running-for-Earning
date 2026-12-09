@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BalanceCard,
   createEditProfileValues,
@@ -18,11 +18,16 @@ import {
 } from '../components';
 import { api, toApiError } from '../api';
 
+// Sprint 5 E12: the run detail (RunDetailModal + fetch) is its own lazy chunk, loaded on the first "View run", so the
+// entry chunk stays within the S5 budget (AC-12.D2). It lazy-loads RunRouteMap (Leaflet) one level further down.
+const RunDetailContainer = lazy(() => import('./RunDetailContainer'));
+
 interface ProfilePayload {
   user: User;
   balance: number;
   weekly_goal_progress_pct: number;
   expiring_soon: ExpiringSoon | null;
+  /** Sprint 5 (R12.8): each item carries `run: { id, has_route } | null` (never coordinates). */
   ledger: { items: LedgerItem[] };
 }
 
@@ -46,6 +51,14 @@ export function DashboardView({ user, onBalance, onUser, onNavigate, onLogRun, o
   const [editValues, setEditValues] = useState<EditProfileValues>(() => createEditProfileValues(user));
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<ProfileError | null>(null);
+  /** Sprint 5 E12 (R12.11): the run opened from a Points-history row; null = modal closed. */
+  const [openRunId, setOpenRunId] = useState<number | null>(null);
+  /** Mount the lazy detail chunk on the first open and keep it mounted (no re-fetch of the chunk, clean close). */
+  const [runDetailUsed, setRunDetailUsed] = useState(false);
+  const openRun = useCallback((runId: number) => {
+    setRunDetailUsed(true);
+    setOpenRunId(runId);
+  }, []);
 
   /** `quiet`: keep the current data on screen (no skeleton) and ignore failures (background refresh). */
   const load = useCallback(async (quiet = false) => {
@@ -121,7 +134,12 @@ export function DashboardView({ user, onBalance, onUser, onNavigate, onLogRun, o
         </div>
       </div>
       <ExpiringSoonBanner expiring_soon={profile?.expiring_soon ?? null} onUsePoints={() => onNavigate('catalog')} />
-      <LedgerList items={profile?.ledger.items ?? null} status={status} onRetry={() => void load()} />
+      <LedgerList items={profile?.ledger.items ?? null} status={status} onRetry={() => void load()} onOpenRun={openRun} />
+      {runDetailUsed ? (
+        <Suspense fallback={null}>
+          <RunDetailContainer runId={openRunId} onClose={() => setOpenRunId(null)} />
+        </Suspense>
+      ) : null}
       <EditProfileModal
         open={editOpen}
         values={editValues}
