@@ -1,0 +1,21 @@
+{
+  "name": "rewards-cdc",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "${DATABASE_HOST}",
+    "database.port": "${DATABASE_PORT}",
+    "database.user": "${DATABASE_USER}",
+    "database.password": "${DATABASE_PASSWORD}",
+    "database.dbname": "${DATABASE_NAME}",
+    "topic.prefix": "rewards",
+    "plugin.name": "pgoutput",
+    "slot.name": "rewards_slot",
+    "publication.name": "rewards_publication",
+    "publication.autocreate.mode": "disabled",
+    "snapshot.mode": "initial",
+    "table.include.list": "public.users,public.point_ledger,public.redemptions,public.reward_items",
+    "tombstones.on.delete": "true",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:9092",
+    "schema.history.internal.kafka.topic": "schemahistory.rewards"
+  }
+}
