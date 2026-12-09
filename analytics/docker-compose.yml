@@ -13,8 +13,8 @@
 # or start individual pieces with e.g. `--profile analytics kafka-connect`.
 #
 # Memory budget (laptop, full stack ~8-10 GB): kafka ~1 GB, kafka-connect
-# ~1.5 GB, minio ~0.5 GB, spark ~1.5 GB, dremio ~4 GB, superset ~2 GB,
-# catalog-db ~0.5 GB. Don't run dremio + spark + superset simultaneously on
+# ~1.5 GB, kafka-ui ~0.5 GB, minio ~0.5 GB, spark ~1.5 GB, dremio ~4 GB,
+# superset ~2 GB, catalog-db ~0.5 GB. Don't run dremio + spark + superset simultaneously on
 # small machines — use per-service starts: `--profile analytics kafka-connect`.
 #
 # Phase 0 = structure only; Phase 1 wires the Debezium PostgreSQL connector
@@ -104,6 +104,27 @@ services:
       interval: 15s
       timeout: 10s
       retries: 20
+
+  # ---------------------------------------------------------------
+  # kafka-ui — web UI to browse topics/messages (Debezium change
+  # events on rewards.public.*) and connector status (KAN-11).
+  # http://localhost:${KAFKA_UI_HOST_PORT:-8085}
+  # ---------------------------------------------------------------
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: analytics-kafka-ui
+    profiles: ["analytics"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "${KAFKA_UI_HOST_PORT:-8085}:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: rewards-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      # Register the Kafka Connect cluster so connector status is visible.
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: kafka-connect
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://kafka-connect:8083
 
   # ---------------------------------------------------------------
   # MinIO — S3-compatible lake storage (bronze/silver/gold buckets,

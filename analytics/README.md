@@ -49,6 +49,24 @@ Make sure the app DB is up and seeded (it publishes localhost:54329):
        # (REPLICA IDENTITY FULL — analytics/replication/ensure-replica-identity.sql,
        # applied automatically by scripts/dev-up.sh).
 
+## kafka-ui — browse CDC messages (web UI, port 8085)
+
+Instead of kafka-console-consumer, start the Kafka UI (provectuslabs/kafka-ui):
+
+    docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+      --profile analytics up -d kafka-ui
+    # open http://localhost:8085 (override with KAFKA_UI_HOST_PORT)
+
+From the UI you can:
+
+- browse the cluster `rewards-local`, its topics and per-topic message
+  browser — read Debezium change envelopes (`op` r/c/u/d, before/after)
+  on the `rewards.public.*` topics;
+- inspect message keys/values/schema and filter (e.g. query on `payload.op`);
+- check connector status: the registered `kafka-connect` cluster at
+  http://kafka-connect:8083 shows `rewards-cdc` and its task state;
+- watch consumer lag per consumer group.
+
 ## Housekeeping
 
 - Re-running `register-connector.sh` never drops `rewards_slot` (the CDC
