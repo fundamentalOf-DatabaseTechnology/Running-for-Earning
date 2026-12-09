@@ -2,10 +2,22 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    # KAN-10 (Phase 0): enable logical replication for Debezium CDC
+    # (epic KAN-9). wal_level=logical is a runtime flag passed on every
+    # start, so it survives container recreation without re-initializing
+    # the data volume. Slot/wal-sender budgets are sized for one Debezium
+    # source connector (+ headroom).
+    command: postgres -c wal_level=logical -c max_replication_slots=4 -c max_wal_senders=4
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: running_rewards
+      # CDC credentials for the initdb replication setup
+      # (.devcontainer/initdb/02-cdc-replication.sh). Loaded from the
+      # repo-root .env when present (copy analytics/.env.example); defaults keep the
+      # existing dev boot working unchanged.
+      DEBEZIUM_USER: ${DEBEZIUM_USER:-debezium}
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD:-debezium}
     ports:
       # host access for scripts/dev-up.sh (seeding/tooling), `npm test`
       # (server integration suite); harmless inside Codespaces

@@ -1,0 +1,219 @@
+# ============================================================================
+# KAN-10 (Phase 0 of epic KAN-9 — Big Data Pipeline)
+# Analytics stack SKELETON: kafka (KRaft), kafka-connect (Debezium), minio,
+# spark, dremio, superset + a dedicated catalog-db (Iceberg JDBC catalog).
+#
+# Every service is behind the `analytics` compose profile, so NOTHING here
+# starts by default — the dev/devcontainer stack (.devcontainer/docker-compose.yml)
+# stays untouched. Start the whole stack explicitly with:
+#
+#   docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+#     --profile analytics up -d
+#
+# or start individual pieces with e.g. `--profile analytics kafka-connect`.
+#
+# Memory budget (laptop, full stack ~8-10 GB): kafka ~1 GB, kafka-connect
+# ~1.5 GB, minio ~0.5 GB, spark ~1.5 GB, dremio ~4 GB, superset ~2 GB,
+# catalog-db ~0.5 GB. Don't run dremio + spark + superset simultaneously on
+# small machines — use per-service starts: `--profile analytics kafka-connect`.
+#
+# Phase 0 = structure only; connector configs, S3 sink, Iceberg jars and
+# dashboards are wired up in Phase 2+ (see project-docs/big-data-pipeline-plan.md §5).
+# ============================================================================
+
+name: running-rewards-analytics
+
+services:
+  # ---------------------------------------------------------------
+  # Kafka — single-broker KRaft (no ZooKeeper), per plan ADR.
+  # ---------------------------------------------------------------
+  kafka:
+    image: bitnami/kafka:3.7
+    container_name: analytics-kafka
+    profiles: ["analytics"]
+    ports:
+      - "${KAFKA_HOST_PORT:-9092}:9092"
+    environment:
+      # KRaft single-node controller+broker
+      KAFKA_CFG_NODE_ID: "1"
+      KAFKA_CFG_PROCESS_ROLES: controller,broker
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # Demo-scale topic defaults (single broker -> replication factor 1)
+      KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_CFG_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+    volumes:
+      - kafka-data:/bitnami/kafka
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/bitnami/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # ---------------------------------------------------------------
+  # Kafka Connect — hosts the Debezium PostgreSQL source connector
+  # (Phase 1) and the MinIO S3 sink (Phase 2).
+  # ---------------------------------------------------------------
+  kafka-connect:
+    image: debezium/connect:2.7
+    container_name: analytics-kafka-connect
+    profiles: ["analytics"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "${KAFKA_CONNECT_HOST_PORT:-8083}:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: "1"
+      CONFIG_STORAGE_TOPIC: connect-configs
+      OFFSET_STORAGE_TOPIC: connect-offsets
+      STATUS_STORAGE_TOPIC: connect-status
+      CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      # Source DB connection (app Postgres from .devcontainer/docker-compose.yml).
+      # Populate DEBEZIUM_* in .env; on the laptop the db is reachable via
+      # host.docker.internal:54329 (published port of the dev db service).
+      DATABASE_HOST: ${DATABASE_HOST:-host.docker.internal}
+      DATABASE_PORT: ${DATABASE_PORT:-54329}
+      DATABASE_USER: ${DEBEZIUM_USER:-debezium}
+      DATABASE_PASSWORD: ${DEBEZIUM_PASSWORD:-}
+      DATABASE_NAME: ${DATABASE_NAME:-running_rewards}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8083/connectors || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+
+  # ---------------------------------------------------------------
+  # MinIO — S3-compatible lake storage (bronze/silver/gold buckets,
+  # Phase 2) + Spark checkpoints.
+  # ---------------------------------------------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: analytics-minio
+    profiles: ["analytics"]
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_HOST_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # One-shot bucket bootstrap (lake-bronze / lake-silver / lake-gold /
+  # spark-checkpoints). Wired for real in Phase 2.
+  minio-init:
+    image: minio/mc:latest
+    container_name: analytics-minio-init
+    profiles: ["analytics"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
+      for b in lake-bronze lake-silver lake-gold spark-checkpoints; do
+        mc mb --ignore-existing local/$$b;
+      done;
+      echo 'minio-init done'"
+
+  # ---------------------------------------------------------------
+  # Spark — PySpark Structured Streaming driver (Phase 3/4). Stub:
+  # container stays idle; the streaming job is submitted in Phase 3.
+  # ---------------------------------------------------------------
+  spark:
+    image: apache/spark:3.5.1
+    container_name: analytics-spark
+    profiles: ["analytics"]
+    entrypoint: ["/bin/bash", "-c", "sleep infinity"]
+    ports:
+      - "${SPARK_UI_HOST_PORT:-4040}:4040"
+    environment:
+      SPARK_MODE: driver
+      # Iceberg + S3 (MinIO) jars are mounted/installed in Phase 3
+      AWS_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+
+  # ---------------------------------------------------------------
+  # Dremio — semantic layer / queries over the Iceberg lake (Phase 5).
+  # ---------------------------------------------------------------
+  dremio:
+    image: dremio/dremio-oss:26.0
+    container_name: analytics-dremio
+    profiles: ["analytics"]
+    ports:
+      - "${DREMIO_UI_HOST_PORT:-9047}:9047"
+      - "${DREMIO_ODBC_HOST_PORT:-31010}:31010"
+    environment:
+      DREMIO_JAVA_SERVER_EXTRA_PARAMS: "-Xmx2g"
+    volumes:
+      - dremio-data:/opt/dremio/data
+
+  # ---------------------------------------------------------------
+  # Superset — BI dashboards (Phase 6). Custom image with the
+  # sqlalchemy-dremio driver replaces this stub in Phase 6.
+  # ---------------------------------------------------------------
+  superset:
+    image: apache/superset:latest
+    container_name: analytics-superset
+    profiles: ["analytics"]
+    entrypoint: ["/bin/bash", "-c", "sleep infinity"]  # stub; real launch in Phase 6
+    ports:
+      - "${SUPERSET_HOST_PORT:-8088}:8088"
+    volumes:
+      - superset-data:/app/superset_home
+
+  # ---------------------------------------------------------------
+  # catalog-db — PostgreSQL backing the Iceberg JDBC catalog (Phase 3).
+  # Separate from the app db on purpose (isolated schema evolution).
+  # ---------------------------------------------------------------
+  catalog-db:
+    image: postgres:16-alpine
+    container_name: analytics-catalog-db
+    profiles: ["analytics"]
+    environment:
+      POSTGRES_USER: iceberg
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:-iceberg}
+      POSTGRES_DB: iceberg_catalog
+    ports:
+      - "${CATALOG_DB_HOST_PORT:-54330}:5432"
+    volumes:
+      - catalog-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iceberg -d iceberg_catalog"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+networks:
+  analytics:
+    name: running-rewards-analytics
+    driver: bridge
+
+volumes:
+  kafka-data:
+  minio-data:
+  dremio-data:
+  superset-data:
+  catalog-db-data:
