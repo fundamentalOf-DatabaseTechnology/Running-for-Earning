@@ -61,7 +61,7 @@
   - **Register idempotency PASS** — first run `201 Created`, second run `409` treated as success, exit 0; slot not dropped on re-register (still `active=t`).
   - **Cleanup after live test** (per WAL-retention edge case): `DELETE /connectors/rewards-cdc` (204), `pg_drop_replication_slot('rewards_slot')` (0 slots remain), analytics stack `down -v`. Dev db/devcontainer stack untouched. `analytics/.env` left in place locally (gitignored).
   - Dev compose unchanged; dev-up wiring only adds the non-fatal replica-identity step (not re-run end-to-end since the app servers loop keeps dev-up foreground; SQL + script verified directly, twice, idempotent).
-- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/20 (DRAFT → `main`, titled "[KAN-11] Phase 1: CDC capture — Kafka + Debezium connector").
+- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/21 (DRAFT → `main`, titled "[KAN-11] Phase 1: CDC capture — Kafka + Debezium connector").
 
 ## QA Verification
 - **Verdict:** PENDING
