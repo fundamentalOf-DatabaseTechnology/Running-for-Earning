@@ -1,0 +1,162 @@
+# Data pipeline: Kafka (KRaft, no ZooKeeper) + Debezium (Postgres CDC) + Azurite (Azure Blob emulator).
+#
+# This is an OVERLAY on docker-compose.yml. It reuses that file's `db` service and adds
+# `wal_level=logical` to it, which Debezium needs. Always pass both files:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.pipeline.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.pipeline.yml down
+#
+# Start only the pipeline and the database, without the app:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.pipeline.yml up -d db kafka debezium debezium-init azurite
+#
+# Host endpoints (ports can be changed in .env):
+#   Kafka bootstrap (from host)   localhost:${KAFKA_HOST_PORT:-29092}
+#   Kafka bootstrap (in network)  kafka:9092
+#   Kafka Connect REST            http://localhost:${CONNECT_PORT:-8083}/connectors
+#   Azurite Blob                  http://localhost:${AZURITE_BLOB_PORT:-10000}/devstoreaccount1
+#     Connection string: UseDevelopmentStorage=true
+#
+# CDC topics are named <topic.prefix>.<schema>.<table>, for example rr.public.point_ledger.
+
+services:
+  # Overrides the base `db` service: Debezium's pgoutput plugin needs logical decoding.
+  # Changing wal_level makes Postgres restart. The data stays in the db-data volume.
+  db:
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=4
+      - -c
+      - max_wal_senders=4
+
+  kafka:
+    image: apache/kafka:3.9.0
+    restart: unless-stopped
+    environment:
+      # Single node acting as both broker and KRaft controller.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # PLAINTEXT is for containers on the compose network, PLAINTEXT_HOST for clients on the host.
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:${KAFKA_HOST_PORT:-29092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # A single broker means every replication factor must be 1.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # Fixed cluster id so the formatted data volume survives a restart. Any base64 UUID works.
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-5L6g3nShT-eMCtK--X86sw}
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    ports:
+      - "${KAFKA_HOST_PORT:-29092}:29092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  # Kafka Connect worker with the Debezium connectors installed.
+  debezium:
+    image: quay.io/debezium/connect:3.0
+    restart: unless-stopped
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: rr-connect
+      CONFIG_STORAGE_TOPIC: rr_connect_configs
+      OFFSET_STORAGE_TOPIC: rr_connect_offsets
+      STATUS_STORAGE_TOPIC: rr_connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+    depends_on:
+      kafka:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    ports:
+      - "${CONNECT_PORT:-8083}:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/connectors > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  # One-shot job: registers (or updates) the Postgres CDC connector, then exits.
+  # PUT /connectors/<name>/config is idempotent, so it is safe on every `up`.
+  # Captures the business tables only. sessions and login_attempts are excluded, and
+  # users.password_hash is dropped, so no credential material reaches Kafka.
+  debezium-init:
+    image: curlimages/curl:8.11.1
+    restart: "no"
+    depends_on:
+      debezium:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        curl -fsS -X PUT -H 'Content-Type: application/json' \
+          http://debezium:8083/connectors/rr-postgres/config \
+          --data-binary @- <<JSON
+        {
+          "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+          "plugin.name": "pgoutput",
+          "database.hostname": "db",
+          "database.port": "5432",
+          "database.user": "$${POSTGRES_USER}",
+          "database.password": "$${POSTGRES_PASSWORD}",
+          "database.dbname": "$${POSTGRES_DB}",
+          "topic.prefix": "rr",
+          "slot.name": "rr_debezium",
+          "publication.name": "rr_debezium_pub",
+          "publication.autocreate.mode": "filtered",
+          "table.include.list": "public.users,public.point_ledger,public.runs,public.reward_items,public.redemptions",
+          "column.exclude.list": "public.users.password_hash",
+          "snapshot.mode": "initial",
+          "tombstones.on.delete": "false",
+          "decimal.handling.mode": "string",
+          "time.precision.mode": "connect"
+        }
+        JSON
+        echo && echo "Connector rr-postgres registered."
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-running_rewards}
+
+  # Azure Blob Storage emulator (Blob service only).
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.33.0
+    restart: unless-stopped
+    command:
+      - azurite-blob
+      - --blobHost
+      - 0.0.0.0
+      - --blobPort
+      - "10000"
+      - --location
+      - /data
+      - --loose
+      - --skipApiVersionCheck
+    volumes:
+      - azurite-data:/data
+    ports:
+      - "${AZURITE_BLOB_PORT:-10000}:10000"
+
+volumes:
+  kafka-data:
+  azurite-data:
