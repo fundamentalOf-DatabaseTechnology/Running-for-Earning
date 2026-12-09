@@ -53,9 +53,44 @@
 
 ## Dev Implementation
 - **Design Approach:**
+  Followed the BA-pinned constraints; one recorded deviation: the
+  debezium/connect:2.7.3.Final image does NOT ship
+  io.confluent.connect.s3.S3SinkConnector (pre-checked via
+  /connector-plugins), so the documented fallback is used: the plugin is
+  materialized by analytics/connect/download-s3-sink-plugin.sh into
+  analytics/connect/plugins/s3-sink (gitignored) and mounted into
+  kafka-connect at /kafka/plugins/zz-s3-sink (read-only). Base image
+  unchanged. Sink config per pinned constraints: anchored topics.regex over
+  exactly the 4 CDC tables, JsonFormat, TimeBasedPartitioner with
+  dt=YYYY-MM-DD UTC (timezone=GMT), flush.size=3 +
+  rotate.schedule.interval.ms=30000 for the <=60 s bound, topics.dir=""
+  (accepted by the plugin config schema; path matches the ticket literally),
+  behavior.on.null.values=ignore for tombstones, s3.path.style.access=true,
+  s3.region=us-east-1, ${MINIO_ROOT_USER}/${MINIO_ROOT_PASSWORD} placeholders
+  resolved by the register script (fail-fast on empty creds, KAFKA_CONNECT_URL
+  override, 201/409 idempotency — same pattern as Phase 1).
 - **Files Changed:**
+  - analytics/connect/rewards-s3-sink.json (new): sink connector config.
+  - analytics/connect/register-s3-sink.sh (new): idempotent register script.
+  - analytics/connect/download-s3-sink-plugin.sh (new): Confluent Hub zip
+    download with dockerized-Maven fallback from packages.confluent.io;
+    prunes jars the worker already provides.
+  - analytics/docker-compose.yml: kafka-connect plugin volume mount;
+    minio-init wired for real (mc mb --ignore-existing, set -e, fails on
+    error, safe to re-run).
+  - .gitignore: analytics/connect/plugins/.
+  - analytics/README.md: Phase 2 runbook section (bring-up, plugin install,
+    register, end-to-end verify with mc, tombstone/snapshot notes).
+  - No src/ or .devcontainer/ changes (verified vs main).
 - **Tests Added & Executed:**
-- **GitHub PR:**
+  - bash -n on both new scripts: OK.
+  - JSON parse of rewards-s3-sink.json and rewards-connector.json: OK.
+  - docker compose config -q for analytics and .devcontainer compose files: OK.
+  - cd src && npm run lint: clean. npm test: 202/202 passed (19 files) —
+    matches baseline.
+  - Runtime AC verification (live MinIO/Connect bring-up, INSERT->object
+    within 60 s, 4-table coverage, tombstone, non-regression) is left to QA.
+- **GitHub PR:** not yet opened — coordinator opens the draft PR.
 
 ## QA Verification
 - **Verdict:** PENDING

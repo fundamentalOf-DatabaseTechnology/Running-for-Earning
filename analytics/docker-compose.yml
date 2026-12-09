@@ -97,6 +97,15 @@ services:
       DATABASE_USER: ${DEBEZIUM_USER:-debezium}
       DATABASE_PASSWORD: ${DEBEZIUM_PASSWORD:-}
       DATABASE_NAME: ${DATABASE_NAME:-running_rewards}
+    volumes:
+      # KAN-12 (Phase 2): the debezium/connect image does NOT ship the Confluent
+      # S3 sink plugin (io.confluent.connect.s3.S3SinkConnector is absent from
+      # /connector-plugins — pre-checked). Mount the downloaded plugin package
+      # (analytics/connect/download-s3-sink-plugin.sh, dir is gitignored) under
+      # the image's plugin scan path — this image sets plugin.path=/kafka/connect
+      # (CONNECT_PLUGIN_PATH). An empty dir is harmless — the sink plugin
+      # simply won't be available.
+      - ./connect/plugins/s3-sink:/kafka/connect/zz-s3-sink:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -131,10 +140,15 @@ services:
   # Phase 2) + Spark checkpoints.
   # ---------------------------------------------------------------
   minio:
-    image: minio/minio:latest
+    # NOTE (KAN-12): minio/minio + minio/mc are not pullable on the dev
+    # machines (Docker Hub/proxy denies both, quay.io/minio/* unauthorized —
+    # same class of pin problem as bitnami/kafka in KAN-11). bitnamilegacy/*
+    # pulls fine and bundles the same MinIO server + mc client. Bitnami env
+    # names match (MINIO_ROOT_USER/PASSWORD); data dir defaults to
+    # /bitnami/minio/data; the image has curl for the healthcheck.
+    image: bitnamilegacy/minio:latest
     container_name: analytics-minio
     profiles: ["analytics"]
-    command: server /data --console-address ":9001"
     ports:
       - "${MINIO_API_HOST_PORT:-9000}:9000"
       - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
@@ -142,17 +156,19 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     volumes:
-      - minio-data:/data
+      - minio-data:/bitnami/minio/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
       interval: 10s
       timeout: 10s
       retries: 20
 
-  # One-shot bucket bootstrap (lake-bronze / lake-silver / lake-gold /
-  # spark-checkpoints). Wired for real in Phase 2.
+  # One-shot bucket bootstrap (KAN-12, Phase 2): creates the four lake
+  # buckets idempotently (mc mb --ignore-existing), fails the job if any
+  # bucket creation errors. Safe to re-run; never deletes/mutates objects.
   minio-init:
-    image: minio/mc:latest
+    # NOTE (KAN-12): minio/mc is not pullable here — see the minio note above.
+    image: bitnamilegacy/minio-client:latest
     container_name: analytics-minio-init
     profiles: ["analytics"]
     depends_on:
@@ -161,13 +177,12 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
-      for b in lake-bronze lake-silver lake-gold spark-checkpoints; do
-        mc mb --ignore-existing local/$$b;
-      done;
-      echo 'minio-init done'"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - >-
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        && mc mb --ignore-existing local/lake-bronze local/lake-silver local/lake-gold local/spark-checkpoints
+        && echo 'minio-init done: buckets ready'
 
   # ---------------------------------------------------------------
   # Spark — PySpark Structured Streaming driver (Phase 3/4). Stub:
