@@ -40,6 +40,15 @@ if ! $DC exec -T db psql -U postgres -d running_rewards -v ON_ERROR_STOP=1 -q \
   log "WARNING: could not ensure rewards_publication — rerun analytics/replication/ensure-replication-publication.sh after the app schema exists."
 fi
 
+# 2c. Ensure REPLICA IDENTITY FULL on `users` (KAN-11 Phase 1) so Debezium
+# UPDATE events for users carry full before-images. Idempotent; non-fatal so
+# dev boot never breaks on it.
+log "Ensuring REPLICA IDENTITY FULL on users (CDC before-images)..."
+if ! $DC exec -T db psql -U postgres -d running_rewards -v ON_ERROR_STOP=1 -q \
+     < "$ROOT/analytics/replication/ensure-replica-identity.sql"; then
+  log "WARNING: could not set REPLICA IDENTITY FULL on users — rerun analytics/replication/ensure-replica-identity.sh after the app schema exists."
+fi
+
 # 3. Seed QA/Dev accounts (Node pg driver — connects to localhost:54329)
 log "Seeding QA/Dev accounts..."
 cd "$ROOT/src"

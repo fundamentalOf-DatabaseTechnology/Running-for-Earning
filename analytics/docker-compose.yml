@@ -17,8 +17,12 @@
 # catalog-db ~0.5 GB. Don't run dremio + spark + superset simultaneously on
 # small machines — use per-service starts: `--profile analytics kafka-connect`.
 #
-# Phase 0 = structure only; connector configs, S3 sink, Iceberg jars and
-# dashboards are wired up in Phase 2+ (see project-docs/big-data-pipeline-plan.md §5).
+# Phase 0 = structure only; Phase 1 wires the Debezium PostgreSQL connector
+# (analytics/connect/ — see analytics/README.md for the runbook: start
+# kafka + kafka-connect, run register-connector.sh, verify
+# http://localhost:8083/connectors/rewards-cdc/status and the rewards.public.*
+# topics). S3 sink, Iceberg jars and dashboards are wired up in Phase 2+
+# (see project-docs/big-data-pipeline-plan.md §5).
 # ============================================================================
 
 name: running-rewards-analytics
@@ -28,30 +32,35 @@ services:
   # Kafka — single-broker KRaft (no ZooKeeper), per plan ADR.
   # ---------------------------------------------------------------
   kafka:
-    image: bitnami/kafka:3.7
+    # NOTE (KAN-11): bitnami/kafka no longer publishes a 3.7 tag (Bitnami
+    # archived the image). Switched to the official apache/kafka image, same
+    # KRaft 3.7 — env names differ from Bitnami's KAFKA_CFG_* convention.
+    image: apache/kafka:3.7.0
     container_name: analytics-kafka
     profiles: ["analytics"]
     ports:
       - "${KAFKA_HOST_PORT:-9092}:9092"
     environment:
       # KRaft single-node controller+broker
-      KAFKA_CFG_NODE_ID: "1"
-      KAFKA_CFG_PROCESS_ROLES: controller,broker
-      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: controller,broker
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      CLUSTER_ID: running-rewards-kafka-00001
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       # Demo-scale topic defaults (single broker -> replication factor 1)
-      KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
-      KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
-      KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: "1"
-      KAFKA_CFG_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
     volumes:
-      - kafka-data:/bitnami/kafka
+      - kafka-data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD-SHELL", "/opt/bitnami/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
       interval: 10s
       timeout: 10s
       retries: 20
@@ -61,7 +70,9 @@ services:
   # (Phase 1) and the MinIO S3 sink (Phase 2).
   # ---------------------------------------------------------------
   kafka-connect:
-    image: debezium/connect:2.7
+    # NOTE (KAN-11): 2.7 alone is not a published tag on Docker Hub — pin a
+    # real 2.7.x.Final tag so `docker compose up` can pull the image.
+    image: debezium/connect:2.7.3.Final
     container_name: analytics-kafka-connect
     profiles: ["analytics"]
     depends_on:
