@@ -223,6 +223,143 @@ MinIO/Iceberg/DB needed — fixtures mirror the observed wire format):
     # date, ISO timestamptz, (ts_ms, lsn) dedupe, delete-from-before-image,
     # null-tombstone skip. Exits non-zero on failure.
 
+## Phase 4 — Gold aggregate Iceberg tables: periodic full-snapshot recompute (KAN-14)
+
+A second PySpark job, `analytics/spark/gold_stream.py` (per plan ADR-5),
+refreshes the four gold aggregate Iceberg tables in a NEW JDBC Iceberg
+catalog named `gold` (same `catalog-db`, warehouse `s3a://lake-gold/`):
+
+    gold.daily_points        - per UTC day: earned / redeemed / expired / net
+                               points (from silver.point_ledger)
+    gold.redemption_funnel   - (item, fulfillment, voucher-status) funnel:
+                               'used' iff used_at IS NOT NULL, else 'expired'
+                               iff created_at + voucher_valid_days < now()
+                               (strict), else 'pending'
+    gold.expiring_soon       - per user, CUMULATIVE 30/60/90-day windows:
+                               points (SUM of positive deltas) with a future
+                               expires_at inside the window + earliest date
+    gold.top_rewards         - items ranked by redemption count (ties: item_id
+                               ASC) with current stock and stock_pressure
+                               ('out_of_stock' = 0, 'low' = 1-5, 'healthy' > 5)
+
+Every table carries a `_refreshed_at TIMESTAMP` audit column (excluded from
+all value comparisons). Only these 4 tables exist in `gold`.
+
+Architecture (pinned): each refresh cycle (30 s, env-tunable via
+`GOLD_TRIGGER_PROCESSING_TIME`) reads the FULL current `silver.point_ledger` /
+`silver.redemptions` / `silver.reward_items` batch snapshots, recomputes all
+four aggregates and atomically `INSERT OVERWRITE`s each unpartitioned gold
+table — gold is a pure function of (silver, now()), so deletes/updates,
+time-driven movements (voucher expiry, window rollover) and full rebuilds all
+propagate by construction, and re-runs are idempotent (no duplicate rows).
+The job is READ-ONLY toward silver/bronze and the single gold writer. It runs
+in the same `spark` container as the silver job (second spark-submit); if
+either job dies the container exits and a restart resumes both losslessly
+from checkpoints (gold checkpoint: `s3a://spark-checkpoints/gold/refresh/`).
+Pinned E2E latency: psql commit -> visible in gold <= 180 s.
+
+1. Prerequisites (Phases 1-3 live): kafka/kafka-connect healthy, sink
+   RUNNING, minio + minio-init done, silver populated (`SHOW TABLES IN
+   silver` = 4 tables). The gold job creates the 4 gold tables empty on
+   start and skips each cycle gracefully until silver exists — no manual
+   DDL needed.
+
+2. Start (same container as silver; nothing else changes):
+
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics up -d --force-recreate spark
+
+   The compose command submits BOTH jobs with the same non-secret
+   `--jars` / `--conf` flags (Iceberg extensions, both catalogs, s3a);
+   credentials come from the container environment only
+   (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`,
+   `CATALOG_DB_PASSWORD`) — never argv, never committed.
+
+3. Verify the gold catalog (note: BOTH catalogs need their --conf flags, and
+   spark-sql needs --jars — the Iceberg/s3a/JDBC classes are NOT on the
+   image classpath; export the env from analytics/.env first with
+   `set -a; . analytics/.env; set +a`):
+
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         exec spark /opt/spark/bin/spark-sql \
+         --jars /opt/spark/extra-jars/iceberg-spark-runtime-3.5_2.12-1.5.2.jar,/opt/spark/extra-jars/hadoop-aws-3.3.4.jar,/opt/spark/extra-jars/aws-java-sdk-bundle-1.12.262.jar,/opt/spark/extra-jars/postgresql-42.7.3.jar \
+         --conf spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions \
+         --conf spark.sql.catalog.silver=org.apache.iceberg.spark.SparkCatalog \
+         --conf spark.sql.catalog.silver.catalog-impl=org.apache.iceberg.jdbc.JdbcCatalog \
+         --conf spark.sql.catalog.silver.uri=jdbc:postgresql://catalog-db:5432/iceberg_catalog \
+         --conf spark.sql.catalog.silver.warehouse=s3a://lake-silver/ \
+         --conf spark.sql.catalog.gold=org.apache.iceberg.spark.SparkCatalog \
+         --conf spark.sql.catalog.gold.catalog-impl=org.apache.iceberg.jdbc.JdbcCatalog \
+         --conf spark.sql.catalog.gold.uri=jdbc:postgresql://catalog-db:5432/iceberg_catalog \
+         --conf spark.sql.catalog.gold.warehouse=s3a://lake-gold/ \
+         --conf spark.sql.catalog.gold.jdbc.user=iceberg \
+         --conf spark.sql.catalog.gold.jdbc.password="$CATALOG_DB_PASSWORD" \
+         --conf spark.hadoop.fs.s3a.endpoint=http://minio:9000 \
+         --conf spark.hadoop.fs.s3a.access.key="$AWS_ACCESS_KEY_ID" \
+         --conf spark.hadoop.fs.s3a.secret.key="$AWS_SECRET_ACCESS_KEY" \
+         --conf spark.hadoop.fs.s3a.path.style.access=true \
+         --conf spark.hadoop.fs.s3a.region=us-east-1 \
+         -e "SHOW TABLES IN gold; SELECT * FROM gold.daily_points ORDER BY day"
+
+   Data physically under `lake-gold/` + the gold checkpoint:
+
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics run --rm --entrypoint /bin/sh minio-init \
+         -c 'mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+             && mc ls --recursive local/lake-gold | head
+             && mc ls --recursive local/spark-checkpoints/gold | head'
+
+4. Compare against the source DB (reference SQL in
+   .agents/work/KAN-14/handoff.md, AC-2..AC-5; always `SET TIME ZONE 'UTC'`):
+
+       docker exec devcontainer-db-1 psql -U postgres -d running_rewards \
+         -c "SET TIME ZONE 'UTC'; SELECT created_at::date AS day, \
+             SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS earned_points, \
+             SUM(CASE WHEN delta < 0 AND reason LIKE 'redemption%' THEN -delta ELSE 0 END) AS redeemed_points, \
+             SUM(CASE WHEN reason = 'expiry_adjustment' THEN -delta ELSE 0 END) AS expired_points, \
+             SUM(delta) AS net_points \
+        FROM point_ledger GROUP BY 1 ORDER BY 1;"
+
+   Then read `gold.daily_points` (step 3) and diff (all columns but
+   `_refreshed_at`). Repeat for funnel / expiring_soon / top_rewards.
+
+5. Incremental refresh (<= 180 s): insert an earn row + a redemption via
+   psql (marker reason, dedicated unreferenced rows — never mutate seeded
+   data), then within 180 s re-diff. UPDATEs, DELETEs and
+   `reward_items.stock` changes propagate the same way (full recompute).
+
+6. Rebuild / restart:
+
+       # rebuild (AC-8): drop gold and let the next cycle self-heal
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics exec spark /opt/spark/bin/spark-sql <same flags> \
+         -e "DROP TABLE gold.daily_points; DROP TABLE gold.redemption_funnel; \
+             DROP TABLE gold.expiring_soon; DROP TABLE gold.top_rewards;"
+       # the next 30 s cycle re-CREATEs and re-populates them from silver alone
+
+       # restart (AC-9): checkpoint resume, no duplicates (full-overwrite)
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics restart spark
+
+Tuning: `GOLD_TRIGGER_PROCESSING_TIME` (default `30 seconds`,
+`SPARK_TRIGGER_PROCESSING_TIME` fallback), `SPARK_GOLD_DRIVER_MEMORY`
+(default `1200m` — the spark container runs silver + gold JVMs, so the
+combined budget is ~2.4 GB with both at the default; lower them on tight
+machines).
+
+Offline unit test for the aggregate semantics (no MinIO/Iceberg/DB needed —
+fixtures are silver-shaped DataFrames with an injected `now`):
+
+    docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+      --profile analytics exec spark env PYTHONPATH=/opt/spark/jobs \
+      /opt/spark/bin/spark-submit --master 'local[1]' --driver-memory 512m \
+      /opt/spark/jobs/test_gold_aggregates.py
+    # 37 checks: UTC-day bucketing + earn/redeem/expired classification,
+    # voucher status rule (used / expired strict < / pending, boundary case),
+    # cumulative 30/60/90 windows, ranking + stock_pressure enum,
+    # recompute determinism + key uniqueness (overwrite idempotency),
+    # time-movement of the windows. Exits non-zero on failure.
+
 ## kafka-ui — browse CDC messages (web UI, port 8085)
 
 Instead of kafka-console-consumer, start the Kafka UI (provectuslabs/kafka-ui):
