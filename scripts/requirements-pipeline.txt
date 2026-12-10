@@ -1,0 +1,12 @@
+# Python deps for scripts/pipeline.py. Install into a venv:
+#   py -3.14 -m venv .venv-pipeline
+#   .venv-pipeline/Scripts/python -m pip install -r scripts/requirements-pipeline.txt
+#
+# pyspark is pinned to 4.1.x ON PURPOSE: it bundles Hadoop 3.4.2, the last Hadoop line with the
+# WASB driver (hadoop-azure). PySpark 4.2+/4.3 bundle Hadoop 3.5.0, where WASB is a stub that throws
+# "WASB Driver ... is no longer supported", and ABFS does not work against Azurite.
+# Needs Java 17 or 21.
+pyspark==4.1.4
+py4j==0.10.9.9
+azure-storage-blob==12.31.1
+azure-core==1.41.0
