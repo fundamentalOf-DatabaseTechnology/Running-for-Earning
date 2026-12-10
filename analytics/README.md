@@ -106,6 +106,110 @@ envelope is written as-is, one record per line).
    ("op":"r" events) — expected; use the reason marker to find your own test
    event. Clean up test rows afterwards (they are unreferenced).
 
+## Phase 3 — Silver Iceberg tables: PySpark Structured Streaming (KAN-13)
+
+Four independent streaming queries (one per CDC table: `users`,
+`point_ledger`, `redemptions`, `reward_items`) read the bronze JSON landing
+zone, dedupe per primary key keeping the greatest
+`(source.ts_ms, source.lsn)` (bronze is partitioned by wallclock day, so
+events for the same PK can arrive out of order), and `MERGE INTO` the Iceberg
+tables `silver.users`, `silver.point_ledger`, `silver.redemptions`,
+`silver.reward_items` — registered in the JDBC Iceberg catalog backed by
+`catalog-db`, data under `s3a://lake-silver/`. Deletes (`"op":"d"`, keyed on
+`before.id`) remove the row; snapshot READ events (`"op":"r"`) upsert
+idempotently. Pinned end-to-end latency: psql commit → visible in silver
+≤ 120 s (bronze ≤ 60 s + 30 s trigger + merge time).
+
+Job source: `analytics/spark/silver_stream.py` (PySpark per plan ADR-5).
+The spark container submits it on start; **bronze is read-only** and the job
+is the **single silver writer** — run exactly one instance.
+
+1. Prerequisites (Phases 1+2 live): kafka, kafka-connect healthy,
+   `rewards-cdc` + `rewards-s3-sink` RUNNING, minio + minio-init done. The
+   compose wiring also pulls up `catalog-db` (health-gated).
+
+2. One-time: fetch the pinned jars (Iceberg 1.5.2 runtime, hadoop-aws 3.3.4 +
+   matching aws-java-sdk-bundle 1.12.262, postgresql JDBC 42.7.3) into
+   `analytics/spark/jars/` (gitignored — no jars in the repo):
+
+       ./analytics/spark/download-spark-jars.sh
+
+   `hadoop-aws` must match the Hadoop 3.3.4 client bundled in
+   `apache/spark:3.5.1` — a mismatch is the classic s3a `NoSuchMethodError`.
+
+3. Start the catalog DB and the spark job:
+
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics up -d catalog-db spark
+       # catalog-db first (health-gated); spark submits
+       # analytics/spark/silver_stream.py via spark-submit on container start.
+
+   Credentials come from `analytics/.env` only: MinIO keys via
+   `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (mapped onto
+   `spark.hadoop.fs.s3a.access.key`/`secret.key`), catalog via
+   `CATALOG_DB_PASSWORD` (mapped onto
+   `spark.sql.catalog.silver.jdbc.password`). No secrets on the
+   spark-submit command line and none committed.
+
+4. Verify silver (AC-5, AC-2):
+
+       # registered Iceberg tables — exactly the 4 expected
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         exec spark /opt/spark/bin/spark-sql \
+         --conf spark.sql.catalog.silver=org.apache.iceberg.spark.SparkCatalog \
+         --conf spark.sql.catalog.silver.catalog-impl=org.apache.iceberg.jdbc.JdbcCatalog \
+         --conf spark.sql.catalog.silver.uri=jdbc:postgresql://catalog-db:5432/iceberg_catalog \
+         --conf spark.sql.catalog.silver.warehouse=s3a://lake-silver/ \
+         -e "SHOW TABLES IN silver; SELECT COUNT(*) FROM silver.users"
+       # data physically in the lake + checkpoints
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics run --rm --entrypoint /bin/sh minio-init \
+         -c 'mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+             && mc ls --recursive local/lake-silver | head
+             && mc ls --recursive local/spark-checkpoints/silver | head'
+
+5. End-to-end CRUD round-trip (AC-1/AC-4, dedicated unreferenced rows — note
+   `redemptions.ledger_id → point_ledger(id)` has no cascade, don't touch
+   seeded data):
+
+       docker compose -f .devcontainer/docker-compose.yml exec db \
+         psql -U postgres -d running_rewards -c "..."
+       # INSERT/UPDATE/DELETE test rows (e.g. reason='silver_test_kan13'),
+       # then within 120 s re-query the silver tables; a deleted row must
+       # disappear (bronze carries only the "d" envelope — the sink ignores
+       # null-value tombstones; the job also skips them defensively).
+
+6. Restart semantics (AC-3): each query has its own checkpoint at
+   `s3a://spark-checkpoints/silver/<table>/` (independent queries — one
+   failure never resets the others).
+
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics restart spark
+       # driver log shows checkpoint restore (not a fresh read); after a
+       # further mixed CRUD round, silver matches the source again — no
+       # duplicates or losses.
+
+   `spark-submit` runs in the foreground as the container command; if the
+   job dies the container exits (stop-all on query failure), and a restart
+   resumes losslessly from checkpoints.
+
+Tuning (optional, defaults per the BA spec): `SPARK_TRIGGER_PROCESSING_TIME`
+(default `30 seconds`), `SPARK_MAX_FILES_PER_TRIGGER` (default `2`),
+`SPARK_DRIVER_MEMORY` (default `1200m` — ~1.5 GB budget). For a bounded
+backfill run you may set `SPARK_TRIGGER_PROCESSING_TIME` low or submit with
+`Trigger.AvailableNow()` manually (permitted for verification runs).
+
+Offline unit test for the Debezium-value decoding + dedupe logic (no
+MinIO/Iceberg/DB needed — fixtures mirror the observed wire format):
+
+    docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+      --profile analytics exec spark env PYTHONPATH=/opt/spark/jobs \
+      /opt/spark/bin/spark-submit --master 'local[1]' --driver-memory 512m \
+      /opt/spark/jobs/test_silver_decoders.py
+    # 21 checks: VariableScaleDecimal decode (incl. negatives), epoch-days
+    # date, ISO timestamptz, (ts_ms, lsn) dedupe, delete-from-before-image,
+    # null-tombstone skip. Exits non-zero on failure.
+
 ## kafka-ui — browse CDC messages (web UI, port 8085)
 
 Instead of kafka-console-consumer, start the Kafka UI (provectuslabs/kafka-ui):

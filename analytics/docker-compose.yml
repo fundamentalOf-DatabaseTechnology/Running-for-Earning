@@ -185,22 +185,72 @@ services:
         && echo 'minio-init done: buckets ready'
 
   # ---------------------------------------------------------------
-  # Spark — PySpark Structured Streaming driver (Phase 3/4). Stub:
-  # container stays idle; the streaming job is submitted in Phase 3.
+  # Spark — PySpark Structured Streaming driver (KAN-13, Phase 3):
+  # submits analytics/spark/silver_stream.py, which keeps the four silver
+  # Iceberg tables (users, point_ledger, redemptions, reward_items) in sync
+  # with the bronze JSON landing zone. One container = one job = one silver
+  # writer (single-writer discipline).
+  #
+  # Jars are fetched once by analytics/spark/download-spark-jars.sh into
+  # analytics/spark/jars/ (gitignored) and mounted read-only at
+  # /opt/spark/extra-jars; the job source is mounted read-only at
+  # /opt/spark/jobs. Non-secret pinned s3a/Iceberg-catalog configs are passed
+  # on the spark-submit command line; secrets (s3a keys, catalog DB password)
+  # are injected as environment variables only — never argv, never committed.
   # ---------------------------------------------------------------
   spark:
     image: apache/spark:3.5.1
     container_name: analytics-spark
     profiles: ["analytics"]
-    entrypoint: ["/bin/bash", "-c", "sleep infinity"]
+    depends_on:
+      minio:
+        condition: service_healthy
+      catalog-db:
+        condition: service_healthy
+      # Bronze must be landing (connectors RUNNING) before the job starts.
+      kafka-connect:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    # Trigger (processingTime=30s), checkpoint layout and pinned s3a/catalog
+    # keys per the KAN-13 BA spec; the job reads secrets from AWS_*/CATALOG_DB_*.
+    command:
+      - >-
+        set -e
+        && /opt/spark/bin/spark-submit
+        --master local[2]
+        --driver-memory ${SPARK_DRIVER_MEMORY:-1200m}
+        --name silver-iceberg-streaming-kan13
+        --jars /opt/spark/extra-jars/iceberg-spark-runtime-3.5_2.12-1.5.2.jar,/opt/spark/extra-jars/hadoop-aws-3.3.4.jar,/opt/spark/extra-jars/aws-java-sdk-bundle-1.12.262.jar,/opt/spark/extra-jars/postgresql-42.7.3.jar
+        --conf spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+        --conf spark.sql.catalog.silver=org.apache.iceberg.spark.SparkCatalog
+        --conf spark.sql.catalog.silver.catalog-impl=org.apache.iceberg.jdbc.JdbcCatalog
+        --conf spark.sql.catalog.silver.uri=jdbc:postgresql://catalog-db:5432/iceberg_catalog
+        --conf spark.sql.catalog.silver.warehouse=s3a://lake-silver/
+        --conf spark.hadoop.fs.s3a.endpoint=http://minio:9000
+        --conf spark.hadoop.fs.s3a.path.style.access=true
+        --conf spark.hadoop.fs.s3a.region=us-east-1
+        --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
+        /opt/spark/jobs/silver_stream.py
     ports:
       - "${SPARK_UI_HOST_PORT:-4040}:4040"
     environment:
       SPARK_MODE: driver
-      # Iceberg + S3 (MinIO) jars are mounted/installed in Phase 3
+      # MinIO (S3A) credentials — read by the job, mapped onto
+      # spark.hadoop.fs.s3a.access.key / secret.key.
       AWS_ENDPOINT: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      # Iceberg JDBC catalog credentials — read by the job, mapped onto
+      # spark.sql.catalog.silver.jdbc.user / jdbc.password.
+      CATALOG_DB_USER: iceberg
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-iceberg}
+      # Job dir on sys.path so Python workers can import silver_stream
+      # (needed when the UDFs are cloudpickled by module reference, e.g. when
+      # the test module imports the job instead of running it as __main__).
+      PYTHONPATH: /opt/spark/jobs
+    volumes:
+      - ./spark/jars:/opt/spark/extra-jars:ro
+      - ./spark:/opt/spark/jobs:ro
 
   # ---------------------------------------------------------------
   # Dremio — semantic layer / queries over the Iceberg lake (Phase 5).
