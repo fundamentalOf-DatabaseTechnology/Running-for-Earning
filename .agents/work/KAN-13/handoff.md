@@ -1,7 +1,7 @@
 # Ticket: KAN-13 — Phase 3: Silver Iceberg tables via PySpark Structured Streaming
 - **Type:** Requirement (Story — part of epic KAN-9)
 - **Branch:** `feat/KAN-13-silver-iceberg-pyspark`
-- **Current Stage:** BA
+- **Current Stage:** QA
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
@@ -38,9 +38,33 @@
 
 ## Dev Implementation
 - **Root Cause / Design Approach:**
+  Implemented per the pinned BA spec: `analytics/spark/silver_stream.py` (PySpark per ADR-5) runs 4 independent streaming queries (users, point_ledger, redemptions, reward_items) over `s3a://lake-bronze/rewards.public.<table>/dt=*/` with an explicit Debezium envelope schema, flatten → per-PK dedupe keeping greatest `(source.ts_ms, source.lsn)` → `foreachBatch` `MERGE INTO silver.<t>` (delete on `op='d'` keyed by `before.id`, upsert otherwise) into Iceberg tables in the JDBC catalog (`spark.sql.catalog.silver`, JdbcCatalog, `jdbc:postgresql://catalog-db:5432/iceberg_catalog`, warehouse `s3a://lake-silver/`), checkpoints `s3a://spark-checkpoints/silver/<table>/`, trigger `processingTime=30s`, `maxFilesPerTrigger=2`. Bronze is strictly read-only; single silver writer (one container = one job). Jars delivered via `analytics/spark/download-spark-jars.sh` (KAN-12 pattern) into gitignored `analytics/spark/jars/`, mounted read-only and passed via `--jars`. Non-secret pinned configs are `spark-submit --conf` flags in the compose `command`; secrets (MinIO keys, catalog password) travel only as container env (`AWS_*`, `CATALOG_DB_*` from `analytics/.env`) — never argv, never committed.
+  **Deviations/decisions (all recorded, none silent):**
+  1. **Cross-batch staleness guard in MERGE** (deviation from the literal pinned merge): `WHEN MATCHED ... AND (src._source_ts_ms > tgt._source_ts_ms OR (= AND src._source_lsn > tgt._source_lsn) OR tgt._source_ts_ms IS NULL)`. Rationale: the pinned dedupe only orders events sharing a micro-batch; bronze is partitioned by wallclock `dt`, so an older event for a PK can arrive in a later micro-batch and would otherwise overwrite newer state (the exact AC "out-of-order bronze files" edge case when the two events land in different batches). Within-batch ordering is still the pinned `(ts_ms, lsn)` dedupe.
+  2. **Audit columns** `_source_ts_ms BIGINT`, `_source_lsn BIGINT` added to all 4 silver tables to support (1) and auditability. QA's row-count/checksum comparison should exclude these two columns.
+  3. **Debezium logical-type decoding** (verified against live Kafka/bronze payloads, not assumed): `TIMESTAMPTZ` → `io.debezium.time.ZonedTimestamp` ISO string → `TIMESTAMP`; `DATE` → `io.debezium.time.Date` int days-since-epoch → `DATE`; unconstrained `NUMERIC` (`users.weight_kg/height_cm/weekly_goal_km`) → `io.debezium.data.VariableScaleDecimal` `{"scale", base64 value}` → `DECIMAL(38,6)` via UDF. Bronze JSON is the *bare* envelope (the KAN-12 sink strips the Kafka `schema`/`payload` wrapper) — confirmed against live objects.
+  4. **Dedupe runs inside `foreachBatch`**, not on the streaming DataFrame: Spark rejects window functions (`row_number`) on streaming DataFrames at query start (`NON_TIME_WINDOW_NOT_SUPPORTED_IN_STREAMING`) — caught by the live smoke test; per-batch DF is a regular batch. Cross-batch ordering is enforced by the guard in (1).
+  5. **Dev-verification recipe typo (pre-existing, not caused by this branch):** `docker compose --env-file .devcontainer/docker-compose.yml -f .devcontainer/docker-compose.yml config -q` passes the compose YAML itself as an env-file and fails even on unmodified `main` (`unexpected character "'" in variable name "- '54329:5432'"`). The meaningful checks pass: `--env-file analytics/.env -f .devcontainer/docker-compose.yml config -q` → 0 and plain `-f .devcontainer/docker-compose.yml config -q` → 0.
+  6. **Env for QA:** `catalog-db` and `spark` were left RUNNING after the dev smoke test (silver.point_ledger currently holds ids 34/35, consistent with bronze and the source DB; checkpoints valid). Bronze was never modified. For a from-scratch run: `docker compose ... down` + delete `running-rewards-analytics_catalog-db-data` + `mc rb --force local/lake-silver local/spark-checkpoints`.
 - **Files Changed:**
+  - `analytics/spark/silver_stream.py` (new) — the streaming job (4 queries, explicit schemas, decoders, dedupe, guarded MERGE, Iceberg DDL).
+  - `analytics/spark/test_silver_decoders.py` (new) — offline unit test (21 checks; plain `spark-submit`, no MinIO/Iceberg/DB needed).
+  - `analytics/spark/download-spark-jars.sh` (new) — pinned jar fetch (iceberg-spark-runtime-3.5_2.12:1.5.2, hadoop-aws:3.3.4 + aws-java-sdk-bundle:1.12.262, postgresql:42.7.3) into gitignored `analytics/spark/jars/`.
+  - `analytics/docker-compose.yml` — spark stub → real job: `--jars`/`--conf` submit command, read-only mounts (`./spark/jars`→`/opt/spark/extra-jars`, `./spark`→`/opt/spark/jobs`), env passthrough (`AWS_*`, `CATALOG_DB_USER/PASSWORD`, `PYTHONPATH`), health-gated `depends_on` (minio, catalog-db, kafka-connect). No other service touched; all behind `analytics` profile.
+  - `analytics/.env.example` — added `SPARK_DRIVER_MEMORY=1200m` (no secrets).
+  - `analytics/README.md` — Phase 3 runbook (prereqs, jar fetch, start order, verification incl. `SHOW TABLES IN silver` / `mc ls`, restart semantics, unit-test command).
+  - `.gitignore` — `analytics/spark/jars/`.
+  - No `src/` or `.devcontainer/` changes.
 - **Tests Added & Executed:**
-- **GitHub PR:**
+  - `analytics/spark/test_silver_decoders.py` — **21/21 PASS** (run inside the spark container via `spark-submit`): VariableScaleDecimal decode (incl. negative, null, missing), epoch-days→DATE, ISO timestamptz→TIMESTAMP, per-PK `(ts_ms, lsn)` dedupe (stale loses), delete PK from `before.id`, null-tombstone skip.
+  - **Live smoke test against the running stack** (kafka/kafka-connect/minio already up): started `catalog-db` + `spark`; all 4 queries started (incl. not-yet-existing bronze prefixes — tolerated); `silver.point_ledger` converged with the source DB including a DELETE (id 33 correctly absent); `SHOW TABLES IN silver` = exactly the 4 tables; Iceberg data + checkpoints present under `lake-silver` / `spark-checkpoints/silver/<table>/`; container restart resumed from checkpoints with no duplicates (2 rows / 2 distinct ids); driver RSS ~490 MiB (well under the ~1.5 GB budget). One real bug found & fixed live (see deviation 4).
+  - `./analytics/spark/download-spark-jars.sh` — idempotent, all 4 jars fetched + magic-verified.
+  - `docker compose --env-file analytics/.env -f analytics/docker-compose.yml config -q` → exit 0.
+  - `docker compose --env-file analytics/.env -f .devcontainer/docker-compose.yml config -q` → exit 0 (and default-env variant → 0; see deviation 5).
+  - `cd src && npm run lint && npm test` → **202/202 passed (19 files)** — baseline intact.
+  - `git diff main...HEAD` — no `src/`, no `.devcontainer/` changes.
+  - Remaining for QA: full AC-1..AC-6 per the validation approach (mixed CRUD `reason='silver_test_kan13'`, ≤120 s latency, restart test). Note: `users`/`redemptions`/`reward_items` have no bronze objects yet (their snapshot predates the sink); their decode paths are covered by the offline unit test and get live coverage in the QA CRUD round.
+- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/23 (draft, `[KAN-13] Phase 3: Silver Iceberg tables via PySpark Structured Streaming`)
 
 ## QA Verification
 - **Verdict:** PENDING
