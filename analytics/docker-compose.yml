@@ -146,7 +146,13 @@ services:
     # pulls fine and bundles the same MinIO server + mc client. Bitnami env
     # names match (MINIO_ROOT_USER/PASSWORD); data dir defaults to
     # /bitnami/minio/data; the image has curl for the healthcheck.
-    image: bitnamilegacy/minio:latest
+    # NOTE (KAN-13): :latest floats to MinIO >= RELEASE.2025-05-24, which
+    # REMOVED the embedded web console from the server binary (no Console
+    # listener at all -> published :9001 answers nothing). Pin the last
+    # console-bundling release family (2025-04-22) so the console works at
+    # http://localhost:${MINIO_CONSOLE_HOST_PORT:-9001}. run.sh already
+    # passes --console-address :${MINIO_CONSOLE_PORT_NUMBER:-9001}.
+    image: bitnamilegacy/minio:2025.4.22-debian-12-r0
     container_name: analytics-minio
     profiles: ["analytics"]
     ports:
