@@ -13,12 +13,16 @@
 # or start individual pieces with e.g. `--profile analytics kafka-connect`.
 #
 # Memory budget (laptop, full stack ~8-10 GB): kafka ~1 GB, kafka-connect
-# ~1.5 GB, minio ~0.5 GB, spark ~1.5 GB, dremio ~4 GB, superset ~2 GB,
-# catalog-db ~0.5 GB. Don't run dremio + spark + superset simultaneously on
+# ~1.5 GB, kafka-ui ~0.5 GB, minio ~0.5 GB, spark ~1.5 GB, dremio ~4 GB,
+# superset ~2 GB, catalog-db ~0.5 GB. Don't run dremio + spark + superset simultaneously on
 # small machines — use per-service starts: `--profile analytics kafka-connect`.
 #
-# Phase 0 = structure only; connector configs, S3 sink, Iceberg jars and
-# dashboards are wired up in Phase 2+ (see project-docs/big-data-pipeline-plan.md §5).
+# Phase 0 = structure only; Phase 1 wires the Debezium PostgreSQL connector
+# (analytics/connect/ — see analytics/README.md for the runbook: start
+# kafka + kafka-connect, run register-connector.sh, verify
+# http://localhost:8083/connectors/rewards-cdc/status and the rewards.public.*
+# topics). S3 sink, Iceberg jars and dashboards are wired up in Phase 2+
+# (see project-docs/big-data-pipeline-plan.md §5).
 # ============================================================================
 
 name: running-rewards-analytics
@@ -28,30 +32,35 @@ services:
   # Kafka — single-broker KRaft (no ZooKeeper), per plan ADR.
   # ---------------------------------------------------------------
   kafka:
-    image: bitnami/kafka:3.7
+    # NOTE (KAN-11): bitnami/kafka no longer publishes a 3.7 tag (Bitnami
+    # archived the image). Switched to the official apache/kafka image, same
+    # KRaft 3.7 — env names differ from Bitnami's KAFKA_CFG_* convention.
+    image: apache/kafka:3.7.0
     container_name: analytics-kafka
     profiles: ["analytics"]
     ports:
       - "${KAFKA_HOST_PORT:-9092}:9092"
     environment:
       # KRaft single-node controller+broker
-      KAFKA_CFG_NODE_ID: "1"
-      KAFKA_CFG_PROCESS_ROLES: controller,broker
-      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: controller,broker
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      CLUSTER_ID: running-rewards-kafka-00001
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       # Demo-scale topic defaults (single broker -> replication factor 1)
-      KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
-      KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
-      KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: "1"
-      KAFKA_CFG_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
     volumes:
-      - kafka-data:/bitnami/kafka
+      - kafka-data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD-SHELL", "/opt/bitnami/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
       interval: 10s
       timeout: 10s
       retries: 20
@@ -61,7 +70,9 @@ services:
   # (Phase 1) and the MinIO S3 sink (Phase 2).
   # ---------------------------------------------------------------
   kafka-connect:
-    image: debezium/connect:2.7
+    # NOTE (KAN-11): 2.7 alone is not a published tag on Docker Hub — pin a
+    # real 2.7.x.Final tag so `docker compose up` can pull the image.
+    image: debezium/connect:2.7.3.Final
     container_name: analytics-kafka-connect
     profiles: ["analytics"]
     depends_on:
@@ -86,6 +97,15 @@ services:
       DATABASE_USER: ${DEBEZIUM_USER:-debezium}
       DATABASE_PASSWORD: ${DEBEZIUM_PASSWORD:-}
       DATABASE_NAME: ${DATABASE_NAME:-running_rewards}
+    volumes:
+      # KAN-12 (Phase 2): the debezium/connect image does NOT ship the Confluent
+      # S3 sink plugin (io.confluent.connect.s3.S3SinkConnector is absent from
+      # /connector-plugins — pre-checked). Mount the downloaded plugin package
+      # (analytics/connect/download-s3-sink-plugin.sh, dir is gitignored) under
+      # the image's plugin scan path — this image sets plugin.path=/kafka/connect
+      # (CONNECT_PLUGIN_PATH). An empty dir is harmless — the sink plugin
+      # simply won't be available.
+      - ./connect/plugins/s3-sink:/kafka/connect/zz-s3-sink:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -95,14 +115,46 @@ services:
       retries: 20
 
   # ---------------------------------------------------------------
+  # kafka-ui — web UI to browse topics/messages (Debezium change
+  # events on rewards.public.*) and connector status (KAN-11).
+  # http://localhost:${KAFKA_UI_HOST_PORT:-8085}
+  # ---------------------------------------------------------------
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: analytics-kafka-ui
+    profiles: ["analytics"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "${KAFKA_UI_HOST_PORT:-8085}:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: rewards-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      # Register the Kafka Connect cluster so connector status is visible.
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: kafka-connect
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://kafka-connect:8083
+
+  # ---------------------------------------------------------------
   # MinIO — S3-compatible lake storage (bronze/silver/gold buckets,
   # Phase 2) + Spark checkpoints.
   # ---------------------------------------------------------------
   minio:
-    image: minio/minio:latest
+    # NOTE (KAN-12): minio/minio + minio/mc are not pullable on the dev
+    # machines (Docker Hub/proxy denies both, quay.io/minio/* unauthorized —
+    # same class of pin problem as bitnami/kafka in KAN-11). bitnamilegacy/*
+    # pulls fine and bundles the same MinIO server + mc client. Bitnami env
+    # names match (MINIO_ROOT_USER/PASSWORD); data dir defaults to
+    # /bitnami/minio/data; the image has curl for the healthcheck.
+    # NOTE (KAN-13): :latest floats to MinIO >= RELEASE.2025-05-24, which
+    # REMOVED the embedded web console from the server binary (no Console
+    # listener at all -> published :9001 answers nothing). Pin the last
+    # console-bundling release family (2025-04-22) so the console works at
+    # http://localhost:${MINIO_CONSOLE_HOST_PORT:-9001}. run.sh already
+    # passes --console-address :${MINIO_CONSOLE_PORT_NUMBER:-9001}.
+    image: bitnamilegacy/minio:2025.4.22-debian-12-r0
     container_name: analytics-minio
     profiles: ["analytics"]
-    command: server /data --console-address ":9001"
     ports:
       - "${MINIO_API_HOST_PORT:-9000}:9000"
       - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
@@ -110,17 +162,19 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     volumes:
-      - minio-data:/data
+      - minio-data:/bitnami/minio/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
       interval: 10s
       timeout: 10s
       retries: 20
 
-  # One-shot bucket bootstrap (lake-bronze / lake-silver / lake-gold /
-  # spark-checkpoints). Wired for real in Phase 2.
+  # One-shot bucket bootstrap (KAN-12, Phase 2): creates the four lake
+  # buckets idempotently (mc mb --ignore-existing), fails the job if any
+  # bucket creation errors. Safe to re-run; never deletes/mutates objects.
   minio-init:
-    image: minio/mc:latest
+    # NOTE (KAN-12): minio/mc is not pullable here — see the minio note above.
+    image: bitnamilegacy/minio-client:latest
     container_name: analytics-minio-init
     profiles: ["analytics"]
     depends_on:
@@ -129,31 +183,80 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
-      for b in lake-bronze lake-silver lake-gold spark-checkpoints; do
-        mc mb --ignore-existing local/$$b;
-      done;
-      echo 'minio-init done'"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - >-
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        && mc mb --ignore-existing local/lake-bronze local/lake-silver local/lake-gold local/spark-checkpoints
+        && echo 'minio-init done: buckets ready'
 
   # ---------------------------------------------------------------
-  # Spark — PySpark Structured Streaming driver (Phase 3/4). Stub:
-  # container stays idle; the streaming job is submitted in Phase 3.
+  # Spark — PySpark Structured Streaming driver (KAN-13, Phase 3):
+  # submits analytics/spark/silver_stream.py, which keeps the four silver
+  # Iceberg tables (users, point_ledger, redemptions, reward_items) in sync
+  # with the bronze JSON landing zone. One container = one job = one silver
+  # writer (single-writer discipline).
+  #
+  # Jars are fetched once by analytics/spark/download-spark-jars.sh into
+  # analytics/spark/jars/ (gitignored) and mounted read-only at
+  # /opt/spark/extra-jars; the job source is mounted read-only at
+  # /opt/spark/jobs. Non-secret pinned s3a/Iceberg-catalog configs are passed
+  # on the spark-submit command line; secrets (s3a keys, catalog DB password)
+  # are injected as environment variables only — never argv, never committed.
   # ---------------------------------------------------------------
   spark:
     image: apache/spark:3.5.1
     container_name: analytics-spark
     profiles: ["analytics"]
-    entrypoint: ["/bin/bash", "-c", "sleep infinity"]
+    depends_on:
+      minio:
+        condition: service_healthy
+      catalog-db:
+        condition: service_healthy
+      # Bronze must be landing (connectors RUNNING) before the job starts.
+      kafka-connect:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    # Trigger (processingTime=30s), checkpoint layout and pinned s3a/catalog
+    # keys per the KAN-13 BA spec; the job reads secrets from AWS_*/CATALOG_DB_*.
+    command:
+      - >-
+        set -e
+        && /opt/spark/bin/spark-submit
+        --master local[2]
+        --driver-memory ${SPARK_DRIVER_MEMORY:-1200m}
+        --name silver-iceberg-streaming-kan13
+        --jars /opt/spark/extra-jars/iceberg-spark-runtime-3.5_2.12-1.5.2.jar,/opt/spark/extra-jars/hadoop-aws-3.3.4.jar,/opt/spark/extra-jars/aws-java-sdk-bundle-1.12.262.jar,/opt/spark/extra-jars/postgresql-42.7.3.jar
+        --conf spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+        --conf spark.sql.catalog.silver=org.apache.iceberg.spark.SparkCatalog
+        --conf spark.sql.catalog.silver.catalog-impl=org.apache.iceberg.jdbc.JdbcCatalog
+        --conf spark.sql.catalog.silver.uri=jdbc:postgresql://catalog-db:5432/iceberg_catalog
+        --conf spark.sql.catalog.silver.warehouse=s3a://lake-silver/
+        --conf spark.hadoop.fs.s3a.endpoint=http://minio:9000
+        --conf spark.hadoop.fs.s3a.path.style.access=true
+        --conf spark.hadoop.fs.s3a.region=us-east-1
+        --conf spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
+        /opt/spark/jobs/silver_stream.py
     ports:
       - "${SPARK_UI_HOST_PORT:-4040}:4040"
     environment:
       SPARK_MODE: driver
-      # Iceberg + S3 (MinIO) jars are mounted/installed in Phase 3
+      # MinIO (S3A) credentials — read by the job, mapped onto
+      # spark.hadoop.fs.s3a.access.key / secret.key.
       AWS_ENDPOINT: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      # Iceberg JDBC catalog credentials — read by the job, mapped onto
+      # spark.sql.catalog.silver.jdbc.user / jdbc.password.
+      CATALOG_DB_USER: iceberg
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-iceberg}
+      # Job dir on sys.path so Python workers can import silver_stream
+      # (needed when the UDFs are cloudpickled by module reference, e.g. when
+      # the test module imports the job instead of running it as __main__).
+      PYTHONPATH: /opt/spark/jobs
+    volumes:
+      - ./spark/jars:/opt/spark/extra-jars:ro
+      - ./spark:/opt/spark/jobs:ro
 
   # ---------------------------------------------------------------
   # Dremio — semantic layer / queries over the Iceberg lake (Phase 5).
