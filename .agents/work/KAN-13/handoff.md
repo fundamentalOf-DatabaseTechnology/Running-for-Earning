@@ -1,7 +1,7 @@
 # Ticket: KAN-13 — Phase 3: Silver Iceberg tables via PySpark Structured Streaming
 - **Type:** Requirement (Story — part of epic KAN-9)
 - **Branch:** `feat/KAN-13-silver-iceberg-pyspark`
-- **Current Stage:** QA
+- **Current Stage:** READY_FOR_MERGE
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
@@ -67,7 +67,20 @@
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/23 (draft, `[KAN-13] Phase 3: Silver Iceberg tables via PySpark Structured Streaming`)
 
 ## QA Verification
-- **Verdict:** PENDING
-- **AC Verification Notes:**
+- **Verdict:** PASS
+- **Environment:** stack RUNNING with consistent silver state (analytics-spark, kafka, kafka-connect, minio, catalog-db all healthy; batch merges current). Live verification against this state plus one controlled `docker restart analytics-spark` (AC-3). QA made no code changes and pushed nothing.
+- **AC Verification Matrix:**
+  | AC | Result | Evidence |
+  |----|--------|----------|
+  | AC-1 — Mixed CRUD lands (row-count + checksum ≤ 120 s) | PASS | Mixed CRUD round via psql on dedicated unreferenced test rows (`qa-kan13-*`): 2 INSERTs, 2 UPDATEs, 1 DELETE per table. Comparison converged ≤ 75 s: **4/4 MATCH, identical counts + null-safe md5 checksums** (users 12/068313b6…, point_ledger 23/af1f9f3d…, redemptions 3/94e9725a…, reward_items 13/ee8b2b0b…). |
+  | AC-2 — Exactly-4-tables invariant | PASS | Dedicated INSERT/UPDATE/DELETE on `sessions` + `login_attempts`: bronze 25 objects → 25 objects (zero new); `SHOW TABLES IN silver` = exactly the 4 expected tables. |
+  | AC-3 — Restart resumes from checkpoints, no dup/loss | PASS | `docker restart analytics-spark`: batch IDs continued (users 3→4, point_ledger 5→6, redemptions 2→3, reward_items 3→4), not reset. Post-restart second CRUD round: 4/4 MATCH again (13/24/4/14 rows). No duplicates, no loss. |
+  | AC-4 — DELETE/tombstone handling | PASS | Live DELETEs disappeared from silver within latency; no driver errors through deletes/tombstones/both restarts. Defensive skips covered by offline suite `test_silver_decoders.py` 21/21 (stale-loses dedupe, delete PK from before.id, null/malformed envelopes). **Non-blocking note:** live cross-batch out-of-order fault injection was blocked twice by the QA sandbox approval policy; verified by unit test + code review of the merge guard instead — recommend a live drill when tooling permits. |
+  | AC-5 — Registered, queryable Iceberg tables under s3a://lake-silver/ | PASS | `SHOW TABLES IN silver` = 4; `DESCRIBE TABLE` shows Iceberg metadata; `SELECT … LIMIT 10` returns rows via JDBC catalog; `mc ls` shows parquet data + `metadata/` under all four table paths; checkpoints under `spark-checkpoints/silver/<table>/` for all 4. |
+  | AC-6 — .env-only credentials + non-regression baseline | PASS | Zero literal credentials in committed files (placeholders only; `.env` gitignored); both compose `config -q` exit 0; `git diff main...HEAD` has no `src/`/`.devcontainer/` changes; `npm run lint && npm test` → **202/202 (19 files)**. |
 - **Regression Suite Status:**
-- **Failure Details (if FAIL):**
+  - `cd src && npm run lint` clean; `npm test` → 202/202 (19 files) — app baseline intact.
+  - `analytics/spark/test_silver_decoders.py` → 21/21 PASS.
+  - Phase 1/2 live non-regression: both connectors RUNNING throughout; bronze unchanged by AC-2 noise (25→25); bronze strictly read-only from the Spark job.
+- **Defects Found:** None blocking. One doc defect (non-blocking, fix with merge): `analytics/README.md` Phase-3 spark-sql verification snippet omits `--jars` and `jdbc.user`/`jdbc.password` confs — fails as written (ClassNotFoundException / catalog auth failure). Corrected on this branch.
+- **Method notes (traceability):** comparison = per-table row_count + null-safe md5 checksum computed identically on source (psql) and silver (spark-sql via JDBC catalog), excluding `_source_ts_ms`/`_source_lsn` audit columns. AC-1 convergence observed ~75 s after commit. Two synthetic bronze-write attempts for the AC-4 cross-batch drill were denied by the approval policy (documented, not silently skipped).

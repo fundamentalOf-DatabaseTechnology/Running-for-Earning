@@ -153,14 +153,27 @@ is the **single silver writer** — run exactly one instance.
 
 4. Verify silver (AC-5, AC-2):
 
-       # registered Iceberg tables — exactly the 4 expected
+       # registered Iceberg tables — exactly the 4 expected.
+       # NOTE: spark-sql needs --jars (Iceberg/s3a/postgres classes are NOT on
+       # the image classpath by default) and the JDBC catalog user/password
+       # confs (same values the streaming job gets from its environment).
        docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
          exec spark /opt/spark/bin/spark-sql \
+         --jars /opt/spark/extra-jars/iceberg-spark-runtime-3.5_2.12-1.5.2.jar,/opt/spark/extra-jars/hadoop-aws-3.3.4.jar,/opt/spark/extra-jars/aws-java-sdk-bundle-1.12.262.jar,/opt/spark/extra-jars/postgresql-42.7.3.jar \
          --conf spark.sql.catalog.silver=org.apache.iceberg.spark.SparkCatalog \
          --conf spark.sql.catalog.silver.catalog-impl=org.apache.iceberg.jdbc.JdbcCatalog \
          --conf spark.sql.catalog.silver.uri=jdbc:postgresql://catalog-db:5432/iceberg_catalog \
+         --conf spark.sql.catalog.silver.jdbc.user=iceberg \
+         --conf spark.sql.catalog.silver.jdbc.password="$CATALOG_DB_PASSWORD" \
          --conf spark.sql.catalog.silver.warehouse=s3a://lake-silver/ \
+         --conf spark.hadoop.fs.s3a.endpoint=http://minio:9000 \
+         --conf spark.hadoop.fs.s3a.access.key="$AWS_ACCESS_KEY_ID" \
+         --conf spark.hadoop.fs.s3a.secret.key="$AWS_SECRET_ACCESS_KEY" \
+         --conf spark.hadoop.fs.s3a.path.style.access=true \
+         --conf spark.hadoop.fs.s3a.region=us-east-1 \
          -e "SHOW TABLES IN silver; SELECT COUNT(*) FROM silver.users"
+       # (export CATALOG_DB_PASSWORD / AWS_* from analytics/.env first —
+       #  `set -a; . analytics/.env; set +a` — never commit real values)
        # data physically in the lake + checkpoints
        docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
          --profile analytics run --rm --entrypoint /bin/sh minio-init \
