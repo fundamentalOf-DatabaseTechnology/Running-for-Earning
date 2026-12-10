@@ -17,3 +17,6 @@ coverage/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Kafka Connect plugins downloaded locally (KAN-12 S3 sink fallback, gitignored)
+analytics/connect/plugins/
