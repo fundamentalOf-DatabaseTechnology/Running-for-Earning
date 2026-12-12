@@ -360,6 +360,100 @@ fixtures are silver-shaped DataFrames with an injected `now`):
     # recompute determinism + key uniqueness (overwrite idempotency),
     # time-movement of the windows. Exits non-zero on failure.
 
+## Phase 5 — Semantic layer: Dremio datasets + reflections (KAN-15)
+
+Dremio (dremio/dremio-oss:26.0, UI `${DREMIO_UI_HOST_PORT:-9047}`, ODBC 31010)
+sits in front of the lake as the SQL/semantic layer. Provisioning is a single
+idempotent script, `analytics/dremio/provision.sh` (bash + curl, pattern of
+`analytics/connect/register-*.sh`): it bootstraps the first admin account on a
+fresh volume (or logs in on an existing one), registers the three scoped
+MinIO S3 sources and creates the 3 reflections. Credentials come from
+`analytics/.env` only: `DREMIO_ADMIN_USER`/`DREMIO_ADMIN_PASSWORD` (password
+policy: >= 8 chars, >= 1 letter AND >= 1 digit), `MINIO_ROOT_USER`/
+`MINIO_ROOT_PASSWORD` — no secrets on any command line and none committed.
+
+**Shipped variant (fallback, BA pre-approved):** Dremio 26 OSS has NO
+JDBC-catalog Iceberg source (the `icebergcatalog` plugin is REST-catalog
+only), so the tables are exposed as filesystem-style Iceberg over three
+**scoped S3 sources** instead: `minio_lake` (rootPath `/lake-bronze/`, raw
+bronze browse), `silver` (rootPath `/lake-silver/`) and `gold` (rootPath
+`/lake-gold/`) — this keeps the `silver.*`/`gold.*` dataset names of ADR-4
+intact. One consequence: the folder -> physical-dataset "Format" step has no
+REST endpoint in Dremio 26 (the promote API is guarded), so each of the 8
+tables must be formatted once in the UI (steps below); reflections and SQL
+querying are fully scripted.
+
+Memory note: keep the stub's `DREMIO_JAVA_SERVER_EXTRA_PARAMS: "-Xmx2g"`
+(~4 GB container budget). **Do not run dremio + spark + superset at the same
+time on small machines** (dremio ~2 GB + spark ~2.4 GB + superset would blow
+the budget).
+
+1. Prerequisites (Phases 2-4 live): minio (+ buckets created by minio-init)
+   and catalog-db healthy, gold populated per KAN-14. Start Dremio:
+
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics up -d dremio
+
+2. Provision (idempotent — safe to re-run; detects fresh vs initialized
+   volume automatically):
+
+       ./analytics/dremio/provision.sh
+       # creates admin from .env, sources minio_lake/silver/gold, and the 3
+       # reflections for every already-formatted gold dataset (skipped with a
+       # warning otherwise); fails fast on empty credentials
+       #
+       # other modes:
+       #   ./analytics/dremio/provision.sh --refresh-reflections  (on-demand refresh)
+       #   ./analytics/dremio/provision.sh --verify               (AC-3 SQL smoke)
+       #   ./analytics/dremio/provision.sh --require-datasets     (exit != 0 until formatted)
+
+   It also fixes a previously-misconfigured `minio_lake` source (rootPath `/`
+   caused multi-minute hangs) by updating it in place to `/lake-bronze/`.
+
+3. One-time UI "Format" step (no REST endpoint in Dremio 26 — 8 click paths,
+   ~1 min): log into http://localhost:9047 as the admin from `analytics/.env`,
+   then in the object browser of each source click the folder, `Format
+   Folder`, pick Iceberg, confirm:
+
+       gold:   1. daily_points       2. redemption_funnel
+               3. expiring_soon      4. top_rewards
+       silver: 5. users              6. point_ledger
+               7. redemptions        8. reward_items
+
+   Then re-run `./analytics/dremio/provision.sh` to create the reflections
+   (they are skipped cleanly until the datasets exist).
+
+4. Verify (AC-3/AC-4): open the Dremio SQL runner and run the KAN-14
+   reference queries against the gold tables, e.g.
+
+       SELECT * FROM gold.daily_points ORDER BY day;
+
+   and diff (all columns but `_refreshed_at`, `SET TIME ZONE 'UTC'` on the
+   source side) against the KAN-14 AC-2 reference SQL. The same check is
+   scriptable:
+
+       ./analytics/dremio/provision.sh --verify
+       # runs the AC-3 smoke SELECT over gold.daily_points via REST
+       # (POST /api/v3/sql + GET /api/v3/job/{id}/results) and lists
+       # sys.reflections (expect exactly 3, on 3 distinct gold datasets)
+
+   Reflection inventory / substitution (AC-4):
+
+       SELECT reflection_id, name, type, enabled, status FROM sys.reflections;
+       # exactly 3 rows, status OK/REFRESHED; after a gold rewrite trigger the
+       # on-demand refresh:  ./analytics/dremio/provision.sh --refresh-reflections
+
+5. Freshness through Dremio (AC-7): reflection refresh is pinned ON_DEMAND
+   (gold rewrites every 30 s — automatic refresh would churn); the BASE
+   datasets are always current within the pinned ~5 min bound (silver <= 120 s
+   + gold <= 180 s): make a psql change (marker e.g. `dremio_test_kan15`) and
+   re-run the step-4 query — no re-provisioning needed. Dremio is read-only
+   toward the lake: it writes nothing under `lake-*`.
+
+6. Restart persistence (AC-6): sources/reflections live in the `dremio-data`
+   volume — `docker restart analytics-dremio` keeps everything; a re-run of
+   the script afterwards is a no-op (GET-before-POST/PUT idempotency).
+
 ## kafka-ui — browse CDC messages (web UI, port 8085)
 
 Instead of kafka-console-consumer, start the Kafka UI (provectuslabs/kafka-ui):
