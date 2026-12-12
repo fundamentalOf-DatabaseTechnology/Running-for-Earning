@@ -284,14 +284,16 @@ dataset_id() {
 # the row data from GET /api/v3/job/{id}/results. Used by --verify.
 sql() {
   local q="$1" code jobid i
-  code="$(http POST "$DREMIO_HOST/api/v3/sql" '{"sql":"'"$q"'"}')"
+  local body
+  body="$(python3 -c 'import json,sys;print(json.dumps({"sql": sys.argv[1]}))' "$q")"
+  code="$(http POST "$DREMIO_HOST/api/v3/sql" "$body")"
   if [ "$code" != "200" ]; then
     echo "  ERROR: /api/v3/sql returned HTTP $code:" >&2
     sed 's/^/    /' "$HTTP_BODY" >&2
     return 1
   fi
   jobid="$(json_field "$HTTP_BODY" id)"
-  for i in $(seq 1 15); do # job completes in seconds for these small queries
+  for i in $(seq 1 45); do # system-table queries can take ~1 min on first touch
     code="$(http GET "$DREMIO_HOST/api/v3/job/$jobid/results")"
     if [ "$code" = "200" ]; then
       cat "$HTTP_BODY"
@@ -316,6 +318,13 @@ missing_count() { # how many of the 4 gold datasets are NOT promoted yet
   printf '%s' "$missing"
 }
 
+# reflection_exists <name> <datasetId> — prints 1 if it already exists.
+reflection_exists() {
+  local out
+  out="$(sql "SELECT reflection_name FROM sys.reflections WHERE reflection_name = '$1' AND dataset_id = '$2'" 2>/dev/null || true)"
+  case "$out" in *"$1"*) printf '1' ;; *) printf '0' ;; esac
+}
+
 provision_reflections() {
   # Pinned set (BA spec): 3 reflections on 3 distinct gold datasets.
   # Payload shapes per the verified 26.0.5 v3 reflection API:
@@ -332,7 +341,12 @@ provision_reflections() {
   #     spellings like COUNTDISTINCT are rejected);
   #   - COUNT(*) is Count_Star; on this dataset we use COUNT over the
   #     non-null key column status instead (identical value, simpler payload);
-  #   - 400 "already exists" on re-run = idempotent success.
+  #   - IDEMPOTENCY: Dremio ALLOWS same-name duplicates on the same
+  #     dataset, so a POST never "fails as duplicate" — check
+  #     sys.reflections first and skip when the name already exists.
+  #   - refreshPolicy: PERIODIC (default 5 min, DREMIO_REFLECTION_REFRESH_MS)
+  #     — without it the materialization expires immediately (gold rewrites
+  #     every 30 s; observed "Successful materialization already expired").
   local dsid code
   echo
   echo "Reflections (pinned set):"
@@ -340,30 +354,43 @@ provision_reflections() {
   # RAW gold.daily_points — partition by day.
   dsid="$(dataset_id 'gold/daily_points')"
   if [ -n "$dsid" ]; then
+    if [ "$(reflection_exists daily_points_raw "$dsid")" = "1" ]; then
+      echo "  RAW gold.daily_points: 'daily_points_raw' already exists — skipping."
+    else
     echo "  RAW gold.daily_points: creating 'daily_points_raw'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"daily_points_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"day"},{"name":"earned_points"},{"name":"redeemed_points"},{"name":"expired_points"},{"name":"net_points"}],"partitionFields":[{"name":"day"}],"sortFields":[],"distributionFields":[],"measureFields":[]}')"
+      '{"entityType":"reflection","name":"daily_points_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"day"},{"name":"earned_points"},{"name":"redeemed_points"},{"name":"expired_points"},{"name":"net_points"}],"partitionFields":[{"name":"day"}],"sortFields":[],"distributionFields":[],"measureFields":[],"refreshPolicy":{"method":"PERIODIC","refreshPeriodMs":'"${DREMIO_REFLECTION_REFRESH_MS:-300000}"',"gracePeriodMs":'"${DREMIO_REFLECTION_GRACE_MS:-60000}"'}}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
          echo "    the payload)." >&2 ;;
     esac
+    fi
   else
     echo "  RAW gold.daily_points: SKIPPED — dataset not promoted yet." >&2
   fi
 
   # AGGREGATE gold.redemption_funnel — dims item_slug/fulfillment/status,
-  # measures COUNT(*) / SUM(points_spent) / COUNT(DISTINCT user_id).
+  # measures COUNT(*) / SUM(points_spent) / distinct-users rollup.
+  # (BA substitution, recorded: the pinned "COUNT(DISTINCT user_id)" is not
+  # expressible — gold.redemption_funnel carries no user_id column; KAN-14
+  # already materializes distinct_users per row, so SUM(distinct_users) is
+  # the equivalent dashboard rollup. Also: the 26.0.5 measureTypeList enum
+  # accepts SUM/COUNT but rejects every count-distinct spelling tested.)
   dsid="$(dataset_id 'gold/redemption_funnel')"
   if [ -n "$dsid" ]; then
+    if [ "$(reflection_exists redemption_funnel_agg "$dsid")" = "1" ]; then
+      echo "  AGGREGATE gold.redemption_funnel: 'redemption_funnel_agg' already exists — skipping."
+    else
     echo "  AGGREGATE gold.redemption_funnel: creating 'redemption_funnel_agg'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"redemption_funnel_agg","type":"AGGREGATION","enabled":true,"datasetId":"'"$dsid"'","dimensionFields":[{"name":"item_slug"},{"name":"fulfillment"},{"name":"status"}],"measureFields":[{"name":"points_spent","measureTypeList":["SUM"]},{"name":"status","measureTypeList":["COUNT"]},{"name":"user_id","measureTypeList":["Count_Distinct"]}]}')"
+      '{"entityType":"reflection","name":"redemption_funnel_agg","type":"AGGREGATION","enabled":true,"datasetId":"'"$dsid"'","dimensionFields":[{"name":"item_slug"},{"name":"fulfillment"},{"name":"status"}],"measureFields":[{"name":"points_spent","measureTypeList":["SUM"]},{"name":"status","measureTypeList":["COUNT"]},{"name":"distinct_users","measureTypeList":["SUM"]}],"refreshPolicy":{"method":"PERIODIC","refreshPeriodMs":'"${DREMIO_REFLECTION_REFRESH_MS:-300000}"',"gracePeriodMs":'"${DREMIO_REFLECTION_GRACE_MS:-60000}"'}}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
          echo "    the payload)." >&2 ;;
     esac
+    fi
   else
     echo "  AGGREGATE gold.redemption_funnel: SKIPPED — dataset not promoted yet." >&2
   fi
@@ -371,14 +398,18 @@ provision_reflections() {
   # RAW gold.expiring_soon — partition window_days, sort user_id.
   dsid="$(dataset_id 'gold/expiring_soon')"
   if [ -n "$dsid" ]; then
+    if [ "$(reflection_exists expiring_soon_raw "$dsid")" = "1" ]; then
+      echo "  RAW gold.expiring_soon: 'expiring_soon_raw' already exists — skipping."
+    else
     echo "  RAW gold.expiring_soon: creating 'expiring_soon_raw'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"expiring_soon_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"user_id"},{"name":"window_days"},{"name":"expiring_points"},{"name":"earliest_expires_at"}],"partitionFields":[{"name":"window_days"}],"sortFields":[{"name":"user_id"}],"distributionFields":[],"measureFields":[]}')"
+      '{"entityType":"reflection","name":"expiring_soon_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"user_id"},{"name":"window_days"},{"name":"expiring_points"},{"name":"earliest_expires_at"}],"partitionFields":[{"name":"window_days"}],"sortFields":[{"name":"user_id"}],"distributionFields":[],"measureFields":[],"refreshPolicy":{"method":"PERIODIC","refreshPeriodMs":'"${DREMIO_REFLECTION_REFRESH_MS:-300000}"',"gracePeriodMs":'"${DREMIO_REFLECTION_GRACE_MS:-60000}"'}}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
          echo "    the payload)." >&2 ;;
     esac
+    fi
   else
     echo "  RAW gold.expiring_soon: SKIPPED — dataset not promoted yet." >&2
   fi
@@ -411,14 +442,14 @@ refresh_reflections() {
 
 verify() {
   echo "Verification SQL (AC-3: gold.daily_points vs the KAN-14 AC-2 reference):"
-  echo "  SELECT day, earned_points, redeemed_points, expired_points, net_points"
-  echo "  FROM gold.daily_points ORDER BY day;"
+  echo "  SELECT \"day\", earned_points, redeemed_points, expired_points, net_points"
+  echo "  FROM gold.daily_points ORDER BY \"day\";"
   echo
-  sql 'SELECT day, earned_points, redeemed_points, expired_points, net_points FROM gold.daily_points ORDER BY day' \
+  sql 'SELECT "day", earned_points, redeemed_points, expired_points, net_points FROM gold.daily_points ORDER BY "day"' \
     || echo "  (query failed — are the gold datasets formatted and gold populated per KAN-14?)"
   echo
   echo "Reflection inventory (AC-4: expect exactly 3, status OK):"
-  sql 'SELECT reflection_id, name, type, enabled, status FROM sys.reflections' \
+  sql 'SELECT reflection_id, reflection_name, type, refresh_status, acceleration_status FROM sys.reflections' \
     || echo "  (sys.reflections query failed)"
 }
 
