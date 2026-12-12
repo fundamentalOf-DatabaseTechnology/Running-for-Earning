@@ -318,6 +318,21 @@ missing_count() { # how many of the 4 gold datasets are NOT promoted yet
 
 provision_reflections() {
   # Pinned set (BA spec): 3 reflections on 3 distinct gold datasets.
+  # Payload shapes per the verified 26.0.5 v3 reflection API:
+  #   - the reflection type enum value for aggregate layouts is "AGGREGATION"
+  #     ("AGGREGATE" is rejected: "Invalid value found at: type");
+  #   - field lists are dimensionFields/sortFields/partitionFields/
+  #     distributionFields/measureFields/displayFields; RAW reflections need
+  #     at least one display field;
+  #   - measure entries carry measureTypeList (ARRAY) whose values come from
+  #     the DAC proto enum com.dremio.dac.proto.model.dataset.MeasureType:
+  #     Sum, Average, Count, Count_Distinct, Minimum, Maximum,
+  #     Standard_Deviation, Standard_Deviation_Population, Count_Star,
+  #     Variance, Variance_Population (verified live + via javap; ALL-CAPS
+  #     spellings like COUNTDISTINCT are rejected);
+  #   - COUNT(*) is Count_Star; on this dataset we use COUNT over the
+  #     non-null key column status instead (identical value, simpler payload);
+  #   - 400 "already exists" on re-run = idempotent success.
   local dsid code
   echo
   echo "Reflections (pinned set):"
@@ -327,16 +342,14 @@ provision_reflections() {
   if [ -n "$dsid" ]; then
     echo "  RAW gold.daily_points: creating 'daily_points_raw'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"daily_points_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","dimensionList":[{"name":"day"}]}')"
-    # A dataset can carry only one reflection with the same name — 400 here
-    # means it already exists (idempotent re-run).
+      '{"entityType":"reflection","name":"daily_points_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"day"},{"name":"earned_points"},{"name":"redeemed_points"},{"name":"expired_points"},{"name":"net_points"}],"partitionFields":[{"name":"day"}],"sortFields":[],"distributionFields":[],"measureFields":[]}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
-         echo "    the payload; check the UI)." >&2 ;;
+         echo "    the payload)." >&2 ;;
     esac
   else
-    echo "  RAW gold.daily_points: SKIPPED — dataset not formatted yet." >&2
+    echo "  RAW gold.daily_points: SKIPPED — dataset not promoted yet." >&2
   fi
 
   # AGGREGATE gold.redemption_funnel — dims item_slug/fulfillment/status,
@@ -345,14 +358,14 @@ provision_reflections() {
   if [ -n "$dsid" ]; then
     echo "  AGGREGATE gold.redemption_funnel: creating 'redemption_funnel_agg'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"redemption_funnel_agg","type":"AGGREGATE","enabled":true,"datasetId":"'"$dsid"'","dimensionList":[{"name":"item_slug"},{"name":"fulfillment"},{"name":"status"}],"measureList":[{"name":"*","measureType":["COUNT"]},{"name":"points_spent","measureType":["SUM"]},{"name":"user_id","measureType":["COUNTDISTINCT"]}]}')"
+      '{"entityType":"reflection","name":"redemption_funnel_agg","type":"AGGREGATION","enabled":true,"datasetId":"'"$dsid"'","dimensionFields":[{"name":"item_slug"},{"name":"fulfillment"},{"name":"status"}],"measureFields":[{"name":"points_spent","measureTypeList":["SUM"]},{"name":"status","measureTypeList":["COUNT"]},{"name":"user_id","measureTypeList":["Count_Distinct"]}]}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
-         echo "    the payload; check the UI)." >&2 ;;
+         echo "    the payload)." >&2 ;;
     esac
   else
-    echo "  AGGREGATE gold.redemption_funnel: SKIPPED — dataset not formatted yet." >&2
+    echo "  AGGREGATE gold.redemption_funnel: SKIPPED — dataset not promoted yet." >&2
   fi
 
   # RAW gold.expiring_soon — partition window_days, sort user_id.
@@ -360,14 +373,14 @@ provision_reflections() {
   if [ -n "$dsid" ]; then
     echo "  RAW gold.expiring_soon: creating 'expiring_soon_raw'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"expiring_soon_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","partitionList":[{"name":"window_days"}],"sortList":[{"name":"user_id"}]}')"
+      '{"entityType":"reflection","name":"expiring_soon_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"user_id"},{"name":"window_days"},{"name":"expiring_points"},{"name":"earliest_expires_at"}],"partitionFields":[{"name":"window_days"}],"sortFields":[{"name":"user_id"}],"distributionFields":[],"measureFields":[]}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
-         echo "    the payload; check the UI)." >&2 ;;
+         echo "    the payload)." >&2 ;;
     esac
   else
-    echo "  RAW gold.expiring_soon: SKIPPED — dataset not formatted yet." >&2
+    echo "  RAW gold.expiring_soon: SKIPPED — dataset not promoted yet." >&2
   fi
 }
 
@@ -428,6 +441,11 @@ esac
 
 wait_for_api
 bootstrap_or_login
+
+if [ "$MODE" = "verify" ]; then
+  verify
+  exit 0
+fi
 
 if [ "$MODE" = "refresh" ]; then
   refresh_reflections
