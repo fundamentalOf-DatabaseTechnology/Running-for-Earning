@@ -181,6 +181,24 @@ upsert_source() {
   fi
 }
 
+# refresh_source_metadata <name> — POST /api/v3/source/{id}/refresh after the
+# shim has added Hadoop-style pointer files; best-effort (non-fatal warning).
+refresh_source_metadata() {
+  local name="$1" id code
+  code="$(http GET "$DREMIO_HOST/api/v3/catalog/by-path/$name")"
+  if [ "$code" != "200" ]; then
+    echo "  WARNING: metadata refresh skipped — source '$name' not found (HTTP $code)." >&2
+    return 0
+  fi
+  id="$(grep -o '"id":"[^"]*"' "$HTTP_BODY" | head -1 | sed 's/"id":"//; s/"$//')"
+  code="$(http POST "$DREMIO_HOST/api/v3/source/$id/refresh")"
+  if [ "$code" = "200" ] || [ "$code" = "202" ] || [ "$code" = "204" ]; then
+    echo "  metadata refresh requested for '$name' (HTTP $code)."
+  else
+    echo "  WARNING: metadata refresh for '$name' returned HTTP $code (non-fatal)." >&2
+  fi
+}
+
 # dataset_id <path with / between parts> — prints the dataset uuid, empty if absent.
 dataset_id() {
   local code
@@ -220,9 +238,19 @@ print_format_instructions() {
   echo
   echo "======================================================================="
   echo "FALLBACK STEP (one-time, UI only): Dremio 26 OSS has no REST endpoint"
-  echo "to promote a folder into a physical dataset. Format each table once in"
-  echo "the UI (http://localhost:${DREMIO_UI_HOST_PORT:-9047}) — after each"
-  echo "Format, re-run this script to create the reflections:"
+  echo "to promote a folder into a physical dataset. Two prerequisites first:"
+  echo
+  echo "  1. Start the version-hint shim (JDBC-catalog Iceberg tables carry no"
+  echo "     version-hint.text/vN.metadata.json — without them Dremio's Format"
+  echo "     dialog rejects the folder):"
+  echo "       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \\"
+  echo "         --profile analytics up -d iceberg-fs-shim"
+  echo "     (it ADDS version-hint.text + vN.metadata.json under each table's"
+  echo "     metadata/ — the Spark tables stay untouched)"
+  echo "  2. Run this script again so the sources are refreshed."
+  echo
+  echo "Then format each table once in the UI"
+  echo "(http://localhost:${DREMIO_UI_HOST_PORT:-9047}):"
   echo
   echo "  gold source (rootPath /lake-gold/):"
   echo "    1. gold/daily_points       -> Format Folder -> format as Iceberg"
@@ -375,6 +403,12 @@ echo "Sources (S3, filesystem-style Iceberg — shipped fallback variant):"
 upsert_source minio_lake '/lake-bronze/'
 upsert_source silver     '/lake-silver/'
 upsert_source gold       '/lake-gold/'
+
+echo
+echo "Source metadata refresh (picks up the version-hint shim's pointer files):"
+refresh_source_metadata minio_lake
+refresh_source_metadata silver
+refresh_source_metadata gold
 
 provision_reflections
 
