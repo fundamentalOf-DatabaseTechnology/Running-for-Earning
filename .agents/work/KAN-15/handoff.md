@@ -1,7 +1,7 @@
 # Ticket: KAN-15 — Phase 5: Dremio — datasets and reflections
 - **Type:** Requirement (Story — part of epic KAN-9)
 - **Branch:** `feat/KAN-15-dremio-datasets-reflections`
-- **Current Stage:** DEV (rework loop 1: version-hint shim approved by user)
+- **Current Stage:** QA (rework loop 1 complete: version-hint shim shipped)
 - **QA Retry Count:** 1 / 2
 
 ## BA Specification
