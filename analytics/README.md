@@ -378,10 +378,20 @@ only), so the tables are exposed as filesystem-style Iceberg over three
 **scoped S3 sources** instead: `minio_lake` (rootPath `/lake-bronze/`, raw
 bronze browse), `silver` (rootPath `/lake-silver/`) and `gold` (rootPath
 `/lake-gold/`) — this keeps the `silver.*`/`gold.*` dataset names of ADR-4
-intact. One consequence: the folder -> physical-dataset "Format" step has no
-REST endpoint in Dremio 26 (the promote API is guarded), so each of the 8
-tables must be formatted once in the UI (steps below); reflections and SQL
-querying are fully scripted.
+intact.
+
+**Version-hint shim (rework loop 1):** the Spark jobs write JDBC-catalog
+Iceberg tables, which carry no Hadoop-style pointer files — Dremio's
+filesystem-Iceberg reader requires `version-hint.text` + `vN.metadata.json`
+under each table's `metadata/`. The tiny `iceberg-fs-shim` compose service
+maintains those pointer files additively (it ADDS `vN.metadata.json` copies
+of the newest `000NN-*.metadata.json` and `version-hint.text`; it never
+modifies any Spark-written object). Without the shim the UI "Format" dialog
+rejects the folders; with it, formatting validates. Note for the
+non-regression check: the "nothing wrote to `lake-*`" assertion becomes
+"**only the pipeline (Spark) + the shim wrote**" — the shim is the lake's
+only additional writer, restricted to pointer files under `lake-silver/`
+and `lake-gold/`.
 
 Memory note: keep the stub's `DREMIO_JAVA_SERVER_EXTRA_PARAMS: "-Xmx2g"`
 (~4 GB container budget). **Do not run dremio + spark + superset at the same
@@ -410,10 +420,18 @@ the budget).
    It also fixes a previously-misconfigured `minio_lake` source (rootPath `/`
    caused multi-minute hangs) by updating it in place to `/lake-bronze/`.
 
-3. One-time UI "Format" step (no REST endpoint in Dremio 26 — 8 click paths,
-   ~1 min): log into http://localhost:9047 as the admin from `analytics/.env`,
-   then in the object browser of each source click the folder, `Format
-   Folder`, pick Iceberg, confirm:
+3. One-time UI "Format" step (with the shim running the dialog now
+   validates — REST promotion is NOT available in Dremio 26 OSS, this is a
+   one-time click path per table; shim cadence `MC_SHIM_INTERVAL`, default
+   30 s — gold rewrites every 30 s, so keep it at or below that):
+
+       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+         --profile analytics up -d iceberg-fs-shim
+       ./analytics/dremio/provision.sh            # refreshes the sources
+
+   then in the UI (http://localhost:9047, admin from `analytics/.env`), in
+   each source's object browser click the folder, `Format Folder`, pick
+   Iceberg, confirm:
 
        gold:   1. daily_points       2. redemption_funnel
                3. expiring_soon      4. top_rewards
