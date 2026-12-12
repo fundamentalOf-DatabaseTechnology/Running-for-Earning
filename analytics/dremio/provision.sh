@@ -152,8 +152,10 @@ upsert_source() {
       "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" "$root"
   }
   if [ "$code" = "200" ]; then
-    id="$(json_field "$HTTP_BODY" id)"
-    tag="$(json_field "$HTTP_BODY" tag)"
+    # The GET response embeds child entities (children[]) — the source's own
+    # id/tag are the FIRST occurrences in the body (greedy .* grabs a child's).
+    id="$(grep -o '"id":"[^"]*"' "$HTTP_BODY" | head -1 | sed 's/"id":"//; s/"$//')"
+    tag="$(grep -o '"tag":"[^"]*"' "$HTTP_BODY" | head -1 | sed 's/"tag":"//; s/"$//')"
     echo "Source '$name' exists — updating in place (PUT /api/v3/catalog/$id)."
     code="$(http PUT "$DREMIO_HOST/api/v3/catalog/$id" "$(payload_s3 "$tag" "$id")")"
     if [ "$code" = "200" ]; then
