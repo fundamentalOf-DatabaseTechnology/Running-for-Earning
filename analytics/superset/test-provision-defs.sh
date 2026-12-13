@@ -39,12 +39,27 @@ done
 grep -q 'Rewards Economy' "$HERE/provision.sh" && ok "dashboard title 'Rewards Economy' present" || fail "dashboard title missing"
 grep -q 'rewards-economy' "$HERE/provision.sh" && ok "dashboard slug 'rewards-economy' present" || fail "dashboard slug missing"
 
-# --- 5. the dashboard positions json builder produces valid JSON ------------
-python3 - "$HERE/provision.sh" <<'PY' && ok "the dashboard positions json is valid JSON" || fail "the dashboard positions json is NOT valid JSON"
-import json, re, pathlib, sys
+# --- 5. the dashboard layout PUT body carries a top-level "positions" key ---
+# Superset 4.1 validates json_metadata against DashboardJSONMetadataSchema,
+# which expects {"positions": {...}} — a bare positions dict is rejected with
+# HTTP 400 ("Unknown field" per key) and the dashboard renders with zero
+# charts. Extract the json_metadata wrapper from dashboard_layout_update()
+# and run it against a sample layout, asserting the "positions" key.
+python3 - "$HERE/provision.sh" <<'PY' && ok "dashboard json_metadata wraps the layout in a top-level positions key" || fail "dashboard json_metadata does NOT wrap the layout in a top-level positions key"
+import json, pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()
-m = re.search(r"POSITIONS_JSON\s*=\s*(\{.*?\n\})", text, re.S)
-json.loads(m.group(1).replace("'", '"')) if m else json.loads("{}")
+# the python3 -c one-liner inside dashboard_layout_update(): its print(...)
+# line builds the PUT body from the raw positions dict passed as sys.argv[1]
+line = next((l for l in text.splitlines()
+             if l.startswith('print(json.dumps({"json_metadata"')), None)
+assert line, "json_metadata wrapper not found in dashboard_layout_update()"
+suffix = ")' \"$positions\")\""
+assert line.endswith(suffix), "unexpected bash wrapper around the json_metadata builder: " + line
+expr = line[len("print("):-len(suffix)]
+sample = json.dumps({"DASHBOARD_VERSION_KEY": "v2", "ROOT_ID": {"type": "GRID", "id": "ROOT_ID", "children": []}})
+body = eval(expr, {"json": json}, {"sys": type("S", (), {"argv": [None, sample]})()})
+parsed = json.loads(json.loads(body)["json_metadata"])
+assert "positions" in parsed and parsed["positions"]["DASHBOARD_VERSION_KEY"] == "v2", parsed
 PY
 
 exit "$FAILED"

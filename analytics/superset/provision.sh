@@ -250,14 +250,16 @@ PY
 }
 
 # dashboard_layout_update <dash_id> <chart ids...> — attach the charts to the
-# dashboard in place (PUT json_metadata.positions — no duplicates on re-runs).
+# dashboard in place (PUT json_metadata with a top-level "positions" key —
+# Superset 4.1's DashboardJSONMetadataSchema requires it; no duplicates on
+# re-runs).
 dashboard_layout_update() {
   local dash_id="$1"; shift
   local positions json_metadata
   positions="$(layout_json "$@")"
   json_metadata="$(python3 -c '
 import json, sys
-print(json.dumps({"json_metadata": json.dumps(json.loads(sys.argv[1]))}))' "$positions")"
+print(json.dumps({"json_metadata": json.dumps({"positions": json.loads(sys.argv[1])})}))' "$positions")"
   api PUT "/api/v1/dashboard/$dash_id" "$json_metadata" > /dev/null
   echo "  dashboard layout: charts $* attached (id=$dash_id)."
 }
@@ -319,7 +321,7 @@ provision() {
 # --------------------------------------------------------------------------
 verify() {
   login
-  local ok=1 ds ds_id name chart_id dash_id resp
+  local ok=1 ds ds_id name chart_id dash_id resp chart_ids
 
   for ds in daily_points redemption_funnel top_rewards expiring_soon; do
     ds_id="$(dataset_id "$ds")"
@@ -338,6 +340,7 @@ verify() {
       ok=0
     else
       echo "  VERIFY OK: chart '$name' (id=$chart_id)."
+      chart_ids="$chart_ids $chart_id"
     fi
   done
 
@@ -347,6 +350,27 @@ verify() {
     ok=0
   else
     echo "  VERIFY OK: dashboard '$DASHBOARD_TITLE' (id=$dash_id)."
+  fi
+
+  # Live check (AC-3): the 4 charts are ATTACHED to the dashboard — the
+  # chart-level data checks above can pass while the dashboard renders empty
+  # if the layout PUT silently failed (QA rework: association via
+  # GET /api/v1/dashboard/<id>/charts).
+  if [ -n "$dash_id" ]; then
+    local attached expected cid
+    attached="$(api GET "/api/v1/dashboard/$dash_id/charts" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(" ".join(str(c["id"]) for c in d.get("result", [])))' 2>/dev/null || echo "")"
+    for cid in $chart_ids; do
+      case " $attached " in
+        *" $cid "*)
+          echo "  VERIFY OK: chart $cid is attached to the dashboard." ;;
+        *)
+          echo "  VERIFY FAIL: chart $cid is NOT attached to the dashboard (attached: ${attached:-none})." >&2
+          ok=0 ;;
+      esac
+    done
   fi
 
   # Live check 1: the Dremio connection answers (schemas listed through it —
