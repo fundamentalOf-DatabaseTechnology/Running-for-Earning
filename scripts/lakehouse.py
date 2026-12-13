@@ -117,7 +117,16 @@ def runtime_versions() -> tuple[str, str, str]:
     )
 
 
-def build_spark(app_name: str):
+def build_spark(app_name: str, master: str | None = None, overrides: dict[str, str] | None = None,
+                need_kafka: bool = True):
+    """Spark session with the Iceberg catalog and S3A configured.
+
+    master     defaults to $SPARK_MASTER or local[*].
+    overrides  extra/overriding Spark conf, applied last (e.g. spark.driver.memory, spark.ui.enabled).
+               JVM settings such as spark.driver.memory only take effect because PySpark passes them to
+               spark-submit when it launches the JVM, i.e. before the first session in the process.
+    need_kafka False leaves spark-sql-kafka out of spark.jars.packages (no effect with baked-in jars).
+    """
     from pyspark.sql import SparkSession
 
     spark_v, scala_v, hadoop_v = runtime_versions()
@@ -127,7 +136,7 @@ def build_spark(app_name: str):
             f"Spark {spark_v} / Scala {scala_v} found, but this pipeline uses iceberg-spark-runtime-3.5_2.12: "
             "run it in the compose `spark` image or pip install -r scripts/requirements-pipeline.txt (pyspark 3.5.x)")
 
-    builder = SparkSession.builder.appName(app_name).master(env("SPARK_MASTER", "local[*]"))
+    builder = SparkSession.builder.appName(app_name).master(master or env("SPARK_MASTER", "local[*]"))
 
     baked = any(n.startswith("iceberg-spark-runtime-3.5_2.12-") for n in _jars())
     if baked:
@@ -135,11 +144,12 @@ def build_spark(app_name: str):
     else:
         packages = [
             f"org.apache.iceberg:iceberg-spark-runtime-3.5_{scala_v}:{ICEBERG_VERSION}",
-            f"org.apache.spark:spark-sql-kafka-0-10_{scala_v}:{spark_v}",
             f"org.apache.hadoop:hadoop-aws:{hadoop_v}",
             f"com.amazonaws:aws-java-sdk-bundle:{AWS_SDK_BUNDLE_VERSION}",
             f"org.postgresql:postgresql:{POSTGRES_JDBC_VERSION}",
         ]
+        if need_kafka:
+            packages.append(f"org.apache.spark:spark-sql-kafka-0-10_{scala_v}:{spark_v}")
         log.info("spark %s (scala %s), hadoop %s; packages: %s", spark_v, scala_v, hadoop_v, packages)
         builder = builder.config("spark.jars.packages", ",".join(packages))
 
@@ -167,6 +177,7 @@ def build_spark(app_name: str):
         "spark.sql.shuffle.partitions": "4",
         "spark.ui.showConsoleProgress": "false",
     }
+    conf.update(overrides or {})
     for key, value in conf.items():
         builder = builder.config(key, value)
     spark = builder.getOrCreate()

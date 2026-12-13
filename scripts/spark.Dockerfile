@@ -35,7 +35,7 @@ ADD --chmod=644 ${MAVEN}/org/postgresql/postgresql/${POSTGRES_JDBC_VERSION}/post
 # COPY --chmod would otherwise apply 644 to the directory it creates, making it untraversable.
 USER root
 RUN mkdir -p /opt/rr/scripts && chmod 755 /opt/rr /opt/rr/scripts
-COPY --chmod=644 lakehouse.py pipeline.py gold_aggregates.py /opt/rr/scripts/
+COPY --chmod=644 lakehouse.py pipeline.py gold_aggregates.py verify_gold.py /opt/rr/scripts/
 
 # Jobs run as `python3 <script>` (PySpark then starts the JVM as a child), not via spark-submit: that
 # makes Python PID 1, so `docker stop` (SIGTERM) reaches the job's signal handler and the streaming
