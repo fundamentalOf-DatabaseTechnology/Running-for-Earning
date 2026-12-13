@@ -1,7 +1,7 @@
 # Ticket: KAN-16 — Phase 6: Superset dashboard (end-to-end demo)
 - **Type:** Requirement (Story — part of epic KAN-9)
 - **Branch:** `feat/KAN-16-superset-dashboard`
-- **Current Stage:** BA
+- **Current Stage:** READY_FOR_MERGE
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
