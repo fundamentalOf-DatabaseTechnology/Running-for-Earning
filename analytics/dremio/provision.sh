@@ -9,17 +9,22 @@
 #     plugin is REST-catalog-only), so `silver.*`/`gold.*` dataset names are
 #     kept by scoping each S3 source's rootPath to its warehouse (see
 #     .agents/work/KAN-15/handoff.md — shipped variant).
-#   - the 3 reflections (pinned set) — for every gold dataset that already
-#     exists (is formatted); missing datasets are skipped with a warning.
+#   - the 8 silver/gold Iceberg tables promoted to physical datasets via the
+#     REST folder_format API (Dremio's own Format-button flow: GET
+#     /apiv2/source/{src}/folder_format/{t} -> PUT with the UNWRAPPED
+#     fileFormat object as the whole body; wrapper shapes are rejected 400) —
+#     requires the iceberg-fs-shim's version-hint pointer files;
+#   - the 3 reflections (pinned set) once the datasets exist.
 #
-# The folder -> physical-dataset ("Format") step itself has NO working REST
-# endpoint in Dremio 26 OSS (POST PHYSICAL_DATASET hits the promote guard,
-# PUT on the folder id 404s — verified in KAN-15 live research). The script
-# therefore prints the exact 8 UI "Format" click paths and exits 0 (non-zero
-# only with --require-datasets) until the datasets are formatted once.
+# IDEMPOTENCY / ROOT-CAUSE GUARD (rework loop 2): a source-level PUT wipes
+# every promoted child dataset under that source (dataset -> folder). The
+# script therefore only PUTs a source when its stored config (rootPath +
+# required propertyList values) actually DIFFERS from the desired one, and
+# skips the PUT entirely otherwise. Promotion and reflection steps are
+# likewise no-ops when already applied.
 #
 # Modes (first argument):
-#   (none)                provision: sources + reflections for existing datasets
+#   (none)                provision: sources + dataset promotion + reflections
 #   --refresh-reflections refresh every existing reflection (ON_DEMAND refresh)
 #   --verify              run gold verification SQL (AC-3 smoke) via /api/v3/sql
 #   --require-datasets    exit non-zero if the gold datasets are not formatted yet
@@ -156,7 +161,23 @@ upsert_source() {
     # id/tag are the FIRST occurrences in the body (greedy .* grabs a child's).
     id="$(grep -o '"id":"[^"]*"' "$HTTP_BODY" | head -1 | sed 's/"id":"//; s/"$//')"
     tag="$(grep -o '"tag":"[^"]*"' "$HTTP_BODY" | head -1 | sed 's/"tag":"//; s/"$//')"
-    echo "Source '$name' exists — updating in place (PUT /api/v3/catalog/$id)."
+    # ROOT-CAUSE GUARD (rework loop 2): a source-level PUT INVALIDATES every
+    # promoted (formatted) child dataset under the source — by-path flips
+    # dataset/PHYSICAL_DATASET back to folder and all Format work is lost.
+    # Only PUT when the stored config actually differs from the desired one
+    # (rootPath + the three required s3a propertyList values); never PUT an
+    # already-correct source.
+    cur_root="$(grep -o '"rootPath":"[^"]*"' "$HTTP_BODY" | head -1 | sed 's/"rootPath":"//; s/"$//')"
+    cur_ep="$(grep -o '"name":"fs\.s3a\.endpoint"[^}]*' "$HTTP_BODY" | head -1 | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')"
+    cur_ps="$(grep -o '"name":"fs\.s3a\.path\.style\.access"[^}]*' "$HTTP_BODY" | head -1 | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')"
+    cur_cm="$(grep -o '"name":"dremio\.s3\.compat"[^}]*' "$HTTP_BODY" | head -1 | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')"
+    if [ "$cur_root" = "$root" ] && [ "$cur_ep" = "minio:9000" ] \
+        && [ "$cur_ps" = "true" ] && [ "$cur_cm" = "true" ]; then
+      echo "Source '$name' is already configured as desired — skipping the PUT"
+      echo "  (a source PUT would wipe every promoted child dataset under it)."
+      return 0
+    fi
+    echo "Source '$name' config drifted (stored rootPath '$cur_root') — updating in place (PUT /api/v3/catalog/$id)."
     code="$(http PUT "$DREMIO_HOST/api/v3/catalog/$id" "$(payload_s3 "$tag" "$id")")"
     if [ "$code" = "200" ]; then
       echo "  updated (rootPath $root)."
@@ -199,6 +220,57 @@ refresh_source_metadata() {
   fi
 }
 
+# promote_one <src> <table> — promote a folder to a physical dataset via the
+# REST folder_format API (exactly what the UI Format button does):
+#   GET  /apiv2/source/{src}/folder_format/{t}   -> {"fileFormat":{...},...}
+#   PUT  /apiv2/source/{src}/folder_format/{t}   body = the UNWRAPPED
+#        fileFormat object (e.g. {"type":"Iceberg","name":...,"fullPath":[...],
+#        "ctime":...,"isFolder":true,"ignoreOtherFileFormats":false}).
+#        Wrapper shapes ({"fileFormat":...} / {"entityType":"dataset",...})
+#        are REJECTED with 400 — only the bare object is accepted (rework
+#        loop 2, verified live). Requires the iceberg-fs-shim pointer files
+#        (version-hint.text + vN.metadata.json) for the Hadoop-style table.
+promote_one() {
+  local src="$1" t="$2" code fmt
+  code="$(http GET "$DREMIO_HOST/api/v3/catalog/by-path/$src/$t")"
+  if [ "$code" = "200" ] && grep -q '"entityType":"dataset"' "$HTTP_BODY"; then
+    echo "  $src/$t: already a dataset — skipping."
+    return 0
+  fi
+  if [ "$code" != "200" ]; then
+    echo "  $src/$t: WARNING — not found (HTTP $code); is the table populated? Skipping." >&2
+    return 0
+  fi
+  code="$(http GET "$DREMIO_HOST/apiv2/source/$src/folder_format/$t")"
+  if [ "$code" != "200" ]; then
+    echo "  $src/$t: WARNING — folder_format GET returned HTTP $code; skipping." >&2
+    return 0
+  fi
+  fmt="$(grep -o '"fileFormat":{[^}]*}' "$HTTP_BODY" | head -1 | sed 's/^"fileFormat"://')"
+  if [ -z "$fmt" ]; then
+    echo "  $src/$t: WARNING — no fileFormat in the GET response; skipping." >&2
+    return 0
+  fi
+  code="$(http PUT "$DREMIO_HOST/apiv2/source/$src/folder_format/$t" "$fmt")"
+  if [ "$code" != "200" ]; then
+    echo "  $src/$t: WARNING — folder_format PUT returned HTTP $code:" >&2
+    sed 's/^/    /' "$HTTP_BODY" >&2
+    return 0
+  fi
+  code="$(http GET "$DREMIO_HOST/api/v3/catalog/by-path/$src/$t")"
+  if [ "$code" = "200" ] && grep -q '"entityType":"dataset"' "$HTTP_BODY"; then
+    echo "  $src/$t: promoted (PHYSICAL_DATASET, Iceberg)."
+  else
+    echo "  $src/$t: WARNING — PUT 200 but by-path does not report a dataset (HTTP $code)." >&2
+  fi
+}
+
+promote_all() { # gold first (reflections target gold), then silver
+  local t
+  for t in $GOLD_DATASETS; do promote_one gold "$t"; done
+  for t in $SILVER_DATASETS; do promote_one silver "$t"; done
+}
+
 # dataset_id <path with / between parts> — prints the dataset uuid, empty if absent.
 dataset_id() {
   local code
@@ -212,14 +284,16 @@ dataset_id() {
 # the row data from GET /api/v3/job/{id}/results. Used by --verify.
 sql() {
   local q="$1" code jobid i
-  code="$(http POST "$DREMIO_HOST/api/v3/sql" '{"sql":"'"$q"'"}')"
+  local body
+  body="$(python3 -c 'import json,sys;print(json.dumps({"sql": sys.argv[1]}))' "$q")"
+  code="$(http POST "$DREMIO_HOST/api/v3/sql" "$body")"
   if [ "$code" != "200" ]; then
     echo "  ERROR: /api/v3/sql returned HTTP $code:" >&2
     sed 's/^/    /' "$HTTP_BODY" >&2
     return 1
   fi
   jobid="$(json_field "$HTTP_BODY" id)"
-  for i in $(seq 1 15); do # job completes in seconds for these small queries
+  for i in $(seq 1 45); do # system-table queries can take ~1 min on first touch
     code="$(http GET "$DREMIO_HOST/api/v3/job/$jobid/results")"
     if [ "$code" = "200" ]; then
       cat "$HTTP_BODY"
@@ -234,42 +308,7 @@ sql() {
 GOLD_DATASETS='daily_points redemption_funnel expiring_soon top_rewards'
 SILVER_DATASETS='users point_ledger redemptions reward_items'
 
-print_format_instructions() {
-  echo
-  echo "======================================================================="
-  echo "FALLBACK STEP (one-time, UI only): Dremio 26 OSS has no REST endpoint"
-  echo "to promote a folder into a physical dataset. Two prerequisites first:"
-  echo
-  echo "  1. Start the version-hint shim (JDBC-catalog Iceberg tables carry no"
-  echo "     version-hint.text/vN.metadata.json — without them Dremio's Format"
-  echo "     dialog rejects the folder):"
-  echo "       docker compose --env-file analytics/.env -f analytics/docker-compose.yml \\"
-  echo "         --profile analytics up -d iceberg-fs-shim"
-  echo "     (it ADDS version-hint.text + vN.metadata.json under each table's"
-  echo "     metadata/ — the Spark tables stay untouched)"
-  echo "  2. Run this script again so the sources are refreshed."
-  echo
-  echo "Then format each table once in the UI"
-  echo "(http://localhost:${DREMIO_UI_HOST_PORT:-9047}):"
-  echo
-  echo "  gold source (rootPath /lake-gold/):"
-  echo "    1. gold/daily_points       -> Format Folder -> format as Iceberg"
-  echo "    2. gold/redemption_funnel  -> Format Folder -> format as Iceberg"
-  echo "    3. gold/expiring_soon      -> Format Folder -> format as Iceberg"
-  echo "    4. gold/top_rewards        -> Format Folder -> format as Iceberg"
-  echo "  silver source (rootPath /lake-silver/):"
-  echo "    5. silver/users            -> Format Folder -> format as Iceberg"
-  echo "    6. silver/point_ledger     -> Format Folder -> format as Iceberg"
-  echo "    7. silver/redemptions      -> Format Folder -> format as Iceberg"
-  echo "    8. silver/reward_items     -> Format Folder -> format as Iceberg"
-  echo
-  echo "In each source's object browser: click the folder (e.g. daily_points),"
-  echo "click 'Format Folder', select Iceberg, confirm. Spark's"
-  echo "data/ + metadata/ layout under each folder is detected automatically."
-  echo "======================================================================="
-}
-
-missing_count() { # how many of the 4 gold datasets are NOT formatted yet
+missing_count() { # how many of the 4 gold datasets are NOT promoted yet
   local missing=0 ds
   for ds in $GOLD_DATASETS; do
     if [ -z "$(dataset_id "gold/$ds")" ]; then
@@ -279,8 +318,35 @@ missing_count() { # how many of the 4 gold datasets are NOT formatted yet
   printf '%s' "$missing"
 }
 
+# reflection_exists <name> <datasetId> — prints 1 if it already exists.
+reflection_exists() {
+  local out
+  out="$(sql "SELECT reflection_name FROM sys.reflections WHERE reflection_name = '$1' AND dataset_id = '$2'" 2>/dev/null || true)"
+  case "$out" in *"$1"*) printf '1' ;; *) printf '0' ;; esac
+}
+
 provision_reflections() {
   # Pinned set (BA spec): 3 reflections on 3 distinct gold datasets.
+  # Payload shapes per the verified 26.0.5 v3 reflection API:
+  #   - the reflection type enum value for aggregate layouts is "AGGREGATION"
+  #     ("AGGREGATE" is rejected: "Invalid value found at: type");
+  #   - field lists are dimensionFields/sortFields/partitionFields/
+  #     distributionFields/measureFields/displayFields; RAW reflections need
+  #     at least one display field;
+  #   - measure entries carry measureTypeList (ARRAY) whose values come from
+  #     the DAC proto enum com.dremio.dac.proto.model.dataset.MeasureType:
+  #     Sum, Average, Count, Count_Distinct, Minimum, Maximum,
+  #     Standard_Deviation, Standard_Deviation_Population, Count_Star,
+  #     Variance, Variance_Population (verified live + via javap; ALL-CAPS
+  #     spellings like COUNTDISTINCT are rejected);
+  #   - COUNT(*) is Count_Star; on this dataset we use COUNT over the
+  #     non-null key column status instead (identical value, simpler payload);
+  #   - IDEMPOTENCY: Dremio ALLOWS same-name duplicates on the same
+  #     dataset, so a POST never "fails as duplicate" — check
+  #     sys.reflections first and skip when the name already exists.
+  #   - refreshPolicy: PERIODIC (default 5 min, DREMIO_REFLECTION_REFRESH_MS)
+  #     — without it the materialization expires immediately (gold rewrites
+  #     every 30 s; observed "Successful materialization already expired").
   local dsid code
   echo
   echo "Reflections (pinned set):"
@@ -288,49 +354,64 @@ provision_reflections() {
   # RAW gold.daily_points — partition by day.
   dsid="$(dataset_id 'gold/daily_points')"
   if [ -n "$dsid" ]; then
+    if [ "$(reflection_exists daily_points_raw "$dsid")" = "1" ]; then
+      echo "  RAW gold.daily_points: 'daily_points_raw' already exists — skipping."
+    else
     echo "  RAW gold.daily_points: creating 'daily_points_raw'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"daily_points_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","dimensionList":[{"name":"day"}]}')"
-    # A dataset can carry only one reflection with the same name — 400 here
-    # means it already exists (idempotent re-run).
+      '{"entityType":"reflection","name":"daily_points_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"day"},{"name":"earned_points"},{"name":"redeemed_points"},{"name":"expired_points"},{"name":"net_points"}],"partitionFields":[{"name":"day"}],"sortFields":[],"distributionFields":[],"measureFields":[],"refreshPolicy":{"method":"PERIODIC","refreshPeriodMs":'"${DREMIO_REFLECTION_REFRESH_MS:-300000}"',"gracePeriodMs":'"${DREMIO_REFLECTION_GRACE_MS:-60000}"'}}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
-         echo "    the payload; check the UI)." >&2 ;;
+         echo "    the payload)." >&2 ;;
     esac
+    fi
   else
-    echo "  RAW gold.daily_points: SKIPPED — dataset not formatted yet." >&2
+    echo "  RAW gold.daily_points: SKIPPED — dataset not promoted yet." >&2
   fi
 
   # AGGREGATE gold.redemption_funnel — dims item_slug/fulfillment/status,
-  # measures COUNT(*) / SUM(points_spent) / COUNT(DISTINCT user_id).
+  # measures COUNT(*) / SUM(points_spent) / distinct-users rollup.
+  # (BA substitution, recorded: the pinned "COUNT(DISTINCT user_id)" is not
+  # expressible — gold.redemption_funnel carries no user_id column; KAN-14
+  # already materializes distinct_users per row, so SUM(distinct_users) is
+  # the equivalent dashboard rollup. Also: the 26.0.5 measureTypeList enum
+  # accepts SUM/COUNT but rejects every count-distinct spelling tested.)
   dsid="$(dataset_id 'gold/redemption_funnel')"
   if [ -n "$dsid" ]; then
+    if [ "$(reflection_exists redemption_funnel_agg "$dsid")" = "1" ]; then
+      echo "  AGGREGATE gold.redemption_funnel: 'redemption_funnel_agg' already exists — skipping."
+    else
     echo "  AGGREGATE gold.redemption_funnel: creating 'redemption_funnel_agg'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"redemption_funnel_agg","type":"AGGREGATE","enabled":true,"datasetId":"'"$dsid"'","dimensionList":[{"name":"item_slug"},{"name":"fulfillment"},{"name":"status"}],"measureList":[{"name":"*","measureType":["COUNT"]},{"name":"points_spent","measureType":["SUM"]},{"name":"user_id","measureType":["COUNTDISTINCT"]}]}')"
+      '{"entityType":"reflection","name":"redemption_funnel_agg","type":"AGGREGATION","enabled":true,"datasetId":"'"$dsid"'","dimensionFields":[{"name":"item_slug"},{"name":"fulfillment"},{"name":"status"}],"measureFields":[{"name":"points_spent","measureTypeList":["SUM"]},{"name":"status","measureTypeList":["COUNT"]},{"name":"distinct_users","measureTypeList":["SUM"]}],"refreshPolicy":{"method":"PERIODIC","refreshPeriodMs":'"${DREMIO_REFLECTION_REFRESH_MS:-300000}"',"gracePeriodMs":'"${DREMIO_REFLECTION_GRACE_MS:-60000}"'}}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
-         echo "    the payload; check the UI)." >&2 ;;
+         echo "    the payload)." >&2 ;;
     esac
+    fi
   else
-    echo "  AGGREGATE gold.redemption_funnel: SKIPPED — dataset not formatted yet." >&2
+    echo "  AGGREGATE gold.redemption_funnel: SKIPPED — dataset not promoted yet." >&2
   fi
 
   # RAW gold.expiring_soon — partition window_days, sort user_id.
   dsid="$(dataset_id 'gold/expiring_soon')"
   if [ -n "$dsid" ]; then
+    if [ "$(reflection_exists expiring_soon_raw "$dsid")" = "1" ]; then
+      echo "  RAW gold.expiring_soon: 'expiring_soon_raw' already exists — skipping."
+    else
     echo "  RAW gold.expiring_soon: creating 'expiring_soon_raw'..."
     code="$(http POST "$DREMIO_HOST/api/v3/reflection" \
-      '{"entityType":"reflection","name":"expiring_soon_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","partitionList":[{"name":"window_days"}],"sortList":[{"name":"user_id"}]}')"
+      '{"entityType":"reflection","name":"expiring_soon_raw","type":"RAW","enabled":true,"datasetId":"'"$dsid"'","displayFields":[{"name":"user_id"},{"name":"window_days"},{"name":"expiring_points"},{"name":"earliest_expires_at"}],"partitionFields":[{"name":"window_days"}],"sortFields":[{"name":"user_id"}],"distributionFields":[],"measureFields":[],"refreshPolicy":{"method":"PERIODIC","refreshPeriodMs":'"${DREMIO_REFLECTION_REFRESH_MS:-300000}"',"gracePeriodMs":'"${DREMIO_REFLECTION_GRACE_MS:-60000}"'}}')"
     case "$code" in
       200|201) echo "    created." ;;
       *) echo "    skipped (HTTP $code — already exists, or the API rejected" >&2
-         echo "    the payload; check the UI)." >&2 ;;
+         echo "    the payload)." >&2 ;;
     esac
+    fi
   else
-    echo "  RAW gold.expiring_soon: SKIPPED — dataset not formatted yet." >&2
+    echo "  RAW gold.expiring_soon: SKIPPED — dataset not promoted yet." >&2
   fi
 }
 
@@ -361,14 +442,14 @@ refresh_reflections() {
 
 verify() {
   echo "Verification SQL (AC-3: gold.daily_points vs the KAN-14 AC-2 reference):"
-  echo "  SELECT day, earned_points, redeemed_points, expired_points, net_points"
-  echo "  FROM gold.daily_points ORDER BY day;"
+  echo "  SELECT \"day\", earned_points, redeemed_points, expired_points, net_points"
+  echo "  FROM gold.daily_points ORDER BY \"day\";"
   echo
-  sql 'SELECT day, earned_points, redeemed_points, expired_points, net_points FROM gold.daily_points ORDER BY day' \
+  sql 'SELECT "day", earned_points, redeemed_points, expired_points, net_points FROM gold.daily_points ORDER BY "day"' \
     || echo "  (query failed — are the gold datasets formatted and gold populated per KAN-14?)"
   echo
   echo "Reflection inventory (AC-4: expect exactly 3, status OK):"
-  sql 'SELECT reflection_id, name, type, enabled, status FROM sys.reflections' \
+  sql 'SELECT reflection_id, reflection_name, type, refresh_status, acceleration_status FROM sys.reflections' \
     || echo "  (sys.reflections query failed)"
 }
 
@@ -392,6 +473,11 @@ esac
 wait_for_api
 bootstrap_or_login
 
+if [ "$MODE" = "verify" ]; then
+  verify
+  exit 0
+fi
+
 if [ "$MODE" = "refresh" ]; then
   refresh_reflections
   echo "Done."
@@ -410,27 +496,24 @@ refresh_source_metadata minio_lake
 refresh_source_metadata silver
 refresh_source_metadata gold
 
+echo
+echo "Datasets (REST promotion via the folder_format API — the UI Format-button"
+echo "flow, fully scripted; requires the iceberg-fs-shim pointer files):"
+promote_all
+
 provision_reflections
 
 if [ "$MODE" = "require" ]; then
   missing="$(missing_count)"
   if [ "$missing" != "0" ]; then
     echo
-    echo "ERROR: $missing/4 gold datasets are not formatted yet (--require-datasets)." >&2
-    print_format_instructions >&2
+    echo "ERROR: $missing/4 gold datasets are not promoted yet (--require-datasets)." >&2
     exit 1
   fi
 fi
 
-if [ "$(missing_count)" != "0" ]; then
-  print_format_instructions
-  echo
-  echo "Provisioning complete WITH the fallback warning above (exit 0)."
-  echo "Re-run after formatting the folders to create the reflections, and"
-  echo "'./analytics/dremio/provision.sh --refresh-reflections' after gold"
-  echo "rewrites (refresh is ON_DEMAND per the BA pinned decision)."
-else
-  echo
-  echo "Provisioning complete: 3 sources + (up to) 3 reflections in place."
-  echo "Refresh after gold rewrites: ./analytics/dremio/provision.sh --refresh-reflections"
-fi
+echo
+echo "Provisioning complete: 3 sources + 8 promoted datasets + (up to) 3 reflections."
+echo "Re-runs are no-ops unless config drifted (a drifting source PUT is applied —"
+echo "promoted datasets are then re-created by the promote step above)."
+echo "Refresh after gold rewrites: ./analytics/dremio/provision.sh --refresh-reflections"

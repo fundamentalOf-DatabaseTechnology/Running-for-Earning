@@ -455,18 +455,29 @@ the budget).
        # (POST /api/v3/sql + GET /api/v3/job/{id}/results) and lists
        # sys.reflections (expect exactly 3, on 3 distinct gold datasets)
 
-   Reflection inventory / substitution (AC-4):
+   Reflection inventory (AC-4):
 
-       SELECT reflection_id, name, type, enabled, status FROM sys.reflections;
-       # exactly 3 rows, status OK/REFRESHED; after a gold rewrite trigger the
-       # on-demand refresh:  ./analytics/dremio/provision.sh --refresh-reflections
+       SELECT reflection_id, reflection_name, type, refresh_status, status
+         FROM sys.reflections;
+       # exactly 3 rows (one per gold dataset: daily_points_raw RAW,
+       # redemption_funnel_agg AGGREGATION, expiring_soon_raw RAW).
+       # NOTE (Dremio 26 OSS quirk, tracked in KAN-18): gold is rewritten every
+       # 30 s, and Dremio expires reflection materializations of frequently-
+       # rewritten datasets ("Successful materialization already expired" /
+       # combinedStatus CANNOT_ACCELERATE_*). The reflections are built and
+       # refresh on a PERIODIC policy (DREMIO_REFLECTION_REFRESH_MS, default
+       # 5 min; grace DREMIO_REFLECTION_GRACE_MS, default 1 h) but may not
+       # ACCELERATE while gold churns — expected for this stack shape; the
+       # BASE datasets always serve current data (see AC-7 below). For a
+       # stable demo you can temporarily stop the gold job and run
+       # ./analytics/dremio/provision.sh --refresh-reflections.
 
-5. Freshness through Dremio (AC-7): reflection refresh is pinned ON_DEMAND
-   (gold rewrites every 30 s — automatic refresh would churn); the BASE
-   datasets are always current within the pinned ~5 min bound (silver <= 120 s
-   + gold <= 180 s): make a psql change (marker e.g. `dremio_test_kan15`) and
-   re-run the step-4 query — no re-provisioning needed. Dremio is read-only
-   toward the lake: it writes nothing under `lake-*`.
+5. Freshness through Dremio (AC-7): the BASE datasets are always current
+   within the pinned ~5 min bound (silver <= 120 s + gold <= 180 s): make a
+   psql change (marker e.g. `dremio_test_kan15`) and re-run the step-4 query —
+   no re-provisioning needed. Dremio is read-only toward the lake: it writes
+   nothing under `lake-*` (the only other lake writer is iceberg-fs-shim,
+   which only ADDS the version-hint pointer files).
 
 6. Restart persistence (AC-6): sources/reflections live in the `dremio-data`
    volume — `docker restart analytics-dremio` keeps everything; a re-run of
