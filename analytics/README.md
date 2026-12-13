@@ -491,6 +491,40 @@ Instead of kafka-console-consumer, start the Kafka UI (provectuslabs/kafka-ui):
       --profile analytics up -d kafka-ui
     # open http://localhost:8085 (override with KAFKA_UI_HOST_PORT)
 
+## Superset — BI dashboards (Phase 6, KAN-16)
+
+Custom Superset image (analytics/superset/Dockerfile, apache/superset:4.1.4
+base) with the pinned sqlalchemy-dremio Flight driver over the gold.*
+datasets:
+
+    docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+      --profile analytics up -d superset
+    # open http://localhost:${SUPERSET_HOST_PORT:-8088} (admin from
+    # analytics/.env — DREMIO_ADMIN_USER / DREMIO_ADMIN_PASSWORD), then
+    # open the "Rewards Economy" dashboard.
+
+One-time provisioning (idempotent, safe to re-run on an existing volume):
+
+    ./analytics/superset/provision.sh
+    # creates the Dremio database connection, the 4 gold.* datasets and the
+    # "Rewards Economy" dashboard (line chart on gold.daily_points, the
+    # redemption funnel, the top-rewards table and the expiring-soon table).
+    # ./analytics/superset/provision.sh --verify smoke-checks the whole
+    # chain: login -> the 4 datasets -> the 4 charts.
+
+### End-to-end demo (AC-4, <= ~5 min worst case)
+
+With the full analytics stack up (kafka, kafka-connect, minio, spark, dremio,
+superset) and the app running, perform an earn/redeem event in the app; the
+event flows Debezium -> Kafka -> S3 sink -> bronze -> Spark -> gold and the
+change is visible on the "Rewards Economy" dashboard within the demo latency
+target (Spark micro-batch trigger + gold recompute + Dremio reflection
+staleness are all bounded by the pinned refresh intervals).
+
+Reset path: the superset-data volume can be wiped + rebuilt explicitly
+(docker compose --profile analytics down -v) — never as a silent side
+effect of `up`.
+
 From the UI you can:
 
 - browse the cluster `rewards-local`, its topics and per-topic message

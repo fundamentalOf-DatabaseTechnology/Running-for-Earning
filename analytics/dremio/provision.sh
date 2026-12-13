@@ -52,6 +52,12 @@ DREMIO_ADMIN_PASSWORD="${DREMIO_ADMIN_PASSWORD:-}"
 MINIO_ROOT_USER="${MINIO_ROOT_USER:-}"
 MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-}"
 CATALOG_DB_PASSWORD="${CATALOG_DB_PASSWORD:-}" # loaded; unused (S3 variant ships)
+# KAN-16 rework loop 1 (QA defect 2): source metadata-refresh policy. Dremio's
+# default (3600000 = 1 h) served stale gold snapshots to Superset for >12 min
+# after a gold recompute. 60000 (1 min) keeps the measured psql-commit ->
+# dashboard worst case inside the ~5 min AC-4 budget (silver <= 120 s +
+# gold 30 s cycle + <= 60 s Dremio re-scan).
+DREMIO_SOURCE_REFRESH_MS="${DREMIO_SOURCE_REFRESH_MS:-60000}"
 
 if [ -z "$DREMIO_ADMIN_USER" ] || [ -z "$DREMIO_ADMIN_PASSWORD" ]; then
   echo "ERROR: DREMIO_ADMIN_USER / DREMIO_ADMIN_PASSWORD are empty. Set both" >&2
@@ -151,10 +157,15 @@ bootstrap_or_login() {
 upsert_source() {
   local name="$1" root="$2" code id tag payload
   code="$(http GET "$DREMIO_HOST/api/v3/catalog/by-path/$name")"
+  # metadataPolicy: WITHOUT this Dremio serves gold/silver from its cached
+  # snapshot for up to an hour (namesRefreshMs/datasetRefreshAfterMs default
+  # to 3600000) and the dashboards go stale after a Spark rewrite. Pinned to
+  # a 1-minute re-scan (KAN-16 rework loop 1, QA defect 2).
   payload_s3() { # <tag> <id>  (both may be empty for POST)
-    printf '{"entityType":"source","name":"%s","type":"S3"%s,"config":{"secure":false,"credentialType":"ACCESS_KEY","accessKey":"%s","accessSecret":"%s","rootPath":"%s","propertyList":[{"name":"fs.s3a.endpoint","value":"minio:9000"},{"name":"fs.s3a.path.style.access","value":"true"},{"name":"dremio.s3.compat","value":"true"}]}}' \
+    printf '{"entityType":"source","name":"%s","type":"S3"%s,"config":{"secure":false,"credentialType":"ACCESS_KEY","accessKey":"%s","accessSecret":"%s","rootPath":"%s","propertyList":[{"name":"fs.s3a.endpoint","value":"minio:9000"},{"name":"fs.s3a.path.style.access","value":"true"},{"name":"dremio.s3.compat","value":"true"}]},"metadataPolicy":{"namesRefreshMs":%s,"datasetRefreshAfterMs":%s,"datasetExpireAfterMs":10800000,"authTTLMs":86400000,"datasetUpdateMode":"PREFETCH_QUERIED","deleteUnavailableDatasets":true,"autoPromoteDatasets":false}}' \
       "$name" "${1:+,\"tag\":\"$1\",\"id\":\"$2\"}" \
-      "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" "$root"
+      "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" "$root" \
+      "$DREMIO_SOURCE_REFRESH_MS" "$DREMIO_SOURCE_REFRESH_MS"
   }
   if [ "$code" = "200" ]; then
     # The GET response embeds child entities (children[]) — the source's own
@@ -171,10 +182,13 @@ upsert_source() {
     cur_ep="$(grep -o '"name":"fs\.s3a\.endpoint"[^}]*' "$HTTP_BODY" | head -1 | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')"
     cur_ps="$(grep -o '"name":"fs\.s3a\.path\.style\.access"[^}]*' "$HTTP_BODY" | head -1 | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')"
     cur_cm="$(grep -o '"name":"dremio\.s3\.compat"[^}]*' "$HTTP_BODY" | head -1 | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')"
+    cur_refresh="$(grep -o '"namesRefreshMs":[0-9]*' "$HTTP_BODY" | head -1 | cut -d: -f2)"
+    cur_after="$(grep -o '"datasetRefreshAfterMs":[0-9]*' "$HTTP_BODY" | head -1 | cut -d: -f2)"
     if [ "$cur_root" = "$root" ] && [ "$cur_ep" = "minio:9000" ] \
-        && [ "$cur_ps" = "true" ] && [ "$cur_cm" = "true" ]; then
-      echo "Source '$name' is already configured as desired — skipping the PUT"
-      echo "  (a source PUT would wipe every promoted child dataset under it)."
+        && [ "$cur_ps" = "true" ] && [ "$cur_cm" = "true" ] \
+        && [ "$cur_refresh" = "$DREMIO_SOURCE_REFRESH_MS" ] \
+        && [ "$cur_after" = "$DREMIO_SOURCE_REFRESH_MS" ]; then
+      echo "Source '$name' is already configured as desired — skipping the PUT."
       return 0
     fi
     echo "Source '$name' config drifted (stored rootPath '$cur_root') — updating in place (PUT /api/v3/catalog/$id)."
@@ -202,22 +216,32 @@ upsert_source() {
   fi
 }
 
-# refresh_source_metadata <name> — POST /api/v3/source/{id}/refresh after the
-# shim has added Hadoop-style pointer files; best-effort (non-fatal warning).
+# refresh_source_metadata <name> — refresh the metadata of every promoted
+# child dataset under the source, so Dremio picks up the shim's Hadoop-style
+# pointer files after a Spark rewrite. KAN-16 rework loop 1 (QA defect 2):
+# POST /api/v3/source/{id}/refresh is DEAD on Dremio 26 (404 — the endpoint
+# moved); the working call is the DATASET-level refresh
+# POST /api/v3/catalog/{datasetId}/refresh (204), which also evicts the
+# dataset's cached snapshot. Best-effort (non-fatal warnings).
 refresh_source_metadata() {
-  local name="$1" id code
+  local name="$1" code child_id
   code="$(http GET "$DREMIO_HOST/api/v3/catalog/by-path/$name")"
   if [ "$code" != "200" ]; then
     echo "  WARNING: metadata refresh skipped — source '$name' not found (HTTP $code)." >&2
     return 0
   fi
-  id="$(grep -o '"id":"[^"]*"' "$HTTP_BODY" | head -1 | sed 's/"id":"//; s/"$//')"
-  code="$(http POST "$DREMIO_HOST/api/v3/source/$id/refresh")"
-  if [ "$code" = "200" ] || [ "$code" = "202" ] || [ "$code" = "204" ]; then
-    echo "  metadata refresh requested for '$name' (HTTP $code)."
-  else
-    echo "  WARNING: metadata refresh for '$name' returned HTTP $code (non-fatal)." >&2
-  fi
+  # Child ids: every UUID-shaped "id" EXCEPT the source's own (the first
+  # occurrence — a source-level catalog refresh 404s on Dremio 26).
+  local src_id
+  src_id="$(grep -o '"id":"[0-9a-f][0-9a-f-]*"' "$HTTP_BODY" | head -1 | sed 's/"id":"//; s/"$//')"
+  for child_id in $(grep -o '"id":"[0-9a-f][0-9a-f-]*"' "$HTTP_BODY" | sed 's/"id":"//; s/"$//' | sort -u | grep -v "^$src_id$"); do
+    code="$(http POST "$DREMIO_HOST/api/v3/catalog/$child_id/refresh")"
+    if [ "$code" = "200" ] || [ "$code" = "202" ] || [ "$code" = "204" ]; then
+      echo "  metadata refresh requested for $name/$child_id (HTTP $code)."
+    else
+      echo "  WARNING: metadata refresh for $name/$child_id returned HTTP $code (non-fatal)." >&2
+    fi
+  done
 }
 
 # promote_one <src> <table> — promote a folder to a physical dataset via the

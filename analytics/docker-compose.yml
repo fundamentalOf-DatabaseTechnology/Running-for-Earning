@@ -317,18 +317,38 @@ services:
       - ./dremio/iceberg-fs-shim.sh:/iceberg-fs-shim.sh:ro
 
   # ---------------------------------------------------------------
-  # Superset — BI dashboards (Phase 6). Custom image with the
-  # sqlalchemy-dremio driver replaces this stub in Phase 6.
+  # Superset — BI dashboards (Phase 6, KAN-16). Custom image with the
+  # pinned sqlalchemy-dremio driver (ADR-6): real gunicorn launch, no
+  # more sleep-infinity stub. First-run admin setup + dashboard
+  # provisioning are idempotent via analytics/superset/provision.sh
+  # (credentials from analytics/.env only — never committed).
   # ---------------------------------------------------------------
   superset:
-    image: apache/superset:latest
+    build: ./superset
+    image: running-rewards/superset-kan16:4.1.4
     container_name: analytics-superset
     profiles: ["analytics"]
-    entrypoint: ["/bin/bash", "-c", "sleep infinity"]  # stub; real launch in Phase 6
+    # KAN-16: the container bootstrap script (baked into the custom
+    # image) applies migrations, sets up the admin from analytics/.env
+    # (DREMIO_ADMIN_USER / DREMIO_ADMIN_PASSWORD) and runs `superset init`,
+    # then execs the stock gunicorn launcher. Idempotent on an existing
+    # superset-data volume (re-init: create-admin just updates the admin).
+    environment:
+      # From analytics/.env (KAN-15 convention) — no credential literals.
+      DREMIO_ADMIN_USER: ${DREMIO_ADMIN_USER:-}
+      DREMIO_ADMIN_PASSWORD: ${DREMIO_ADMIN_PASSWORD:-}
+      # KAN-16: Superset 4.x refuses to start with the default/insecure
+      # SECRET_KEY — dev placeholder, override in analytics/.env.
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-change-me-superset-secret}
     ports:
       - "${SUPERSET_HOST_PORT:-8088}:8088"
     volumes:
       - superset-data:/app/superset_home
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8088/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
 
   # ---------------------------------------------------------------
   # catalog-db — PostgreSQL backing the Iceberg JDBC catalog (Phase 3).
