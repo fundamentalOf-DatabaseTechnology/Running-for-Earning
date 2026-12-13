@@ -84,11 +84,18 @@ services:
       retries: 12
       start_period: 20s
 
-  # Kafka Connect worker with the Debezium connectors installed.
+  # Kafka Connect worker: Debezium connectors + the Aiven S3 sink (bronze), in ONE JVM.
+  # Image: scripts/connect.Dockerfile = quay.io/debezium/connect:3.0 (pinned by digest) + Aiven S3 sink 3.4.5.
   debezium:
-    image: quay.io/debezium/connect:3.0
+    build:
+      context: ./scripts
+      dockerfile: connect.Dockerfile
+    image: running-for-earning-connect:3.0-aiven-s3-3.4.5
     restart: unless-stopped
     environment:
+      # Worker-wide: how often source offsets are committed AND how often the S3 sink flushes a file
+      # per topic-partition with new records (bronze latency). Connect's default is 60 s.
+      OFFSET_FLUSH_INTERVAL_MS: ${CONNECT_OFFSET_FLUSH_INTERVAL_MS:-15000}
       BOOTSTRAP_SERVERS: kafka:9092
       GROUP_ID: rr-connect
       CONFIG_STORAGE_TOPIC: rr_connect_configs
@@ -154,6 +161,57 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-running_rewards}
+
+  # One-shot job: registers (or updates) the bronze sink, then exits. PUT .../config is idempotent.
+  # Prints only the HTTP status: the response echoes the config, including the S3 secret.
+  # Aiven S3 sink (Apache-2.0) in the `debezium` worker: every rr.public.* topic -> lake-bronze on MinIO,
+  #   lake-bronze/<topic>/dt=YYYY-MM-DD/<topic>-<partition>-<start offset>.jsonl
+  # RAW: ByteArrayConverter + output type "csv" with the single field `value` and value encoding "none"
+  # writes each Kafka message value byte-for-byte (the full Debezium {schema, payload} JSON), one per line.
+  # No key/offset/timestamp fields: adding them would put CSV separators around the raw JSON. The offset of
+  # line N (0-based) is <start offset> + N (the file name's offset; Debezium topics have no gaps).
+  # dt is the UTC date the sink processed the record (the connector supports wall-clock time only).
+  # Files are cut every OFFSET_FLUSH_INTERVAL_MS (see `debezium`) per partition that got new records.
+  # Bronze is raw by design: it holds the personal fields silver drops (users.email etc.).
+  bronze-sink-init:
+    image: curlimages/curl:8.11.1
+    restart: "no"
+    depends_on:
+      debezium:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        curl -fsS -o /dev/null -w 'PUT rr-bronze-s3/config -> HTTP %{http_code}' -X PUT \
+          -H 'Content-Type: application/json' \
+          http://debezium:8083/connectors/rr-bronze-s3/config \
+          --data-binary @- <<JSON
+        {
+          "connector.class": "io.aiven.kafka.connect.s3.AivenKafkaConnectS3SinkConnector",
+          "tasks.max": "1",
+          "topics.regex": "rr[.]public[.].*",
+          "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+          "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+          "format.output.type": "csv",
+          "format.output.fields": "value",
+          "format.output.fields.value.encoding": "none",
+          "file.compression.type": "none",
+          "file.name.template": "{{topic}}/dt={{timestamp:unit=yyyy}}-{{timestamp:unit=MM}}-{{timestamp:unit=dd}}/{{topic}}-{{partition:padding=true}}-{{start_offset:padding=true}}.jsonl",
+          "timestamp.timezone": "UTC",
+          "timestamp.source": "wallclock",
+          "aws.access.key.id": "$${S3_ACCESS_KEY}",
+          "aws.secret.access.key": "$${S3_SECRET_KEY}",
+          "aws.s3.bucket.name": "lake-bronze",
+          "aws.s3.endpoint": "http://minio:9000",
+          "aws.s3.region": "us-east-1"
+        }
+        JSON
+        echo && echo "Connector rr-bronze-s3 registered."
+    environment:
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
 
   # Azure Blob Storage emulator (Blob service only).
   azurite:
