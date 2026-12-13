@@ -73,7 +73,6 @@
     "minutesShort": "Min.",
     "submit": "Lauf speichern",
     "submitting": "Wird gespeichert…",
-    "success": "Lauf gespeichert! Du hast %{points} Punkte erhalten.",
     "errorDistance": "Gib eine Distanz größer als 0 ein.",
     "errorDuration": "Gib eine Dauer größer als 0 ein.",
     "genericError": "Lauf konnte nicht gespeichert werden. Bitte versuche es erneut.",
@@ -721,5 +720,35 @@
     },
     "timeHours": "vor %{count} Std.",
     "timeDays": "vor %{count} T."
+  },
+  "heatmap": {
+    "title": "Heatmap",
+    "popularRoutes": "Beliebte Laufstrecken",
+    "cellSummary": {
+      "one": "%{count} Gebiet mit 3+ Läufern",
+      "other": "%{count} Gebiete mit 3+ Läufern"
+    },
+    "loading": "Heatmap wird geladen…",
+    "errorTitle": "Heatmap konnte nicht geladen werden",
+    "errorBody": "Prüfe deine Verbindung und versuche es erneut.",
+    "retry": "Erneut versuchen",
+    "refresh": "Heatmap aktualisieren",
+    "emptyTitle": "Noch keine Laufstrecken",
+    "emptyBody": "Gebiete erscheinen, sobald mindestens drei Läufer sie durchquert haben.",
+    "lowActivity": "Wenig Aktivität",
+    "highActivity": "Viel Aktivität",
+    "truncated": "Es werden nur die aktivsten Gebiete angezeigt.",
+    "webPreview": "Vorschau — öffne die App für die vollständige Karte"
+  },
+  "runStatus": {
+    "validating": "Lauf wird geprüft…",
+    "pending": "Ausstehend",
+    "approved": "Bestätigt",
+    "rejected": "Abgelehnt",
+    "validatedTitle": "Lauf bestätigt!",
+    "validatedBody": "Lauf bestätigt! Du hast %{points} Punkte erhalten.",
+    "rejectedTitle": "Lauf abgelehnt",
+    "rejectedBody": "Dieser Lauf hat die Prüfung nicht bestanden.",
+    "dismiss": "OK"
   }
 }

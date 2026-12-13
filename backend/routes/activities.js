@@ -3,16 +3,15 @@ const mongoose = require('mongoose');
 const Activity = require('../models/Activity');
 const Comment = require('../models/Comment');
 const Reaction = require('../models/Reaction');
-const User = require('../models/User');
 const { getBalance } = require('../utils/ledger');
-const { addLedgerEntry } = require('../utils/hashChain');
 const { validateRun } = require('../utils/antiCheat');
+const { isKafkaEnabled, sendRunEvent } = require('../utils/kafka');
+const { applyRunVerdict, computeRunVerdict, markRunFailed } = require('../utils/runProcessing');
 const { sendNotification } = require('../utils/notifications');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
 const RECENT_LIMIT = 5;
-const POINTS_PER_KM = 20;
 const REACTION_TYPES = ['like', 'clap', 'fire'];
 const COMMENT_MAX_LENGTH = 500;
 
@@ -133,6 +132,19 @@ const validateSplits = (splits) => {
 };
 
 // POST /api/activities
+//
+// Runs are processed asynchronously: the row is stored as `pending`, the event is
+// published to Kafka, and the response comes back immediately. Points, stats and
+// the ledger hash chain are written by the processor (utils/runProcessing.js) and
+// finalised through the `run-processed` consumer.
+//
+// The pace/anti-cheat check still runs here on purpose: it is a pure function
+// with no I/O, and it is what lets the client show "Anti-Cheat Triggered" right
+// away instead of failing minutes later in a background worker. The processor
+// re-applies it anyway, since a message on the topic could come from anywhere.
+//
+// `KAFKA_ENABLED=false` keeps the old synchronous behaviour so the API is usable
+// on a machine without Docker; the response shape is identical either way.
 router.post('/', requireAuth, async (req, res) => {
   const { distanceKm, durationMinutes, averagePace, routeGeoJSON, splits, images } = req.body || {};
 
@@ -158,48 +170,109 @@ router.post('/', requireAuth, async (req, res) => {
     return res.status(400).json({ message: splitsError });
   }
 
+  let activity;
+
   try {
-    const activity = await Activity.create({
+    activity = await Activity.create({
       userId: req.user._id,
       distanceKm: distance,
       durationMinutes: duration,
       averagePace: averagePace || toPaceString(duration, distance),
       routeGeoJSON: routeGeoJSON ?? null,
       splits: splits ?? [],
-      images: images || []
-    });
-
-    const earnedPoints = Math.floor(distance * POINTS_PER_KM);
-
-    // Stats stay on the user; points now live in the ledger as an append-only
-    // entry, so the balance is always the sum of the user's entries.
-    const [updatedUser] = await Promise.all([
-      User.findByIdAndUpdate(
-        req.user._id,
-        {
-          $inc: {
-            'stats.totalRuns': 1,
-            'stats.totalDistanceKm': distance,
-            'stats.totalTimeMinutes': duration
-          }
-        },
-        { returnDocument: 'after', projection: { stats: 1 } }
-      ),
-      addLedgerEntry(req.user._id, earnedPoints, 'run_earned')
-    ]);
-
-    const balance = await getBalance(req.user._id);
-
-    return res.status(201).json({
-      activity: { ...activity.toJSON(), earnedPoints },
-      earnedPoints,
-      stats: updatedUser?.stats ?? null,
-      points: balance,
-      balance
+      images: images || [],
+      status: 'pending'
     });
   } catch (err) {
     console.error('Create activity error:', err);
     return res.status(500).json({ message: 'Failed to create activity' });
+  }
+
+  // --- no broker configured: process inline so the app still works -----------
+  if (!isKafkaEnabled()) {
+    const computed = computeRunVerdict({ distanceKm: distance, durationMinutes: duration });
+    const result = await applyRunVerdict({
+      activityId: activity._id,
+      status: computed.status,
+      earnedPoints: computed.earnedPoints,
+      rejectionReason: computed.rejectionReason
+    });
+
+    return res.status(202).json({
+      message: 'Run submitted for validation',
+      activityId: activity._id,
+      status: result.status ?? 'completed',
+      earnedPoints: result.earnedPoints ?? 0,
+      points: result.points ?? null,
+      processing: 'inline'
+    });
+  }
+
+  // --- normal path: hand it to the pipeline ----------------------------------
+  try {
+    await sendRunEvent({
+      activityId: activity._id,
+      userId: req.user._id,
+      distanceKm: distance,
+      durationMinutes: duration,
+      timestamp: activity.createdAt
+    });
+  } catch (err) {
+    console.error('Queue activity error:', err);
+
+    // The run is stored but will never be processed. Say so instead of returning
+    // a 202 for work that cannot happen, and close the row out.
+    await markRunFailed(activity._id, 'Could not be queued for processing');
+
+    return res.status(503).json({
+      message: 'Could not queue this run for processing. Please try again shortly.',
+      code: 'kafka_unavailable',
+      activityId: activity._id
+    });
+  }
+
+  return res.status(202).json({
+    message: 'Run submitted for validation',
+    activityId: activity._id,
+    status: 'pending',
+    processing: 'async'
+  });
+});
+
+// GET /api/activities/:id/status — cheap polling for the async lifecycle.
+router.get('/:id/status', requireAuth, async (req, res) => {
+  if (!isValidId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid activity id' });
+  }
+
+  try {
+    const activity = await Activity.findById(req.params.id)
+      .select('userId status earnedPoints processedAt rejectionReason')
+      .lean();
+
+    if (!activity) {
+      return res.status(404).json({ message: 'Activity not found' });
+    }
+
+    if (String(activity.userId) !== String(req.user._id) && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'This activity belongs to another user' });
+    }
+
+    // Only worth a balance read once the ledger entry exists.
+    const points = activity.status === 'completed' ? await getBalance(req.user._id) : null;
+
+    return res.json({
+      activityId: activity._id,
+      status: activity.status,
+      earnedPoints: activity.earnedPoints ?? 0,
+      rejectionReason: activity.rejectionReason ?? null,
+      processedAt: activity.processedAt ?? null,
+      settled: activity.status === 'completed' || activity.status === 'rejected',
+      points
+    });
+  } catch (err) {
+    console.error('Get activity status error:', err);
+    return res.status(500).json({ message: 'Failed to load the run status' });
   }
 });
 

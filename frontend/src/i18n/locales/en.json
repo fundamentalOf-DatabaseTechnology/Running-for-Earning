@@ -73,7 +73,6 @@
     "minutesShort": "min",
     "submit": "Save run",
     "submitting": "Saving…",
-    "success": "Run logged! You earned %{points} points.",
     "errorDistance": "Enter a distance greater than 0.",
     "errorDuration": "Enter a duration greater than 0.",
     "genericError": "Could not save your run. Please try again.",
@@ -721,5 +720,35 @@
     },
     "timeHours": "%{count}h ago",
     "timeDays": "%{count}d ago"
+  },
+  "heatmap": {
+    "title": "Heatmap",
+    "popularRoutes": "Popular Running Routes",
+    "cellSummary": {
+      "one": "%{count} area with 3+ runners",
+      "other": "%{count} areas with 3+ runners"
+    },
+    "loading": "Loading the heatmap…",
+    "errorTitle": "Could not load the heatmap",
+    "errorBody": "Check your connection and try again.",
+    "retry": "Try again",
+    "refresh": "Refresh heatmap",
+    "emptyTitle": "No running routes yet",
+    "emptyBody": "Areas appear once at least three runners have covered them.",
+    "lowActivity": "Low Activity",
+    "highActivity": "High Activity",
+    "truncated": "Showing the busiest areas only.",
+    "webPreview": "Preview — open the app for the full map"
+  },
+  "runStatus": {
+    "validating": "Validating run…",
+    "pending": "Pending",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "validatedTitle": "Run validated!",
+    "validatedBody": "Run validated! You earned %{points} points.",
+    "rejectedTitle": "Run rejected",
+    "rejectedBody": "This run did not pass validation.",
+    "dismiss": "OK"
   }
 }

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { useTheme } from '@/context/ThemeContext';
+import { useRunStatus } from '@/context/RunStatusContext';
 import { useI18n } from '@/i18n';
 import { AlertModal } from '@/components/AlertModal';
 import { useAuth } from '@/lib/auth';
@@ -50,19 +51,9 @@ export default function LogRunScreen() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [rejection, setRejection] = useState<RejectionAlert | null>(null);
 
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (closeTimer.current) {
-        clearTimeout(closeTimer.current);
-      }
-    },
-    []
-  );
+  const { trackRun } = useRunStatus();
 
   const handleSubmit = async () => {
     const distance = Number(distanceKm.replace(',', '.'));
@@ -89,12 +80,17 @@ export default function LogRunScreen() {
         averagePace: averagePace.trim() || undefined,
       });
 
-      setSuccess(t('logRun.success', { points: result.earnedPoints }));
-      setIsSubmitting(false);
+      // Points arrive later, so there is nothing to wait for here: register the
+      // run with the tracker (it polls and reports on the dashboard) and close
+      // the form at once. Sitting on a spinner until a background worker
+      // finishes would be the only thing this screen could do with the wait.
+      trackRun(result.activityId);
 
-      // Let the message register before the modal closes; the dashboard
-      // refetches on focus, so it picks up the new totals and balance.
-      closeTimer.current = setTimeout(() => router.back(), 1400);
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(app)/(tabs)');
+      }
     } catch (err) {
       setIsSubmitting(false);
 
@@ -118,7 +114,7 @@ export default function LogRunScreen() {
     }
   };
 
-  const isBusy = isSubmitting || success !== null;
+  const isBusy = isSubmitting;
 
   return (
     <KeyboardAvoidingView
@@ -130,13 +126,6 @@ export default function LogRunScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {success ? (
-          <View style={[styles.successCard, { backgroundColor: colors.accentSoft }]}>
-            <Ionicons name="trophy" size={30} color={colors.accent} />
-            <Text style={[styles.successText, { color: colors.accent }]}>{success}</Text>
-          </View>
-        ) : null}
-
         {error ? (
           <View style={[styles.errorCard, { backgroundColor: colors.dangerSoft }]}>
             <Ionicons name="alert-circle" size={18} color={colors.danger} />
@@ -249,20 +238,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 20,
     paddingBottom: 40,
-  },
-  successCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 16,
-  },
-  successText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '700',
-    lineHeight: 21,
   },
   errorCard: {
     flexDirection: 'row',

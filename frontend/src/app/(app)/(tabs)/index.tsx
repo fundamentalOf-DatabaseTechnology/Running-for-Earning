@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -15,8 +15,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
 import { FadeIn, PageFadeIn, PressableScale } from '@/components/animations';
+import { AlertModal } from '@/components/AlertModal';
 import { GlassCard } from '@/components/GlassCard';
 import { useNotifications } from '@/context/NotificationContext';
+import { useRunStatus } from '@/context/RunStatusContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
@@ -48,6 +50,7 @@ export default function RunnerDashboardScreen() {
   const { colors } = useTheme();
   const { t } = useI18n();
   const { unreadCount } = useNotifications();
+  const { pending: pendingRuns, outcome, dismissOutcome, revision } = useRunStatus();
 
   const [stats, setStats] = useState<RunnerStats | null>(null);
   const [week, setWeek] = useState<WeekProgress | null>(null);
@@ -62,6 +65,17 @@ export default function RunnerDashboardScreen() {
     [token]
   );
 
+  const applySnapshot = useCallback(
+    (statsResponse: Awaited<ReturnType<typeof fetchRunnerStats>>, recent: RecentActivity[]) => {
+      setStats(statsResponse.stats);
+      setWeek(statsResponse.week ?? null);
+      setPoints(statsResponse.points);
+      setActivities(recent);
+      setError(null);
+    },
+    []
+  );
+
   // Refetching on focus keeps the dashboard current after logging a run
   // (the modal closes back to this screen) or switching tabs.
   useFocusEffect(
@@ -71,11 +85,7 @@ export default function RunnerDashboardScreen() {
       fetchDashboard()
         .then(([statsResponse, recent]) => {
           if (!active) return;
-          setStats(statsResponse.stats);
-          setWeek(statsResponse.week ?? null);
-          setPoints(statsResponse.points);
-          setActivities(recent);
-          setError(null);
+          applySnapshot(statsResponse, recent);
         })
         .catch((err: unknown) => {
           if (!active) return;
@@ -89,8 +99,30 @@ export default function RunnerDashboardScreen() {
       return () => {
         active = false;
       };
-    }, [fetchDashboard])
+    }, [fetchDashboard, applySnapshot])
   );
+
+  // A queued run can settle while the user is already looking at this screen, so
+  // focus alone is not enough: refetch whenever the tracker reports a verdict.
+  // Quiet on purpose — pulling the full spinner in would be a jarring flicker.
+  useEffect(() => {
+    if (revision === 0) return;
+
+    let active = true;
+
+    fetchDashboard()
+      .then(([statsResponse, recent]) => {
+        if (active) applySnapshot(statsResponse, recent);
+      })
+      .catch(() => {
+        // The next focus/refresh retries; a settled run should never surface as
+        // a dashboard error.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [revision, fetchDashboard, applySnapshot]);
 
   const load = useCallback(
     async (mode: 'initial' | 'refresh' = 'initial') => {
@@ -156,6 +188,7 @@ export default function RunnerDashboardScreen() {
 
   const quickActions: { key: string; label: string; icon: IoniconName; href: string }[] = [
     { key: 'events', label: t('events.title'), icon: 'calendar-outline', href: '/(app)/events' },
+    { key: 'heatmap', label: t('heatmap.title'), icon: 'flame-outline', href: '/(app)/heatmap' },
     { key: 'clubs', label: t('clubs.title'), icon: 'people-outline', href: '/(app)/clubs' },
     { key: 'redeem', label: t('redeem.title'), icon: 'gift-outline', href: '/(app)/redeem' },
     {
@@ -230,6 +263,23 @@ export default function RunnerDashboardScreen() {
             />
           }
         >
+          {pendingRuns.length > 0 ? (
+            <FadeIn>
+              <View
+                style={[
+                  styles.validatingBanner,
+                  { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+                ]}
+                accessibilityRole="alert"
+              >
+                <ActivityIndicator size="small" color={colors.warning} />
+                <Text style={[styles.validatingText, { color: colors.warning }]}>
+                  {t('runStatus.validating')}
+                </Text>
+              </View>
+            </FadeIn>
+          ) : null}
+
           <View style={styles.headerRow}>
             <View style={styles.headerText}>
               <Text style={[styles.greeting, { color: colors.text }]} numberOfLines={1}>
@@ -383,6 +433,25 @@ export default function RunnerDashboardScreen() {
           )}
         </ScrollView>
       </PageFadeIn>
+
+      {/* The verdict for a submitted run, shown wherever the user ended up. */}
+      <AlertModal
+        visible={outcome !== null}
+        title={
+          outcome?.status === 'completed'
+            ? t('runStatus.validatedTitle')
+            : t('runStatus.rejectedTitle')
+        }
+        message={
+          outcome?.status === 'completed'
+            ? t('runStatus.validatedBody', { points: outcome?.earnedPoints ?? 0 })
+            : outcome?.rejectionReason || t('runStatus.rejectedBody')
+        }
+        dismissLabel={t('runStatus.dismiss')}
+        onClose={dismissOutcome}
+        icon={outcome?.status === 'completed' ? 'checkmark-circle' : 'alert-circle'}
+        tone={outcome?.status === 'completed' ? 'accent' : 'danger'}
+      />
     </SafeAreaView>
   );
 }
@@ -513,6 +582,32 @@ type RunRowProps = {
   colors: ThemeColors;
 };
 
+/**
+ * Badge for the run's processing state.
+ *
+ * `completed` is the approved/paid state — the async pipeline's vocabulary, which
+ * the whole codebase uses (feed filters, stats aggregation, both Spark jobs).
+ * `processing` is the brief moment a worker has claimed the row.
+ */
+function runStatusBadge(
+  status: RecentActivity['status'],
+  colors: ThemeColors,
+  t: (key: string) => string
+): { label: string; color: string; soft: string } | null {
+  // Absent on runs created before the async pipeline, which are all settled.
+  if (!status) return null;
+
+  if (status === 'completed') {
+    return { label: t('runStatus.approved'), color: colors.success, soft: colors.successSoft };
+  }
+
+  if (status === 'rejected' || status === 'failed') {
+    return { label: t('runStatus.rejected'), color: colors.danger, soft: colors.dangerSoft };
+  }
+
+  return { label: t('runStatus.pending'), color: colors.warning, soft: colors.warningSoft };
+}
+
 function RunRow({ activity, colors }: RunRowProps) {
   const { t, language } = useI18n();
 
@@ -521,6 +616,8 @@ function RunRow({ activity, colors }: RunRowProps) {
     (activity.distanceKm > 0
       ? formatPace((activity.durationMinutes * 60) / activity.distanceKm)
       : '-');
+
+  const badge = runStatusBadge(activity.status, colors, t);
 
   return (
     <PressableScale
@@ -540,9 +637,20 @@ function RunRow({ activity, colors }: RunRowProps) {
         <Text style={[styles.runDate, { color: colors.text }]} numberOfLines={1}>
           {formatRunDate(activity.createdAt, language)}
         </Text>
-        <Text style={[styles.runMeta, { color: colors.muted }]}>
-          {formatDuration(activity.durationMinutes * 60)}
-        </Text>
+        <View style={styles.runMetaRow}>
+          <Text style={[styles.runMeta, { color: colors.muted }]}>
+            {formatDuration(activity.durationMinutes * 60)}
+          </Text>
+          {badge ? (
+            <View
+              style={[styles.runBadge, { backgroundColor: badge.soft }]}
+              accessibilityLabel={badge.label}
+            >
+              <View style={[styles.runBadgeDot, { backgroundColor: badge.color }]} />
+              <Text style={[styles.runBadgeText, { color: badge.color }]}>{badge.label}</Text>
+            </View>
+          ) : null}
+        </View>
       </View>
 
       <View style={styles.runRight}>
@@ -863,6 +971,45 @@ const styles = StyleSheet.create({
   runMeta: {
     fontSize: 12,
     marginTop: 2,
+  },
+  runMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  runBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  runBadgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+  },
+  runBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  validatingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  validatingText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
   },
   runRight: {
     alignItems: 'flex-end',

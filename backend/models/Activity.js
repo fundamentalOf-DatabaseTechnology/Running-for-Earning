@@ -60,6 +60,39 @@ const activitySchema = new mongoose.Schema(
       enum: ['public', 'private', 'followers'],
       default: 'public',
       required: true
+    },
+    // Processing lifecycle. A submitted run is stored as `pending` and the
+    // points/ledger work happens out of band (Kafka consumer), so the request
+    // never blocks on the hash chain.
+    //   pending -> processing -> completed
+    //                |            \-> rejected (anti-cheat, re-checked server side)
+    //                \-> failed (worker gave up)
+    // `processing` exists so the consumer can *claim* a row atomically, which is
+    // what makes at-least-once Kafka delivery safe (no double-awarded points).
+    // `completed` is the approved/paid state — the API spec calls it "approved".
+    status: {
+      type: String,
+      enum: ['pending', 'processing', 'completed', 'rejected', 'failed'],
+      // Existing rows predate the field and are all fully processed, so the
+      // default keeps them visible in feeds without a migration.
+      default: 'completed',
+      required: true
+    },
+    // Mirrors the ledger entry written for this run (0 until processed).
+    earnedPoints: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    processedAt: {
+      type: Date,
+      default: null
+    },
+    // Human-readable reason when `status` is `rejected` / `failed`.
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: null
     }
   },
   { timestamps: true }
@@ -70,5 +103,8 @@ activitySchema.index({ userId: 1, createdAt: -1 });
 
 // Supports the public feed query.
 activitySchema.index({ visibility: 1, createdAt: -1 });
+
+// Lets a run be listed as "still processing" without a collection scan.
+activitySchema.index({ status: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Activity', activitySchema);

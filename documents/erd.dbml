@@ -55,12 +55,17 @@ Table activities {
   splits json [note: 'embedded array of {km, pace}']
   images varchar[] [note: 'object-storage URLs']
   visibility varchar [not null, note: 'public | private | followers; default public']
+  status varchar [not null, note: 'pending | processing | completed | rejected | failed; default completed']
+  earnedPoints number [not null, note: 'int, default 0; mirrors the run_earned ledger entry']
+  processedAt datetime [note: 'set when the processor settles the run, nullable']
+  rejectionReason varchar [note: 'reason for rejected | failed, nullable']
   createdAt datetime
   updatedAt datetime
 
   indexes {
     (userId, createdAt)
     (visibility, createdAt)
+    (status, createdAt)
   }
 }
 

@@ -51,7 +51,7 @@ const toPublicUserList = (users) =>
 router.get('/me/stats', requireAuth, async (req, res) => {
   try {
     const [aggregation] = await Activity.aggregate([
-      { $match: { userId: req.user._id } },
+      { $match: { userId: req.user._id, status: 'completed' } },
       {
         $group: {
           _id: null,
@@ -385,7 +385,7 @@ router.get('/:id/profile', requireAuth, async (req, res) => {
 
     const [[aggregation], userBadges] = await Promise.all([
       Activity.aggregate([
-        { $match: { userId: user._id } },
+        { $match: { userId: user._id, status: 'completed' } },
         {
           $group: {
             _id: null,

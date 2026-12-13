@@ -223,6 +223,10 @@ erDiagram
         object[] splits "embedded km/pace per completed kilometre"
         string[] images "object-storage URLs"
         string visibility "enum public|private|followers, default public"
+        string status "enum pending|processing|completed|rejected|failed, default completed"
+        number earnedPoints "int, default 0; mirrors the run_earned ledger entry"
+        date processedAt "nullable, set when the processor settles the run"
+        string rejectionReason "nullable, reason for rejected|failed"
         date createdAt
         date updatedAt
     }
@@ -524,7 +528,7 @@ the declaration. Every collection also has the implicit `{_id}` index.
 | Collection | Indexes |
 | --- | --- |
 | `users` | `{email: 1}` **unique** |
-| `activities` | `{userId: 1}`, `{userId: 1, createdAt: -1}`, `{visibility: 1, createdAt: -1}` |
+| `activities` | `{userId: 1}`, `{userId: 1, createdAt: -1}`, `{visibility: 1, createdAt: -1}`, `{status: 1, createdAt: -1}` |
 | `reactions` | `{activityId: 1}`, `{userId: 1}`, `{activityId: 1, userId: 1}` **unique** |
 | `comments` | `{activityId: 1}`, `{userId: 1}`, `{activityId: 1, createdAt: 1}` |
 | `badges` | `{name: 1}` **unique** |
@@ -576,3 +580,10 @@ the declaration. Every collection also has the implicit `{_id}` index.
    decrement, ledger append and redemption insert in one session, which is why
    `redemptions` and `pointledgers` must stay consistent — an invariant code has
    to uphold, not the schema.
+7. **`heatmap_cells` is derived, not part of the model.** It is rebuilt from
+   scratch by `spark/heatmap_job.py`, so nothing in the API writes it — one row
+   per published H3 hexagon:
+   `{h3_index (unique), point_count, user_count, center_lat, center_lng}`.
+   It is read-only from the app's side (`backend/models/HeatmapCell.js` declares
+   the shape and serves `GET /api/heatmap`), and a hexagon appears at all only
+   when at least three distinct runners passed through it.

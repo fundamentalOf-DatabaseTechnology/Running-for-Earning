@@ -1,0 +1,101 @@
+# Local Kafka for the Running-for-Earning streaming pipeline.
+#
+#   docker compose up -d          # start broker + auto-create topics
+#   docker compose ps
+#   docker compose logs -f kafka
+#   docker compose down           # keep the volume (topics survive)
+#   docker compose down -v        # wipe topics too
+#
+# Single-node KRaft, no ZooKeeper.
+#
+# Two listeners on purpose — this is the classic Compose/Kafka trap:
+#   PLAINTEXT :9092  advertised as localhost:9092  → clients on Windows
+#                    (Express on :5000, PySpark on the JDK 19 install)
+#   INTERNAL :29092  advertised as kafka:29092     → other containers
+# A broker advertises ONE hostname per listener, so a container connecting to
+# "kafka:9092" would be told to reconnect to "localhost:9092" — itself. Hence the
+# separate internal listener; no host.docker.internal workaround needed.
+
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: rfe-kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+    environment:
+      # --- identity / roles ---------------------------------------------------
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # --- listeners ----------------------------------------------------------
+      KAFKA_LISTENERS: PLAINTEXT://:9092,INTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # --- single-node friendly defaults --------------------------------------
+      # Replication factor 1 everywhere: a one-broker cluster cannot host
+      # replicas, and every topic the pipeline uses is re-creatable.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      # Ready only when a client can actually complete a metadata request.
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/kafka/bin/kafka-cluster.sh cluster-id --bootstrap-server localhost:9092 >/dev/null 2>&1 || exit 1",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 25s
+
+  # Creates the pipeline's topics once the broker is ready, then exits.
+  # Idempotent: --if-not-exists makes every `docker compose up` safe to re-run.
+  kafka-init:
+    image: apache/kafka:4.4.0
+    container_name: rfe-kafka-init
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        for topic in run-events run-processed redemption-events notification-events; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+            --create --if-not-exists --topic "$$topic" \
+            --partitions 3 --replication-factor 1
+        done
+        echo "--- topics ---"
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+
+  # Browse topics, partitions and messages at http://localhost:8090
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: rfe-kafka-ui
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: running-for-earning
+      # Internal listener: the UI is a container, so it must use kafka:29092.
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      DYNAMIC_CONFIG_ENABLED: "true"
+
+volumes:
+  kafka-data:

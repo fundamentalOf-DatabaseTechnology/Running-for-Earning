@@ -2,6 +2,7 @@ import { Redirect, Stack } from 'expo-router';
 
 import { useTheme } from '@/context/ThemeContext';
 import { NotificationProvider } from '@/context/NotificationContext';
+import { RunStatusProvider } from '@/context/RunStatusContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
 
@@ -23,7 +24,8 @@ export default function AppLayout() {
 
   return (
     <NotificationProvider>
-      <Stack
+      <RunStatusProvider>
+        <Stack
         screenOptions={{
           headerStyle: { backgroundColor: colors.card },
           headerTintColor: colors.text,
@@ -69,6 +71,7 @@ export default function AppLayout() {
       />
       <Stack.Screen name="activities/[id]" options={{ title: t('activity.title') }} />
       <Stack.Screen name="achievements" options={{ title: t('achievements.title') }} />
+      <Stack.Screen name="heatmap" options={{ title: t('heatmap.title') }} />
       <Stack.Screen
         name="profile/[id]"
         options={{ title: t('profile.title') }}
@@ -85,6 +88,7 @@ export default function AppLayout() {
       <Stack.Screen name="scanner" options={{ title: t('scanner.title') }} />
       <Stack.Screen name="notifications" options={{ title: t('notifications.title') }} />
       </Stack>
+      </RunStatusProvider>
     </NotificationProvider>
   );
 }

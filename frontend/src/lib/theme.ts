@@ -12,6 +12,11 @@ export type ThemeColors = {
   onAccent: string;
   danger: string;
   dangerSoft: string;
+  /** Run-validation states: pending/processing, settled positively, settled negatively. */
+  success: string;
+  successSoft: string;
+  warning: string;
+  warningSoft: string;
   shadow: string;
   /** Translucent surfaces: gradient stops + hairline border for "glass" cards. */
   glassFrom: string;
@@ -31,6 +36,10 @@ export const lightColors: ThemeColors = {
   onAccent: '#ffffff',
   danger: '#d9534f',
   dangerSoft: '#fdecec',
+  success: '#1f9d55',
+  successSoft: '#e6f7ee',
+  warning: '#b7791f',
+  warningSoft: '#fdf6e3',
   shadow: '#1b2a4a',
   glassFrom: 'rgba(255, 255, 255, 0.96)',
   glassTo: 'rgba(228, 238, 253, 0.88)',
@@ -49,6 +58,10 @@ export const darkColors: ThemeColors = {
   onAccent: '#0f1522',
   danger: '#ff8a85',
   dangerSoft: '#3a1f24',
+  success: '#5ddc9a',
+  successSoft: '#15301f',
+  warning: '#f5c86b',
+  warningSoft: '#33280f',
   shadow: '#000000',
   glassFrom: 'rgba(56, 74, 108, 0.62)',
   glassTo: 'rgba(22, 30, 46, 0.86)',

@@ -24,7 +24,8 @@ async function getWeekProgress(userId, weeklyGoalKm) {
   const startsAt = startOfIsoWeek();
 
   const [aggregation] = await Activity.aggregate([
-    { $match: { userId, createdAt: { $gte: startsAt } } },
+    // Rejected runs must not count towards the weekly goal.
+    { $match: { userId, status: 'completed', createdAt: { $gte: startsAt } } },
     {
       $group: {
         _id: null,

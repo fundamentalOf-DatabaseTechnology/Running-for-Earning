@@ -1,0 +1,10 @@
+# Python deps for the Spark jobs in this folder
+#
+# PySpark itself is installed separately (pip install pyspark); the Kafka and
+# MongoDB connectors are Maven artifacts resolved by --packages, not Python
+# packages.
+#
+# pymongo  - driver used inside foreachBatch (run_processor) and for index upkeep
+# h3       - hexagonal indexing for the GPS heatmap (heatmap_job)
+pymongo>=4.6
+h3>=4.0

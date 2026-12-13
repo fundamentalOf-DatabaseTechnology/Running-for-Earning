@@ -134,6 +134,180 @@ hostname on web, Expo's `hostUri` on a device, with `LAN_IP_FALLBACK` as a last
 resort. Running on a physical phone means the laptop's firewall must allow
 inbound TCP **5000** (and 8081), and both devices need the same network.
 
+### 3. Kafka (optional — streaming pipeline)
+
+Docker Desktop must be running. From the repository root:
+
+```powershell
+docker compose up -d          # broker + topic init + UI
+docker compose ps             # rfe-kafka should be "healthy"
+```
+
+That starts a single-node **KRaft** broker (no ZooKeeper) on `localhost:9092`,
+creates the pipeline topics, and serves a topic browser at
+**http://localhost:8090**.
+
+| Topic | Partitions | Purpose |
+| --- | --- | --- |
+| `run-events` | 3 | one message per accepted `POST /api/activities` (input to the processor) |
+| `run-processed` | 3 | the processor's verdict — points and final status (input to the API) |
+| `redemption-events` | 3 | points spent, voucher issued |
+| `notification-events` | 3 | mirror of the notification fan-out |
+
+Inspect from the host:
+
+```powershell
+docker exec rfe-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+docker exec rfe-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic run-events
+```
+
+Verify the Spark side (the Kafka connector is **not** bundled with PySpark, so
+Spark resolves it once and caches it under `~/.ivy2.5.2`):
+
+```powershell
+set PYSPARK_SUBMIT_ARGS=--packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 pyspark-shell
+python scripts/kafka-smoke-test.py
+```
+
+**Two listeners, on purpose.** The broker advertises `localhost:9092` to the host
+and `kafka:29092` to containers. A broker advertises one hostname per listener,
+so a container told to connect to `kafka:9092` would be redirected to
+`localhost:9092` — itself. Hence the internal listener; no `host.docker.internal`
+workaround is needed. Express and PySpark both run natively on Windows, so they
+use `localhost:9092`.
+
+`docker compose down` keeps the topics (named volume); `docker compose down -v`
+wipes them.
+
+#### How a run is processed
+
+`POST /api/activities` stores the run as `pending`, publishes it and answers
+**202** straight away — it never waits on the ledger hash chain.
+
+```
+POST /api/activities ──► run-events ──► run-processor.js ──► run-processed ──► API
+   save pending            (topic)       points + anti-cheat      (topic)     ledger,
+   202 + activityId                      (no database access)                stats, push
+```
+
+Start the processor in its own terminal (the API must be running too):
+
+```powershell
+cd backend
+npm start                       # API: producer + run-processed consumer
+npm run processor               # in a second terminal
+```
+
+`scripts/run-processor.js` is a development stand-in for the PySpark job. Run
+**one** processor at a time — this script and the Spark job both consume
+`run-events`, and whichever claims a run first wins it.
+
+Poll the result with `GET /api/activities/:id/status`.
+
+- **No Docker?** Set `KAFKA_ENABLED=false` in `backend/.env` and runs are
+  processed inline inside the request. Same 202 response, same fields.
+- **Broker down?** The request gets `503 { code: 'kafka_unavailable' }` and the
+  stored row is closed out as `failed`. Startup still proceeds: the producer
+  connect is bounded to 8 s, after which the API listens anyway and keeps
+  retrying in the background.
+- **Redelivery?** Kafka is at-least-once, so the consumer claims each run with a
+  conditional `pending → processing` update. A duplicate message awards nothing.
+
+#### The PySpark processor
+
+[spark/run_processor.py](spark/run_processor.py) is the same job written as a
+Structured Streaming application, and it writes the outcome **straight to
+MongoDB** instead of publishing a verdict:
+
+```
+run-events ──► readStream(format("kafka")) ──► from_json ──► anti-cheat + points
+                                                                    │
+                                                    foreachBatch ───┴──► MongoDB
+                                                       claim, ledger, stats, status
+```
+
+```powershell
+# from the repository root
+python -m pip install -r spark/requirements.txt
+
+spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 `
+    spark/run_processor.py
+```
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--bootstrap` | `localhost:9092` | Kafka bootstrap servers |
+| `--topic` | `run-events` | topic to consume |
+| `--checkpoint` | `./checkpoint/run_processor` | Structured Streaming checkpoint (gitignored) |
+| `--starting-offsets` | `latest` | `earliest` replays everything retained |
+| `--trigger` | `5 seconds` | micro-batch interval |
+| `--db` | URI database, else `test` | Mongo database (the Atlas URI carries none, and `mongoose.connect` then defaults to `test`) |
+| `--once` | off | drain the available messages and exit — useful for testing |
+
+**Package coordinates matter.** `spark-sql-kafka-0-10_2.12:3.5.0` is a Spark 3.x
+artifact; this project runs Spark 4.3 on Scala 2.13, so the `_2.12` jar fails to
+load. Use `_2.13:4.3.0` to match `spark.version`.
+
+**Why pymongo instead of the Mongo Spark connector.** The ledger is a hash
+chain — every entry commits to that user's previous `currentHash` — and each
+activity has to be *claimed* with a conditional `pending → processing` update so
+an at-least-once redelivery cannot pay a runner twice. Neither is expressible as
+a DataFrame `append`. The hash recipe is reimplemented in Python to be
+byte-identical to `backend/utils/hashChain.js`, so `verifyLedgerChain()` still
+passes on chains written from both sides.
+
+**Collections** are `activities`, `pointledgers` and `users` — Mongoose
+pluralises the model names, so `point_ledger` does not exist.
+
+Run **one** processor at a time: `scripts/run-processor.js` and this job both
+read `run-events`.
+
+> Spark-written runs do not raise a push notification. The Spark job finalises
+> the row itself, so the API's `run-processed` consumer never sees the event; the
+> client still learns the result by polling `GET /api/activities/:id/status`.
+
+#### The GPS heatmap (batch)
+
+[spark/heatmap_job.py](spark/heatmap_job.py) turns every stored track into an H3
+hexagon heatmap for the map screen.
+
+```
+activities.routeGeoJSON.coordinates ──► explode ──► H3 cell (res 8)
+                                                          │
+                    heatmap_cells ◄── k-anonymity ◄── groupBy
+                    (overwrite)        user_count ≥ 3
+```
+
+```powershell
+python -m pip install -r spark/requirements.txt   # also installs h3
+
+spark-submit --packages org.mongodb.spark:mongo-spark-connector_2.13:11.2.0 `
+    spark/heatmap_job.py
+```
+
+Each published cell is `{ h3_index, point_count, user_count, center_lat, center_lng }`,
+served to the app by `GET /api/heatmap` (busiest 5000 cells, centres only).
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--resolution` | `10` | H3 resolution (~66 m per hexagon). This is what decides whether the map reads as smooth routes or as isolated dots — 8 is too coarse for the soft-cloud rendering |
+| `--min-users` | `3` | k-anonymity floor — cells with fewer distinct runners are dropped |
+| `--database` | project DB | database to read/write |
+| `--read-uri` / `--write-uri` | derived | full `mongodb://host/db.collection` overrides |
+
+**k-anonymity is the privacy control.** A hexagon is published only when at least
+`--min-users` distinct runners passed through it, so no cell can reveal one
+person's route. `user_count` uses `approx_count_distinct`; at these cardinalities
+a two-runner cell would need a +50 % error to reach three, so the gate holds —
+swap in `countDistinct` if you want an exact guarantee.
+
+**`mode("overwrite")` drops the collection**, taking its indexes with it, so the
+job recreates them (`h3_index` unique, `point_count`) after every write.
+
+Only `completed` activities are counted — a `rejected` run is an anti-cheat
+failure and would poison the map — but documents with no `status` at all are
+still included, so a missing backfill does not silently produce an empty map.
+
 ---
 
 ## Demo accounts
@@ -163,13 +337,27 @@ rebuilds their ledger, so the balance always matches the runs shown.
 | Command (in `backend/`) | Purpose |
 | --- | --- |
 | `npm start` | Run the API |
+| `npm run processor` | Run the dev run-processor (`run-events` → points → `run-processed`) |
 | `npm run seed` | Demo partner, runner and product catalogue |
 | `node scripts/seed-user-data.js <email> <password>` | Fill one runner with demo runs, feed activity, club and event |
+| `node scripts/seed-heatmap-data.js` | Create 3 dummy runners whose runs overlap, so the heatmap passes its 3-runner privacy filter (`--clean` removes them) |
 | `node scripts/check-redemption-flow.js` | End-to-end check: idempotent replay, stock limits, concurrency, ledger chain |
 | `node scripts/migrate-legacy-points.js` | One-off: legacy `User.points` → `PointLedger` |
 | `node scripts/backfill-redemptions.js` | One-off: voucher codes + idempotency keys on old redemptions |
 | `node scripts/backfill-ledger-chain.js` | One-off: hash existing ledger rows |
 | `node scripts/backfill-org-owners.js` | One-off: make each club's creator its `owner` |
+| `node scripts/backfill-activity-status.js` | One-off: write `status`/`earnedPoints` onto runs that predate async processing |
+| `node scripts/run-processor.js` | Dev stand-in for the PySpark job: `run-events` → points → `run-processed` |
+
+Streaming (from the repository root):
+
+| Command | Purpose |
+| --- | --- |
+| `docker compose up -d` | Start Kafka, create topics, serve the UI on :8090 |
+| `python scripts/kafka-smoke-test.py` | Read `run-events` with PySpark Structured Streaming and print aggregates (needs the `PYSPARK_SUBMIT_ARGS` line from the Kafka section) |
+| `spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 spark/run_processor.py` | The run processor: `run-events` → anti-cheat + points → MongoDB |
+| `... spark/run_processor.py --once` | Same job, drained once and exiting (testing) |
+| `spark-submit --packages org.mongodb.spark:mongo-spark-connector_2.13:11.2.0 spark/heatmap_job.py` | Batch: GPS history → H3 hexagon heatmap in `heatmap_cells` |
 
 Quality gates (frontend):
 
@@ -192,8 +380,9 @@ Base URL `http://localhost:5000`. All routes below require
 | Profile | `GET /api/users/me/stats`, `PUT /api/users/onboard`, `PUT /api/users/me/profile`, `GET /api/users/:id/profile`, `GET /api/users/me/badges`, `GET /api/users/:id/public` |
 | Social | `POST /api/users/:id/follow`, `DELETE /api/users/:id/unfollow`, `GET /api/users/:id/followers`, `GET /api/users/:id/following` |
 | Organizer | `POST /api/organizer/scan-user` (event check-in + badge) |
-| Activities | `POST /api/activities`, `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
+| Activities | `POST /api/activities` (202, queued for processing), `GET /api/activities/:id/status` (poll a queued run), `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
 | Feed | `GET /api/feed?page=1&limit=10&filter=following\|global` (default `following`: people you follow + your own runs) |
+| Heatmap | `GET /api/heatmap?limit=5000` — H3 hexagons generated by `spark/heatmap_job.py`, busiest first, capped at 5000 cells; returns `{ cells, limit, total, truncated }` |
 | Chat | `PUT /api/users/me/chat-key`, `POST /api/chats` (direct), `POST /api/chats/group`, `POST /api/chats/organization` (owner/manager), `GET /api/chats`, `GET /api/chats/contacts` (mutual follows), `GET /api/chats/organizations`, `GET /api/chats/:chatId`, `GET\|POST /api/chats/:chatId/messages` (direct + group, ciphertext only) |
 | Notifications | `POST /api/users/device-token`, `GET /api/notifications`, `PUT /api/notifications/:id/read`, `PUT /api/notifications/read-all` |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
@@ -300,6 +489,10 @@ SDK 53+ cannot receive it.
 
 ```
 documents/             erd.md (Mermaid ERD) + erd.dbml (dbdiagram.io)
+docker-compose.yml     Kafka 4.4 (KRaft) + topic init + kafka-ui
+spark/                 run_processor.py (streaming -> MongoDB),
+                       heatmap_job.py (batch -> H3 heatmap)
+scripts/               kafka-smoke-test.py (PySpark <-> Kafka check)
 
 backend/
   server.js            express app, route mounting, /health
@@ -314,6 +507,11 @@ backend/
   socket.js            Socket.io server + userId -> sockets registry
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
   utils/antiCheat.js   validateRun: pace floor + invalid-data guard (no distance cap)
+  utils/kafka.js       the only Kafka entry point: producer, sendRunEvent,
+                       publishProcessedRun, createConsumer
+  utils/runProcessing.js  computeRunVerdict (pure) + applyRunVerdict (idempotent) +
+                       markRunFailed
+  utils/runConsumer.js in-API consumer of run-processed
   utils/weekStats.js   Monday-based current-week totals (dashboard goal ring)
   utils/ledger.js      getBalance / getBalances
   utils/badges.js      default badge catalogue helper (Event Participant)
@@ -322,7 +520,8 @@ backend/
   utils/r2Client.js    Cloudflare R2 client + presigned PUT URLs
   utils/storage.js     upload targets + deletion (R2, or local disk fallback)
   uploads/             local-fallback images (gitignored)
-  scripts/             seeds, one-off migrations, redemption/ledger check
+  scripts/             seeds, one-off migrations, redemption/ledger check,
+                       run-processor.js (dev stand-in for the Spark job)
 
 frontend/
   src/app/             Expo Router routes (every file is a screen)
@@ -330,13 +529,13 @@ frontend/
     (app)/(tabs)/      dashboard, feed, chats, settings
     onboarding.tsx     health-profile step before the dashboard
     (app)/             redeem, clubs, events, activities, comments, track-run,
-                       log-run, redemptions, achievements, my-qr, scanner,
+                       log-run, redemptions, achievements, heatmap, my-qr, scanner,
                        notifications, profile/[id], profile/edit,
                        profile/connections, chats/new (friends, groups, club
                        rooms), chats/[chatId], messages/index
                        (inbox for roles without the tab bar), admin, third-party
   src/components/      AuthShell, AlertModal, GlassCard, AppTabBar, BrandSplash,
-                       RouteMap, EventMap, ChatListScreen, animations
+                       RouteMap, EventMap, HeatmapMap, ChatListScreen, animations
   src/context/         ThemeContext, NotificationContext (inbox + socket + push)
   src/services/api.ts  the only network layer (typed fetchers, ApiError w/ status + code)
   src/lib/             auth context, storage, theme, formatters, validation, geo,
@@ -361,6 +560,19 @@ frontend/
   `routeGeoJSON`; the map fetches `/api/activities/:id/route` on demand.
 - **Role entry points**: `runner → /(tabs)`, `third_party → /third-party-home`,
   `admin → /admin-home`, enforced by `Stack.Protected` plus guards in each layout.
+- **Runs are processed asynchronously.** `POST /api/activities` answers 202 and
+  the ledger write happens in the `run-processed` consumer, so a slow hash-chain
+  write cannot stall the app. The pace check stays in the request because it is
+  pure and drives an immediate "Anti-Cheat Triggered" modal.
+- **The heatmap is a soft density cloud, not a raster heatmap.** It draws one
+  translucent, radially-faded disc per cell and lets the overlaps accumulate, so
+  the popular routes read as smooth glowing bands. react-native-maps' `<Heatmap>`
+  was rejected: it is a Google-SDK raster whose blur radius is measured in screen
+  pixels, so zooming inflates each blob into a flat block. Geographic `Circle`s
+  scale in metres instead, staying smooth at any zoom. Disc size is a multiple of
+  the *median gap between cells*, measured from the data — a fixed size merges an
+  entire neighbourhood into one blob in a dense city. The same code path renders
+  on iOS, Android and web.
 
 ---
 
@@ -383,8 +595,16 @@ frontend/
 
 - No HTTP-level test suite; verification is the `scripts/check-redemption-flow.js`
   harness plus manual browser checks.
-- Activity creation is not transactional (activity insert, stats `$inc` and the
-  ledger entry are separate writes).
+- `POST /api/activities` now returns before the run is settled, so the awarded
+  points are only visible after the processor has run. Without a processor
+  running the row stays `pending`; `KAFKA_ENABLED=false` avoids that by settling
+  inline.
+- `scripts/run-processor.js` and the PySpark job are alternates, not a cluster;
+  running both splits the partitions between them.
+- Runs settled by `spark/run_processor.py` do not raise a push notification —
+  the Spark job writes the final state itself, so the API's `run-processed`
+  consumer never sees them. Polling `GET /api/activities/:id/status` still
+  returns the result.
 - The ledger's per-user write lock is in-process, so a single API instance is
   assumed; horizontal scaling would need a shared lock.
 - Redemptions require a replica set (Atlas); a standalone MongoDB returns `503`.

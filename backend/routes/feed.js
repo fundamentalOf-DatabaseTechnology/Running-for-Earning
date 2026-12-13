@@ -24,7 +24,10 @@ router.get('/', requireAuth, async (req, res) => {
   const scope = req.query.filter === 'global' ? 'global' : 'following';
 
   try {
-    const filter = { visibility: 'public' };
+    // Only settled, accepted runs are public. A `pending` run has no verified
+    // points yet and a `rejected` one failed anti-cheat, so neither belongs in
+    // someone else's feed.
+    const filter = { visibility: 'public', status: 'completed' };
 
     if (scope === 'following') {
       // A runner always sees their own activities, even before following anyone.
