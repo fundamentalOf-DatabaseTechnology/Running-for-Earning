@@ -1,4 +1,5 @@
-# Data pipeline: Kafka (KRaft, no ZooKeeper) + Debezium (Postgres CDC) + Azurite (Azure Blob emulator).
+# Data pipeline: Kafka (KRaft, no ZooKeeper) + Debezium (Postgres CDC) + Azurite (Azure Blob emulator)
+# + lakehouse: MinIO (S3) + Apache Iceberg (JDBC catalog in `catalog-db`) + a PySpark runtime (`spark`).
 #
 # This is an OVERLAY on docker-compose.yml. It reuses that file's `db` service and adds
 # `wal_level=logical` to it, which Debezium needs. Always pass both files:
@@ -10,12 +11,28 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.pipeline.yml up -d db kafka debezium debezium-init azurite
 #
+# Lakehouse (MinIO buckets, Iceberg catalog, silver streaming job), built on first start:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.pipeline.yml up -d --build minio minio-ready minio-init catalog-db spark
+#
 # Host endpoints (ports can be changed in .env):
 #   Kafka bootstrap (from host)   localhost:${KAFKA_HOST_PORT:-29092}
 #   Kafka bootstrap (in network)  kafka:9092
 #   Kafka Connect REST            http://localhost:${CONNECT_PORT:-8083}/connectors
 #   Azurite Blob                  http://localhost:${AZURITE_BLOB_PORT:-10000}/devstoreaccount1
 #     Connection string: UseDevelopmentStorage=true
+#   MinIO S3 API                  http://localhost:${MINIO_API_PORT:-9000}
+#   MinIO console                 http://localhost:${MINIO_CONSOLE_PORT:-9001}
+#     Login: MINIO_ROOT_USER / MINIO_ROOT_PASSWORD (dev default minioadmin / minioadmin)
+#
+# Lakehouse jobs (image built from scripts/spark.Dockerfile with all jars baked in):
+#   silver streaming   the `spark` service runs scripts/pipeline.py: rr.public.runs -> Iceberg silver.runs
+#   silver one-shot    docker compose -f docker-compose.yml -f docker-compose.pipeline.yml run --rm spark \
+#                        python3 /opt/rr/scripts/pipeline.py --once
+#                      (stop the `spark` service first: both would share one checkpoint)
+#   (Git Bash: prefix with MSYS_NO_PATHCONV=1, otherwise /opt/... is rewritten into a Windows path)
+#   gold batch         docker compose -f docker-compose.yml -f docker-compose.pipeline.yml run --rm spark \
+#                        python3 /opt/rr/scripts/gold_aggregates.py
 #
 # CDC topics are named <topic.prefix>.<schema>.<table>, for example rr.public.point_ledger.
 
@@ -157,6 +174,90 @@ services:
     ports:
       - "${AZURITE_BLOB_PORT:-10000}:10000"
 
+  # S3-compatible object store for the lakehouse (Bronze/Silver/Gold + Spark checkpoints).
+  # MinIO no longer publishes official images (minio/minio and quay.io/minio/* are gone), so this uses
+  # Chainguard's build of upstream MinIO, pinned by digest (Chainguard's free tier only tags :latest).
+  # Distroless: no shell or curl, hence no healthcheck; minio-ready waits with `mc ready` instead.
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:8f5871e8b468f4495c6c25abd7823e8b41dd8e74eb3c6befc0447a22bcb24ad5
+    restart: unless-stopped
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+
+  # One-shot pair: wait until MinIO answers, then create the buckets (`mb --ignore-existing` is
+  # idempotent). mc is Chainguard's build too (no official minio/mc image any more) and has no shell,
+  # so the alias comes from MC_HOST_lake and the two steps are two one-shot services.
+  minio-ready:
+    image: cgr.dev/chainguard/minio-client@sha256:968e5d0384070b670a1042207aed7f86eece5fb9e0f7cb5cfa81c9decb6b60e3
+    restart: "no"
+    depends_on:
+      - minio
+    environment:
+      MC_HOST_lake: http://${MINIO_ROOT_USER:-minioadmin}:${MINIO_ROOT_PASSWORD:-minioadmin}@minio:9000
+    command: ["ready", "lake"]
+
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:968e5d0384070b670a1042207aed7f86eece5fb9e0f7cb5cfa81c9decb6b60e3
+    restart: "no"
+    depends_on:
+      minio-ready:
+        condition: service_completed_successfully
+    environment:
+      MC_HOST_lake: http://${MINIO_ROOT_USER:-minioadmin}:${MINIO_ROOT_PASSWORD:-minioadmin}@minio:9000
+    command: ["mb", "--ignore-existing", "lake/lake-bronze", "lake/lake-silver", "lake/lake-gold", "lake/spark-checkpoints"]
+
+  # Iceberg JDBC catalog backend. A separate Postgres rather than a database inside `db`: catalog
+  # tables never sit next to the app tables Debezium captures, the app DB (and its backups/restores)
+  # is untouched, and the base docker-compose.yml needs no change. Not published to the host.
+  catalog-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${ICEBERG_CATALOG_USER:-iceberg}
+      POSTGRES_PASSWORD: ${ICEBERG_CATALOG_PASSWORD:-iceberg}
+      POSTGRES_DB: iceberg_catalog
+    volumes:
+      - catalog-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d iceberg_catalog"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # PySpark 3.5 + Iceberg runtime (scripts/spark.Dockerfile). Runs the silver streaming job by default;
+  # the same image runs one-shot silver runs and the gold job via `docker compose run --rm spark ...`.
+  spark:
+    build:
+      context: ./scripts
+      dockerfile: spark.Dockerfile
+    image: running-for-earning-spark:3.5.10-iceberg1.12.0
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      catalog-db:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      ICEBERG_CATALOG_URI: jdbc:postgresql://catalog-db:5432/iceberg_catalog
+      ICEBERG_CATALOG_USER: ${ICEBERG_CATALOG_USER:-iceberg}
+      ICEBERG_CATALOG_PASSWORD: ${ICEBERG_CATALOG_PASSWORD:-iceberg}
+    command: ["python3", "/opt/rr/scripts/pipeline.py"]
+
 volumes:
   kafka-data:
   azurite-data:
+  minio-data:
+  catalog-db-data:

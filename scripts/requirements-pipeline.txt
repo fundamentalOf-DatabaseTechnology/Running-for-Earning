@@ -1,0 +1,10 @@
+# Python deps for scripts/pipeline.py and scripts/gold_aggregates.py when run OUTSIDE the compose
+# `spark` image (which already ships PySpark 3.5.10 and needs no pip install). Linux/WSL, Java 17:
+#   python3 -m venv .venv-pipeline && .venv-pipeline/bin/pip install -r scripts/requirements-pipeline.txt
+#
+# pyspark is pinned to the Spark 3.5 / Scala 2.12 line because the Iceberg runtime is
+# iceberg-spark-runtime-3.5_2.12; it must match the apache/spark:3.5.10 base image in spark.Dockerfile.
+# Spark 3.5 supports Python 3.8-3.11 (the image uses 3.10). The JVM jars (Iceberg 1.12.0, hadoop-aws
+# 3.3.4, aws-java-sdk-bundle 1.12.262, spark-sql-kafka, postgresql) are pulled by spark.jars.packages.
+pyspark==3.5.10
+py4j==0.10.9.7
