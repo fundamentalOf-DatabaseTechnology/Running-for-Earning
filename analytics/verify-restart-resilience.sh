@@ -29,6 +29,13 @@
 #          post-restart batch/cycle number continues (> 0) instead of
 #          restarting from batch 0 (a fresh read would start at 0)
 #        - gold re-converged to the reference aggregates
+#        - the Spark checkpoint state on MinIO never regresses: the highest
+#          committed batch/cycle after the restart is >= the highest committed
+#          batch/cycle before the stop (ground truth from the commits/ dirs —
+#          NOT from log arithmetic: a SIGKILL mid-batch legitimately restores
+#          from the last COMMITTED checkpoint and replays the in-flight
+#          batch(es), idempotently via MERGE dedupe), and the first printed
+#          batch/cycle is non-zero (a fresh read would restart at 0)
 #
 # Exit code: 0 only if EVERY check of BOTH passes holds; 1 otherwise.
 #
@@ -181,6 +188,17 @@ slot_active() {
 }
 
 # extract the post-restart first batch/cycle number from the fresh container logs
+# max committed batch/cycle from the checkpoint state on MinIO (ground truth)
+mc_max_commit() {  # $1: checkpoint path below spark-checkpoints, e.g. silver/point_ledger
+  # credentials reach the minio-init container via compose interpolation of
+  # analytics/.env (service definition) — never via -e from the shell
+  docker compose --env-file "$ROOT/analytics/.env" -f "$ROOT/analytics/docker-compose.yml" \
+    --profile analytics run --rm \
+    --entrypoint /bin/bash minio-init -c '
+      mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+      mc ls "local/spark-checkpoints/'"$1"'/commits/" 2>/dev/null | awk "{print \$NF}" | grep -oE "[0-9]+" | sort -n | tail -1'
+}
+
 first_post_restart_batch() {  # $1: grep pattern (e.g. '\[point_ledger\] batch' or '\[gold\] cycle')
   docker logs --since "${RESTART_TS}" analytics-spark 2>&1 \
     | grep -o "$1 [0-9]*" | grep -o '[0-9]*$' | head -1
@@ -265,6 +283,9 @@ run_pass() {  # $1: graceful | abrupt
   offset_before="$(kafka_latest_offset)"
   batch_pat_ledger="$(docker logs analytics-spark 2>&1 | grep -o '\[point_ledger\] batch [0-9]*' | grep -o '[0-9]*$' | sort -n | tail -1)"
   batch_gold="$(docker logs analytics-spark 2>&1 | grep -o '\[gold\] cycle [0-9]*' | grep -o '[0-9]*$' | sort -n | tail -1)"
+  # ground truth: last COMMITTED batch/cycle per checkpoint (MinIO state)
+  pre_silver_commit="$(mc_max_commit silver/point_ledger)"
+  pre_gold_commit="$(mc_max_commit gold/refresh)"
   echo "[restart-check] baseline: source/silver states equal; kafka offset(point_ledger)=$offset_before; silver last batch=${batch_pat_ledger:-none}; gold last cycle=${batch_gold:-none}"
 
   # -- in-flight event, committed moments BEFORE the stop ----------------------
@@ -303,10 +324,18 @@ run_pass() {  # $1: graceful | abrupt
     return 0
   fi
   ok "[$mode] rewards-cdc connector RUNNING after restart (offsets persisted, task resumed)"
-  if [[ "$(slot_active)" == "t" ]]; then
+  # poll the slot briefly: Debezium acquires it during task startup, which can
+  # lag the RUNNING status flip by a few seconds (same flakiness class as the
+  # checkpoint assertion — rework loop 2 self-review)
+  local slot_ok=0 waited2=0
+  while (( waited2 < 60 )); do
+    if [[ "$(slot_active)" == "t" ]]; then slot_ok=1; break; fi
+    sleep 5; waited2=$((waited2 + 5))
+  done
+  if [[ "$slot_ok" == 1 ]]; then
     ok "[$mode] rewards_slot replication slot active (Debezium resumed, not re-created)"
   else
-    fail "[$mode] rewards_slot not active after restart"
+    fail "[$mode] rewards_slot not active within 60 s of restart"
   fi
 
   # -- wait for convergence ----------------------------------------------------
@@ -357,19 +386,33 @@ run_pass() {  # $1: graceful | abrupt
   fi
 
   # -- Spark resumed from checkpoints, not a fresh read -------------------------
-  local nb ng
+  # Invariant (KAN-17 rework loop 2): the checkpoint state on MinIO is the
+  # ground truth. A SIGKILL can kill a batch mid-flight: Spark legitimately
+  # restores from the last COMMITTED checkpoint and REPLAYS the in-flight
+  # batch(es) (idempotent - MERGE dedupe by (pk, source.ts_ms, source.lsn),
+  # proven by the exactly-once and silver==source checks above), so the first
+  # PRINTED post-restart batch/cycle may be below the last printed baseline
+  # number and log arithmetic is not a reliable window. Robust checks:
+  #   (1) the highest COMMITTED batch/cycle on MinIO after the restart is
+  #       >= the highest committed before the stop (checkpoint never lost);
+  #   (2) the first PRINTED post-restart batch/cycle is non-zero (a fresh
+  #       read would restart the numbering at 0).
+  local nb ng post_silver_commit post_gold_commit
   nb="$(first_post_restart_batch '\[point_ledger\] batch')"
   ng="$(first_post_restart_batch '\[gold\] cycle')"
-  if [[ -n "$nb" && "$nb" =~ ^[0-9]+$ \
-        && ( -z "${batch_pat_ledger:-}" || "$nb" -ge "${batch_pat_ledger:-0}" ) ]]; then
-    ok "[$mode] silver job resumed from checkpoint (first post-restart batch: $nb, pre-restart last: $batch_pat_ledger)"
+  post_silver_commit="$(mc_max_commit silver/point_ledger)"
+  post_gold_commit="$(mc_max_commit gold/refresh)"
+  if [[ -n "$post_silver_commit" && -n "$pre_silver_commit" \
+        && "$post_silver_commit" -ge "$pre_silver_commit" && "$nb" =~ ^[0-9]+$ && "$nb" -gt 0 ]]; then
+    ok "[$mode] silver job resumed from checkpoint (committed $pre_silver_commit -> $post_silver_commit; first printed batch: $nb)"
   else
-    fail "[$mode] no evidence of silver checkpoint restore (first post-restart batch='$nb')"
+    fail "[$mode] no evidence of silver checkpoint restore (committed before=$pre_silver_commit after=$post_silver_commit; first printed batch='$nb')"
   fi
-  if [[ -n "$ng" && "$ng" != "0" && "${batch_gold:-0}" != "none" && "$ng" -gt 0 ]]; then
-    ok "[$mode] gold job resumed from checkpoint (first post-restart cycle: $ng, pre-restart last: $batch_gold)"
+  if [[ -n "$post_gold_commit" && -n "$pre_gold_commit" \
+        && "$post_gold_commit" -ge "$pre_gold_commit" && "$ng" =~ ^[0-9]+$ && "$ng" -gt 0 ]]; then
+    ok "[$mode] gold job resumed from checkpoint (committed $pre_gold_commit -> $post_gold_commit; first printed cycle: $ng)"
   else
-    fail "[$mode] no evidence of gold checkpoint restore (first post-restart cycle='$ng')"
+    fail "[$mode] no evidence of gold checkpoint restore (committed before=$pre_gold_commit after=$post_gold_commit; first printed cycle='$ng')"
   fi
 }
 
