@@ -4,6 +4,74 @@ Everything in this directory is behind the compose profile `analytics` in
 `docker-compose.yml`, so the dev/devcontainer stack is unaffected. Memory
 budget and phase overview: `project-docs/big-data-pipeline-plan.md`.
 
+## Quick reference — start / stop / reset (consolidated runbook, KAN-17)
+
+The full walkthrough lives in the phase sections below; this is the
+copy-pasteable sequence (run everything from the repo root).
+
+**Start from scratch (fresh clone, no prior state):**
+
+    cp analytics/.env.example analytics/.env
+    # edit DEBEZIUM_PASSWORD etc. if needed (never commit .env)
+    ./scripts/dev-up.sh                     # app db up + seeded + replication SQL
+    ./analytics/connect/download-s3-sink-plugin.sh     # one-time: S3 sink plugin
+    ./analytics/spark/download-spark-jars.sh           # one-time: Iceberg/s3a/JDBC jars
+    docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+      --profile analytics up -d             # full analytics stack
+    ./analytics/connect/register-connector.sh          # Debezium source (idempotent)
+    ./analytics/connect/register-s3-sink.sh            # S3 sink (idempotent)
+    # wait until both connectors show RUNNING:
+    curl -s localhost:8083/connectors/rewards-cdc/status
+    curl -s localhost:8083/connectors/rewards-s3-sink/status
+    ./analytics/dremio/provision.sh          # admin + S3 sources + reflections
+    # ONE-TIME manual step (cannot be scripted): in the Dremio UI
+    # (http://localhost:${DREMIO_UI_HOST_PORT:-9047}) format the 8 silver/gold
+    # folders as Iceberg (see Phase 5 step 3), then:
+    ./analytics/dremio/provision.sh          # creates the reflections
+    ./analytics/superset/provision.sh        # datasets + "Rewards Economy" dashboard
+    ./analytics/demo/generate-demo-data.sh   # demo activity (KAN-17, below)
+    # open http://localhost:${SUPERSET_HOST_PORT:-8088} — the dashboard renders
+
+**Stop (clean, state kept):**
+
+    docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+      --profile analytics down
+    # `down` removes the containers but NOT the named volumes — kafka offsets,
+    # MinIO lake/checkpoints, Dremio/Superset state all survive; the next `up`
+    # resumes exactly where things stopped (see the restart-resilience check).
+
+**Reset from scratch (explicit, destructive — never a side effect of `up`):**
+
+    docker compose --env-file analytics/.env -f analytics/docker-compose.yml \
+      --profile analytics down -v           # wipes ALL analytics + lake state
+    # then re-run the full "start from scratch" sequence above (including the
+    # one-time plugin/jar downloads, the Dremio UI format step and provisioning).
+
+## Memory budget (KAN-17 AC-6)
+
+Per-service container memory budgets (docker-compose.yml defaults):
+
+| Service       | Budget  | Notes                                            |
+|---------------|---------|--------------------------------------------------|
+| kafka         | ~1 GB   | KRaft single broker                              |
+| kafka-connect | ~1.5 GB | Debezium source + S3 sink plugins                |
+| kafka-ui      | ~0.5 GB | optional browse UI                               |
+| minio         | ~0.5 GB | lake buckets + Spark checkpoints                 |
+| spark         | ~2.4 GB | TWO JVMs: silver (`SPARK_DRIVER_MEMORY`, 1.2 GB) + gold (`SPARK_GOLD_DRIVER_MEMORY`, 1.2 GB) |
+| dremio        | ~4 GB   | `-Xmx2g` heap + off-heap                         |
+| superset      | ~2 GB   | gunicorn workers                                 |
+| catalog-db    | ~0.5 GB | Iceberg JDBC catalog                             |
+
+**Minimum free RAM for the full stack: ~10 GB.** Safe subsets on smaller
+machines: kafka + kafka-connect + minio + spark (~5.5 GB, the pipeline core);
+dremio alone (~4 GB); superset alone (~2 GB). Avoid dremio + spark + superset
+simultaneously (~8.5 GB just for those three). The tuning knobs that already
+exist: `SPARK_DRIVER_MEMORY`, `SPARK_GOLD_DRIVER_MEMORY`,
+`SPARK_TRIGGER_PROCESSING_TIME`, `GOLD_TRIGGER_PROCESSING_TIME`, and
+per-service starts (`docker compose ... --profile analytics up -d kafka
+kafka-connect minio spark`). Recommended laptop profile: 16 GB RAM (8 GB works
+only with subsets and patience).
+
 ## Setup (once)
 
     cp analytics/.env.example analytics/.env
@@ -534,6 +602,95 @@ From the UI you can:
 - check connector status: the registered `kafka-connect` cluster at
   http://kafka-connect:8083 shows `rewards-cdc` and its task state;
 - watch consumer lag per consumer group.
+
+## Phase 7 — Hardening: demo data, restart resilience, bronze retention (KAN-17)
+
+### Demo data generator (AC-1/AC-2)
+
+`./analytics/demo/generate-demo-data.sh` seeds scripted, FK-safe, append-only,
+idempotent, demo-tagged activity straight into the app DB, so the "Rewards
+Economy" charts look alive even with little organic traffic:
+
+    ./analytics/demo/generate-demo-data.sh      # seed (idempotent — re-run is a no-op)
+    ./analytics/demo/generate-demo-data.sh --status   # demo row counts
+    ./analytics/demo/generate-demo-data.sh --clean    # remove ALL demo rows (FK-safe)
+
+One run inserts 12 demo users (~285 `point_ledger` rows over >= 30 distinct UTC
+days incl. 24 "legacy" rows whose 12-month expiry falls inside the 30/60/90-day
+expiring-soon windows), 24 redemptions (mixed used/pending, digital/physical)
+and 6 `expiry_adjustment` rows. Volumes are tunable: `DEMO_USERS` (1..15) and
+`DEMO_DAYS` env knobs; redemptions derive as 2 per user. Safety contract:
+
+- every row is demo-tagged (`demo.kan17-*@demo.invalid` emails, `Demo Runner
+  17-*` display names, `(demo:kan17)` reason suffixes, `DEMO17-*` codes) and
+  distinguishable from organic data; the reason strings stay compatible with
+  the gold job's classification rules (`startswith('redemption')`,
+  `== 'expiry_adjustment'`);
+- INSERTs only — never an UPDATE/DELETE of pre-existing rows; `redemptions.
+  ledger_id` references demo ledger rows only; `welcome_bonus` is never
+  emitted (the partial unique index is respected by construction);
+- idempotent: the second consecutive run seeds nothing (a guard aborts on any
+  existing demo row);
+- `--clean` deletes exactly the demo rows in reverse FK order (redemptions ->
+  expiry adjustments -> ledger rows -> users) and nothing else.
+
+Dashboard freshness after seeding follows the pinned bounds (silver <= 120 s,
+gold <= 180 s, dashboard <= ~5 min).
+
+### Restart resilience check (AC-3/AC-4)
+
+    ./analytics/verify-restart-resilience.sh
+
+Proves a FULL-stack restart is lossless in two passes — a graceful
+`compose down` and an abrupt `docker kill` of kafka/kafka-connect/minio/spark
+(SIGKILL — Kafka flush and Connect offset-commit behaviour differ; both must
+converge). Per pass it waits for convergence, commits an FK-safe marker row
+shortly before the stop (data crossing the restart boundary) plus a second
+marker row during the analytics downtime, and exits 0 only if:
+
+- silver counts + PK checksums (count/sum/min/max of `id`) equal the source DB
+  exactly and no duplicate PKs exist (MERGE dedupe by `(pk, source.ts_ms,
+  source.lsn)` held);
+- both marker rows appear in silver EXACTLY once (offsets + checkpoints
+  resumed; Debezium did NOT re-snapshot — a fresh `initial` snapshot would
+  emit a READ event per existing row and blow the tiny Kafka-offset-growth
+  budget the script asserts);
+- `rewards_slot` is active and the connector is RUNNING after the restart
+  (Kafka Connect offset topics persisted);
+- the spark logs show both jobs continuing their batch/cycle counters
+  (checkpoint restore, not a fresh read);
+- gold re-converged to the reference aggregates (spark-sql BASE reads, not
+  dashboard reflections).
+
+Manual fallback (documented in the script header): note silver counts, commit a
+marker row, `compose down` (or `docker kill` the four stateful services), `up
+-d`, re-check counts + marker exactly-once.
+
+The app DB is intentionally NOT bounced by the scripted check (ADR-7
+separation); bouncing `.devcontainer` db stays safe by the slot (WAL retained
+while the connector is down) — document-only, per the KAN-17 edge cases.
+
+### Bronze retention policy (AC-7/AC-8)
+
+Bronze grows unboundedly by default. `./analytics/bronze-retention.sh` deletes
+old `dt=` day partitions:
+
+    ./analytics/bronze-retention.sh                # DRY RUN (default) — prints what it would delete
+    BRONZE_RETENTION_DAYS=30 ./analytics/bronze-retention.sh --apply   # REAL deletion
+
+- Horizon: `BRONZE_RETENTION_DAYS` (default 90; documented in
+  `analytics/.env.example`). `0` (or `off`) disables deletion entirely —
+  bronze is kept forever.
+- Dry-run by default; real deletion requires the explicit `--apply` flag.
+- Deletes ONLY objects under `lake-bronze/…/dt=<date>/` partitions strictly
+  older than the horizon (candidates are derived from object keys and
+  hard-asserted to match the `<table>/dt=<date>/` shape — the script aborts
+  otherwise and never touches `lake-silver/`, `lake-gold/` or
+  `spark-checkpoints/`).
+- Pipeline-safe (AC-8): processed bronze files are never re-read (Spark
+  checkpoints), Dremio serves silver/gold — old bronze deletion does not
+  change silver/gold and ingestion continues normally; the next full-stack
+  restart still converges losslessly (re-run the resilience check to confirm).
 
 ## Housekeeping
 
