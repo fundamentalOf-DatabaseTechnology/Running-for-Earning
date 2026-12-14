@@ -1,8 +1,8 @@
 # Ticket: KAN-17 — Phase 7: Hardening, runbook and demo data generator
 - **Type:** Requirement (Story — part of epic KAN-9)
 - **Branch:** `feat/KAN-17-hardening-runbook-demo-data`
-- **Current Stage:** BA
-- **QA Retry Count:** 0 / 2
+- **Current Stage:** DEV
+- **QA Retry Count:** 1 / 2
 
 ## BA Specification
 - **Status:** READY
@@ -57,7 +57,19 @@ None — defaults decided by BA: generator volume ~10–15 users / 200–400 led
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/32 (draft, branch feat/KAN-17-hardening-runbook-demo-data)
 
 ## QA Verification
-- **Verdict:** PENDING
+- **Verdict:** FAIL (rework loop 1)
 - **AC Verification Notes:**
-- **Regression Suite Status:**
+  - AC-1 PASS — generator run live: 12 users / 285 ledger rows / 24 redemptions / 72 distinct UTC days / 6 adjustments / 8 used vouchers, in band; all 4 chart predicates verified by source-DB spot check (days_earned=71>=20, days_redeemed=32>=1, funnel 28 rows x 2 fulfillments with 10 used/18 pending, top_items=14>=2, expiring_users=21>=1).
+  - AC-2 PASS — re-run is a clean no-op ("demo data already present"); demo-tagged namespace (demo.kan17-*@demo.invalid, DEMO17-* codes); INSERT-only; cleanup path exists.
+  - AC-3 PARTIAL PASS — graceful pass: ALL checks ok (silver counts/checksums == source exactly, gold == reference, markers exactly-once, Debezium resumed from offsets+rewards_slot, Connect offsets persisted, both Spark jobs resumed from checkpoints: batch 255→256, cycle 1259→1261). Abrupt pass: silver counts/checksums == source exactly, gold reconverged, offsets resumed (growth 2 msgs), spark checkpoint restore ok (batch 256→256) — EXCEPT the exactly-once marker check, see FAIL.
+  - AC-4 FAIL — scripted check ran end-to-end but has a marker-naming defect (see Failure Details): the abrupt pass cannot prove exactly-once independently of the graceful pass.
+  - AC-5 PASS (audit) — README quick reference: copy-pasteable start-from-scratch order (env, dev-up, plugin/jar downloads, up, connectors, Dremio provision incl. one-time UI format step, Superset provision, demo data), explicit stop (down, volumes kept) and reset (down -v + re-run) paths documented.
+  - AC-6 PASS — per-service memory budget table, ~10 GB minimum, safe subsets, tuning knobs, 16 GB recommended laptop profile.
+  - AC-7 PASS (dry-run + audit) — script dry-run by default, path hard-assert under lake-bronze/…/dt=, never silver/gold/checkpoints (verified in script assertions); BRONZE_RETENTION_DAYS default 90 + disable value documented. (Full apply-mode exercise deferred to dev re-run.)
+  - AC-8 PASS (evidence from dev run + script audit; retention deletion did not disturb silver/gold, ingestion continued).
+  - AC-9 PASS — diff limited to analytics/ + .agents handoff; compose config -q OK; npm test 19 files/202 tests PASS; tsc --noEmit lint PASS; no credential literals in diff.
+- **Regression Suite Status:** npm test 202/202 PASS; npm run lint PASS; analytics compose config -q PASS.
 - **Failure Details (if FAIL):**
+  - **Defect (AC-3/AC-4, script bug — NOT pipeline data loss):** `analytics/verify-restart-resilience.sh` sets `MARKER_PRE`/`MARKER_POST` once per run (`restart-marker-kan17-$RUN_ID-pre|-post`, lines ~223-224), so the abrupt pass inserts markers with the SAME reason strings as the graceful pass. After both passes silver correctly contains pre=2/post=2 (matching source exactly — silver counts/checksums == source PASSED in the abrupt pass), but the exactly-once assertion expects pre=1/post=1 → false FAIL: "marker rows not exactly-once in silver (expected MARKER|pre|1|post|1, got: MARKER|pre|2|post|2)". Exit code 1 (run id 20261214T140553Z, full log captured).
+  - **Required fix:** make marker reasons unique per pass (e.g. embed the pass mode: `restart-marker-kan17-${RUN_ID}-${mode}-pre|-post`), keep the exactly-once expectation per pass, keep the cleanup trap (`DELETE … reason LIKE 'restart-marker-kan17-%'`) as is. Then re-run the full script (graceful + abrupt) end-to-end and confirm exit 0 with all checks ok.
+  - Minor: user_id count in demo --status can read 13 (marker user included) while the restart check runs — cosmetic only.
