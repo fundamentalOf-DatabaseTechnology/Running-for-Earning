@@ -53,7 +53,7 @@ None — defaults decided by BA: generator volume ~10–15 users / 200–400 led
   - generator: seed (12 users / 285 ledger rows / 24 redemptions / 6 adjustments / 44+ distinct UTC days in band) + idempotent re-run (no-op) + clean -> reseed cycle (organic rows untouched, counts stable);
   - source-DB spot checks for all 4 Rewards Economy chart predicates pass (days_earned>0=47, days_redeemed>0=26, funnel rows>=2 statuses/14 items, top_rewards=14 items, expiring_soon=12 demo users);
   - bronze retention: BRONZE_RETENTION_DAYS=0 no-op, =90 dry-run no candidates, =1 dry-run lists exactly the old dt= partitions; --apply run deleted only those partitions (silver/gold unchanged, pipeline kept ingesting);
-  - restart-resilience check: executed end-to-end (graceful + abrupt passes) - see PR description for the captured evidence.
+  - restart-resilience check: executed end-to-end (graceful + abrupt passes, run id 20261214T141810Z) — every check ok, exit 0: markers exactly-once (per-pass namespacing), Debezium slot/offsets resumed, silver/gold converged to source state, checkpoint restore for both jobs.
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/32 (draft, branch feat/KAN-17-hardening-runbook-demo-data)
 
 ## QA Verification
