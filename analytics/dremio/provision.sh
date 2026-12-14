@@ -223,8 +223,20 @@ upsert_source() {
 # moved); the working call is the DATASET-level refresh
 # POST /api/v3/catalog/{datasetId}/refresh (204), which also evicts the
 # dataset's cached snapshot. Best-effort (non-fatal warnings).
+#
+# KAN-18: the source-level refresh stays DEAD on this build (Dremio OSS
+# 26.0.5 — probed live, all 404): POST /api/v3/source/{id}/refresh,
+# /api/v3/source/{id}/refresh/refresh, /api/v3/catalog/{sourceId}/refresh
+# ("Could not find dataset"), /api/v3/catalog/{sourceId}/refresh/refresh and
+# /apiv2/source/{name}/refresh. There is NO working source-level endpoint on
+# 26.0.5, so the per-dataset catalog refresh above remains the scripted
+# freshness mechanism (KAN-16: the source-level DREMIO_SOURCE_REFRESH_MS
+# metadataPolicy bounds automated re-scan; drift repair via the guarded
+# source PUT). When the per-dataset refreshes fail, point the operator at
+# the documented manual fallback (analytics/README.md Phase 5): restart
+# Dremio or refresh the catalog from the UI.
 refresh_source_metadata() {
-  local name="$1" code child_id
+  local name="$1" code child_id ok=0 tried=0
   code="$(http GET "$DREMIO_HOST/api/v3/catalog/by-path/$name")"
   if [ "$code" != "200" ]; then
     echo "  WARNING: metadata refresh skipped — source '$name' not found (HTTP $code)." >&2
@@ -235,13 +247,27 @@ refresh_source_metadata() {
   local src_id
   src_id="$(grep -o '"id":"[0-9a-f][0-9a-f-]*"' "$HTTP_BODY" | head -1 | sed 's/"id":"//; s/"$//')"
   for child_id in $(grep -o '"id":"[0-9a-f][0-9a-f-]*"' "$HTTP_BODY" | sed 's/"id":"//; s/"$//' | sort -u | grep -v "^$src_id$"); do
+    tried=$((tried + 1))
     code="$(http POST "$DREMIO_HOST/api/v3/catalog/$child_id/refresh")"
     if [ "$code" = "200" ] || [ "$code" = "202" ] || [ "$code" = "204" ]; then
       echo "  metadata refresh requested for $name/$child_id (HTTP $code)."
+      ok=$((ok + 1))
     else
       echo "  WARNING: metadata refresh for $name/$child_id returned HTTP $code (non-fatal)." >&2
     fi
   done
+  if [ "$tried" -gt 0 ] && [ "$ok" = "0" ]; then
+    # AC-5 (KAN-18): no working source-level refresh endpoint on 26.0.5 —
+    # never dead-end silently; name the documented manual fallback.
+    echo "  FALLBACK: every per-dataset metadata refresh failed for '$name' and" >&2
+    echo "  Dremio 26.0.5 has NO working source-level refresh endpoint (all" >&2
+    echo "  candidates 404 — see analytics/README.md Phase 5, 'Source metadata" >&2
+    echo "  refresh'). Manual recovery: restart Dremio (docker restart" >&2
+    echo "  analytics-dremio) or refresh each dataset in the UI (Dremio ->" >&2
+    echo "  source -> dataset -> Refresh), then re-run provision.sh. Automated" >&2
+    echo "  freshness is still bounded by the DREMIO_SOURCE_REFRESH_MS" >&2
+    echo "  metadataPolicy (${DREMIO_SOURCE_REFRESH_MS} ms) between restarts." >&2
+  fi
 }
 
 # promote_one <src> <table> — promote a folder to a physical dataset via the
