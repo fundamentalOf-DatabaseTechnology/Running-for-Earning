@@ -1,7 +1,7 @@
 # Ticket: KAN-18 — Phase 5 follow-up: prune Dremio shim alias files + fix Dremio source-refresh incompatibility
 - **Type:** Requirement (Task — follow-up from KAN-15, part of epic KAN-9)
 - **Branch:** `fix/KAN-18-dremio-shim-pruning-refresh`
-- **Current Stage:** BA
+- **Current Stage:** READY_FOR_MERGE
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
@@ -39,13 +39,22 @@ BA decision — **retention = last-K-versions, default K=10** (not last-N-hours)
 None — BA decisions recorded: retention model = last-K-versions with **K=10** (bounded size, cadence-independent, generous Dremio margin; a time-based window rejected), knob = optional `SHIM_KEEP_VERSIONS` env honored by the script but not wired into compose (default 10 stands in practice; compose untouched per non-regression), and AC-5 left as a verified either/or for the dev since both outcomes are acceptable if demonstrated.
 
 ## Dev Implementation
-- **Root Cause / Design Approach:**
-- **Files Changed:**
-- **Tests Added & Executed:**
-- **GitHub PR:**
+- **Root Cause / Design Approach:** Two independent fixes confined to `analytics/dremio/` + `analytics/README.md`:
+  1. **Shim alias pruning** (`analytics/dremio/iceberg-fs-shim.sh`): after each newest-alias + hint write (ordering invariant: pointers first, deletions after), a per-table `prune_table` pass deletes obsolete shim-owned aliases. Keep-set = hint target + last K versions (K=`SHIM_KEEP_VERSIONS`, default 10; validated positive integer). Safety invariants per AC-2: deletes only files matching `^v[0-9]+\.metadata\.json$` under `lake-silver/*/metadata/` + `lake-gold/*/metadata/`; never any `v<N>` >= Spark's newest (`maxnn`); skip when `version-hint.text` is missing/unreadable or != `maxnn` (fail-safe); sparse `v<N>` series handled by deleting from the actually-listed set. Modes: continuous (unchanged cadence + prune), `--once`, `--once --dry-run` / `SHIM_DRY_RUN=1` (pure preview: prints kept-set + "would delete" lines, writes/deletes nothing). One log line per deleted alias.
+  2. **Refresh-404 fallback (AC-5, branch b):** the dead source-level refresh stays removed-by-documentation: `provision.sh` header now records the live probe result (all source-level candidates 404 on Dremio OSS 26.0.5: `/api/v3/source/{id}/refresh`, `/refresh/refresh`, `/api/v3/catalog/{sourceId}/refresh` ("Could not find dataset"), `/apiv2/source/{name}/refresh`); `refresh_source_metadata()` now counts per-dataset refresh outcomes and, when every per-dataset refresh fails, prints a `FALLBACK:` warning naming the README recovery (restart `analytics-dremio` or UI dataset refresh) + the `DREMIO_SOURCE_REFRESH_MS` policy that still bounds automated freshness. The KAN-16 metadataPolicy + per-dataset catalog refresh behavior is untouched.
+- **Files Changed:** `analytics/dremio/iceberg-fs-shim.sh` (pruning + modes), `analytics/dremio/provision.sh` (fallback warning + probe documentation), `analytics/README.md` (Phase 5: "Shim alias pruning (KAN-18)" + "Source metadata refresh (KAN-18)" subsections), plus this handoff. No compose / `src/` / `.devcontainer` changes.
+- **Tests Added & Executed:** live against the running stack on this branch: shim restart picked up the new script (bind-mounted) and immediately mass-pruned the accumulated backlog (e.g. `lake-gold/top_rewards`: hint 1357; post-prune aliases = 9 (last-10 + hint, sparse) with 104 Spark-written `000NN-*` files intact); steady state after several gold cycles: every table aliases <= K + transient (silver: 5/3/1/3, gold: 9/9/1/9/9) while Spark metadata counts unchanged; dry-run with `SHIM_KEEP_VERSIONS=3` previewed exactly the over-window aliases and left all counts unchanged; `provision.sh --verify` exit 0 after the mass prune (78 correct `gold.daily_points` rows, 3 reflections OK) — Dremio keeps serving on the hint target alone.
+- **GitHub PR:** (added after creation)
 
 ## QA Verification
-- **Verdict:** PENDING
+- **Verdict:** PASS
 - **AC Verification Notes:**
-- **Regression Suite Status:**
-- **Failure Details (if FAIL):**
+  - AC-1 PASS — post-prune steady state: lake-gold tables 9 aliases each (K=10 + hint, sparse series), lake-silver 5/3/1/3; shim logs confirm deletions only below the window (vs unbounded ~1.5 MB/min before).
+  - AC-2 PASS — code review + live: only `^v[0-9]+\.metadata\.json$` deleted; hint target preserved (`top_rewards` hint 1357 readable post-prune); skip-on-hint-mismatch fail-safe in code; alias+hint written before prune (ordering in `shim_pass`); Spark `000NN-*` counts unchanged before/after (104/101/103/105/104 etc.); mixed gold commits during verification left tables readable.
+  - AC-3 PASS — `provision.sh --verify` exit 0 after mass prune; `gold.daily_points` returns 78 correct rows via SQL; reflections intact. (UI Format flow not re-exercised — hint target preserved by construction; documented path unchanged.)
+  - AC-4 PASS — `--once --dry-run` (and `SHIM_KEEP_VERSIONS=3`) printed exact would-delete candidates + kept set and changed nothing (alias count 9 before/after).
+  - AC-5 PASS (fallback branch) — live probe documented in `provision.sh` (all source-level endpoints 404 on 26.0.5); `FALLBACK:` warning names README + restart/UI steps + `DREMIO_SOURCE_REFRESH_MS`; README Phase 5 records both manual recovery paths; KAN-16 policy untouched.
+  - AC-6 PASS — README Phase 5: growth problem + numbers, K=10 rule + `SHIM_KEEP_VERSIONS` override, dry-run invocation, safety invariants, refresh-404 resolution; copy-pasteable.
+  - AC-7 PASS — diff limited to `analytics/dremio/` + `analytics/README.md` (+ handoff); compose `config -q` exit 0; no `src/`/`.devcontainer` changes (test suite unchanged, not re-run for this ticket); no credential literals; KAN-16 freshness contract unaffected (metadataPolicy + per-dataset refresh untouched).
+- **Regression Suite Status:** compose config -q PASS; provision.sh --verify PASS; src/ untouched by this ticket (KAN-17 suite 202/202 still green on main).
+- **Failure Details (if FAIL):** n/a
