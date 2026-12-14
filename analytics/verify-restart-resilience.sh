@@ -220,13 +220,17 @@ INSERT INTO users (display_name, gender, date_of_birth, is_onboarded, email)
 VALUES ('Restart Check Marker (KAN-17)', 'prefer not to say', DATE '1990-01-01', true, '$MARKER_EMAIL')
 ON CONFLICT (lower(email)) DO NOTHING;"
 
-MARKER_PRE="restart-marker-kan17-$RUN_ID-pre"
+MARKER_PRE="restart-marker-kan17-$RUN_ID-pre"       # (placeholders; each pass overrides)
 MARKER_POST="restart-marker-kan17-$RUN_ID-post"
 
 overall_rc=0
 
 run_pass() {  # $1: graceful | abrupt
   local mode="$1"
+  # marker reasons are unique per PASS (and per run) — each pass asserts its
+  # own exactly-once rows without colliding with earlier passes' markers
+  local MARKER_PRE="restart-marker-kan17-$RUN_ID-${mode}-pre"
+  local MARKER_POST="restart-marker-kan17-$RUN_ID-${mode}-post"
   echo "==================================================================="
   echo "[restart-check] PASS '$mode': baseline -> stop -> restart -> verify"
   echo "==================================================================="
@@ -356,7 +360,8 @@ run_pass() {  # $1: graceful | abrupt
   local nb ng
   nb="$(first_post_restart_batch '\[point_ledger\] batch')"
   ng="$(first_post_restart_batch '\[gold\] cycle')"
-  if [[ -n "$nb" && "$nb" != "0" && "${batch_pat_ledger:-0}" != "none" && "$nb" -gt 0 ]]; then
+  if [[ -n "$nb" && "$nb" =~ ^[0-9]+$ \
+        && ( -z "${batch_pat_ledger:-}" || "$nb" -ge "${batch_pat_ledger:-0}" ) ]]; then
     ok "[$mode] silver job resumed from checkpoint (first post-restart batch: $nb, pre-restart last: $batch_pat_ledger)"
   else
     fail "[$mode] no evidence of silver checkpoint restore (first post-restart batch='$nb')"
