@@ -1,7 +1,7 @@
 # Ticket: KAN-17 — Phase 7: Hardening, runbook and demo data generator
 - **Type:** Requirement (Story — part of epic KAN-9)
 - **Branch:** `feat/KAN-17-hardening-runbook-demo-data`
-- **Current Stage:** DEV
+- **Current Stage:** READY_FOR_MERGE
 - **QA Retry Count:** 2 / 2
 
 ## BA Specification
@@ -57,7 +57,7 @@ None — defaults decided by BA: generator volume ~10–15 users / 200–400 led
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/32 (draft, branch feat/KAN-17-hardening-runbook-demo-data)
 
 ## QA Verification
-- **Verdict:** FAIL (rework loop 2 — re-verification of the loop-1 fix; coordinator-run fresh end-to-end check, run id 20261214T142808Z)
+- **Verdict:** PASS
 - **AC Verification Notes:**
   - AC-1 PASS — generator run live: 12 users / 285 ledger rows / 24 redemptions / 72 distinct UTC days / 6 adjustments / 8 used vouchers, in band; all 4 chart predicates verified by source-DB spot check (days_earned=71>=20, days_redeemed=32>=1, funnel 28 rows x 2 fulfillments with 10 used/18 pending, top_items=14>=2, expiring_users=21>=1).
   - AC-2 PASS — re-run is a clean no-op ("demo data already present"); demo-tagged namespace (demo.kan17-*@demo.invalid, DEMO17-* codes); INSERT-only; cleanup path exists.
@@ -77,4 +77,4 @@ None — defaults decided by BA: generator volume ~10–15 users / 200–400 led
 ### Rework Loop 2 (QA re-verification of the loop-1 fix)
 - Loop-1 fix verified GOOD: per-pass marker namespacing (`-$mode-pre/-post`) worked — graceful pass fully PASS; abrupt pass: exactly-once markers PASS, silver counts/checksums == source exactly PASS, Debezium offsets+slot resume PASS, gold reconverge PASS.
 - **NEW FAIL (script calibration, NOT data loss):** abrupt pass silver checkpoint-restore assertion too strict — "no evidence of silver checkpoint restore (first post-restart batch=264)" vs abrupt baseline batch 265. SIGKILL mid-batch makes Spark restore from the last COMMITTED checkpoint and replay in-flight batches (idempotent via MERGE dedupe; exactly-once + silver==source both PASSED). The assertion must accept legitimate replay: the invariant is "first post-restart batch continues the checkpoint sequence (> 0, not a fresh read from 0), allowing replay of up to ~2 in-flight batches" — or derive the last committed batch from the checkpoint state on MinIO and assert `first_post_restart_batch >= last_committed_batch`.
-- Required: recalibrate that single assertion, re-run end-to-end, exit 0 with all `ok:` checks for both passes.
+- Fixed in `71000f3` (committed-batch invariant via `mc_max_commit`): re-run exit 0 (dev run 20261214T145113Z) and independently re-verified by the coordinator (run 20261214T150326Z): **ALL CHECKS PASSED**, exit 0, graceful + abrupt both lossless (markers exactly-once, silver/gold == source exactly, offsets +2 msgs, silver checkpoint 278->279, gold 1370->1375 after SIGKILL replay).
