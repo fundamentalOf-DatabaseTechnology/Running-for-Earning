@@ -2,7 +2,7 @@
 - **Type:** Requirement (Story — part of epic KAN-9)
 - **Branch:** `feat/KAN-17-hardening-runbook-demo-data`
 - **Current Stage:** DEV
-- **QA Retry Count:** 1 / 2
+- **QA Retry Count:** 2 / 2
 
 ## BA Specification
 - **Status:** READY
@@ -57,7 +57,7 @@ None — defaults decided by BA: generator volume ~10–15 users / 200–400 led
 - **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/32 (draft, branch feat/KAN-17-hardening-runbook-demo-data)
 
 ## QA Verification
-- **Verdict:** FAIL (rework loop 1)
+- **Verdict:** FAIL (rework loop 2 — re-verification of the loop-1 fix; coordinator-run fresh end-to-end check, run id 20261214T142808Z)
 - **AC Verification Notes:**
   - AC-1 PASS — generator run live: 12 users / 285 ledger rows / 24 redemptions / 72 distinct UTC days / 6 adjustments / 8 used vouchers, in band; all 4 chart predicates verified by source-DB spot check (days_earned=71>=20, days_redeemed=32>=1, funnel 28 rows x 2 fulfillments with 10 used/18 pending, top_items=14>=2, expiring_users=21>=1).
   - AC-2 PASS — re-run is a clean no-op ("demo data already present"); demo-tagged namespace (demo.kan17-*@demo.invalid, DEMO17-* codes); INSERT-only; cleanup path exists.
@@ -73,3 +73,8 @@ None — defaults decided by BA: generator volume ~10–15 users / 200–400 led
   - **Defect (AC-3/AC-4, script bug — NOT pipeline data loss):** `analytics/verify-restart-resilience.sh` sets `MARKER_PRE`/`MARKER_POST` once per run (`restart-marker-kan17-$RUN_ID-pre|-post`, lines ~223-224), so the abrupt pass inserts markers with the SAME reason strings as the graceful pass. After both passes silver correctly contains pre=2/post=2 (matching source exactly — silver counts/checksums == source PASSED in the abrupt pass), but the exactly-once assertion expects pre=1/post=1 → false FAIL: "marker rows not exactly-once in silver (expected MARKER|pre|1|post|1, got: MARKER|pre|2|post|2)". Exit code 1 (run id 20261214T140553Z, full log captured).
   - **Required fix:** make marker reasons unique per pass (e.g. embed the pass mode: `restart-marker-kan17-${RUN_ID}-${mode}-pre|-post`), keep the exactly-once expectation per pass, keep the cleanup trap (`DELETE … reason LIKE 'restart-marker-kan17-%'`) as is. Then re-run the full script (graceful + abrupt) end-to-end and confirm exit 0 with all checks ok.
   - Minor: user_id count in demo --status can read 13 (marker user included) while the restart check runs — cosmetic only.
+
+### Rework Loop 2 (QA re-verification of the loop-1 fix)
+- Loop-1 fix verified GOOD: per-pass marker namespacing (`-$mode-pre/-post`) worked — graceful pass fully PASS; abrupt pass: exactly-once markers PASS, silver counts/checksums == source exactly PASS, Debezium offsets+slot resume PASS, gold reconverge PASS.
+- **NEW FAIL (script calibration, NOT data loss):** abrupt pass silver checkpoint-restore assertion too strict — "no evidence of silver checkpoint restore (first post-restart batch=264)" vs abrupt baseline batch 265. SIGKILL mid-batch makes Spark restore from the last COMMITTED checkpoint and replay in-flight batches (idempotent via MERGE dedupe; exactly-once + silver==source both PASSED). The assertion must accept legitimate replay: the invariant is "first post-restart batch continues the checkpoint sequence (> 0, not a fresh read from 0), allowing replay of up to ~2 in-flight batches" — or derive the last committed batch from the checkpoint state on MinIO and assert `first_post_restart_batch >= last_committed_batch`.
+- Required: recalibrate that single assertion, re-run end-to-end, exit 0 with all `ok:` checks for both passes.
