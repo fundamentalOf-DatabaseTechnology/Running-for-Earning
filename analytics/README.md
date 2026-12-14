@@ -461,6 +461,56 @@ non-regression check: the "nothing wrote to `lake-*`" assertion becomes
 only additional writer, restricted to pointer files under `lake-silver/`
 and `lake-gold/`.
 
+**Shim alias pruning (KAN-18):** every gold commit adds one `v<N>.metadata.json`
+alias (~380–390 KiB — a copy of the newest `000NN-<uuid>.metadata.json`) and
+rewrites `version-hint.text`. With gold recomputing every 30 s that is
+~1.5 MB/min/warehouse (~2 GB/day/warehouse) of pure alias growth if left
+alone. The shim therefore **prunes** its own obsolete aliases after each
+alias write (KAN-18):
+
+- **Retention rule:** per table, the shim keeps the version referenced by
+  `version-hint.text` (the only file Dremio ever needs) **plus the last
+  K = 10 versions** (K via the `SHIM_KEEP_VERSIONS` env; temporarily
+  override with `docker compose --env-file analytics/.env -f
+  analytics/docker-compose.yml --profile analytics up -d --force-recreate
+  iceberg-fs-shim` after exporting `SHIM_KEEP_VERSIONS` in `analytics/.env`
+  — compose itself is untouched). Steady state: ~K aliases/table ≈
+  **~31 MB/warehouse** instead of unbounded growth.
+- **Safety invariants (race-safe with the Spark single writer by
+  construction):** pruning only ever deletes shim-owned
+  `v<N>.metadata.json` files under `lake-silver/*/metadata/` and
+  `lake-gold/*/metadata/` (never `000NN-<uuid>.metadata.json`, manifests or
+  data); never the hint target and never any `v<N>` ≥ Spark's newest
+  version; it **skips** the table entirely when `version-hint.text` is
+  missing/unreadable or does not equal the newest Spark version; the newest
+  alias + hint are always written **before** any deletion, so a crash
+  mid-prune can at worst leave too few OLD aliases — never a lost pointer.
+- **Dry run (preview, deletes nothing, writes nothing):**
+
+      docker exec analytics-iceberg-fs-shim /iceberg-fs-shim.sh --once --dry-run
+
+  (or `SHIM_DRY_RUN=1` / `--once --dry-run` on a manual run). Each real
+  prune logs one line per deleted alias (`prune: deleted v<N>.metadata.json
+  (<warehouse>/<table>)`) plus the kept set, for the runbook trail.
+
+**Source metadata refresh (KAN-18):** Dremio OSS 26.0.5 has **no working
+source-level metadata-refresh REST endpoint** — `POST
+/api/v3/source/{id}/refresh` (and `/refresh/refresh`, catalog-by-source-id
+variants, `/apiv2/...`) were probed live and all return 404 on this build.
+`provision.sh` therefore uses the **per-dataset** refresh
+(`POST /api/v3/catalog/{datasetId}/refresh`, 204) as its scripted freshness
+mechanism, and the source-level `DREMIO_SOURCE_REFRESH_MS` metadata policy
+(default 60000 ms, KAN-16) bounds automated re-scans between runs. If every
+per-dataset refresh fails, `provision.sh` prints a `FALLBACK:` warning
+pointing here; manual recovery is either:
+
+- restart Dremio: `docker restart analytics-dremio` (re-reads the live
+  metadata tree on startup), or
+- refresh from the UI: Dremio → source (`silver`/`gold`) → dataset →
+  ⋯ → *Refresh metadata*,
+
+then re-run `./analytics/dremio/provision.sh --verify`.
+
 Memory note: keep the stub's `DREMIO_JAVA_SERVER_EXTRA_PARAMS: "-Xmx2g"`
 (~4 GB container budget). **Do not run dremio + spark + superset at the same
 time on small machines** (dremio ~2 GB + spark ~2.4 GB + superset would blow
