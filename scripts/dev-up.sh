@@ -55,6 +55,14 @@ cd "$ROOT/src"
 [ -d node_modules ] || npm install
 npm run seed
 
+# 3b. Optionally start the full analytics stack (opt-in: --analytics).
+# Non-fatal: a failed analytics boot never blocks the dev servers.
+if [ "${1:-}" = "--analytics" ]; then
+  log "Starting analytics stack (kafka, connect, minio, spark, dremio, superset)..."
+  ANALYTICS_UP=1 "$ROOT/analytics/stack.sh" up \
+    || log "WARNING: analytics stack failed to start — dev servers continue without it."
+fi
+
 # 4. Run API + client
 trap 'kill 0' EXIT INT TERM
 log "Starting API (http://localhost:4000) + Vite client (http://localhost:5173)..."
