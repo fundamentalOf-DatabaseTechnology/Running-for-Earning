@@ -256,6 +256,8 @@ services:
         exit "$$STATUS"
     ports:
       - "${SPARK_UI_HOST_PORT:-4040}:4040"
+      # gold job UI (silver binds 4040 first; gold picks the next free port)
+      - "4041:4041"
     environment:
       SPARK_MODE: driver
       # MinIO (S3A) credentials — read by the job, mapped onto

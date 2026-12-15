@@ -23,3 +23,6 @@ analytics/connect/plugins/
 
 # Spark jars downloaded locally (KAN-13 silver Iceberg job, gitignored)
 analytics/spark/jars/
+
+# Editor settings
+.vscode/
