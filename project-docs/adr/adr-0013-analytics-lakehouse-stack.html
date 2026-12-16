@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADR-0013: Analytics lakehouse stack (Kafka/Debezium → MinIO → PySpark → Iceberg → Dremio → Superset) — Running &amp; Earning</title>
+<link rel="stylesheet" href="adr.css">
+</head>
+<body>
+<div class="wrap">
+<header class="doc">
+  <div class="kicker">Architecture Decision Record · Running &amp; Earning</div>
+  <h1>ADR-0013: Analytics lakehouse stack — CDC from PostgreSQL into a local lakehouse with BI dashboards</h1>
+  <div class="meta">Date: 2026-11 (Analytics initiative kickoff) · Status: <span class="status">Proposed</span> · <a class="backlink" href="index.html">← All ADRs</a> · <a class="backlink" href="../analytics-c4-architecture.html">C4 Architecture</a></div>
+</header>
+<h2>Context</h2>
+<p>The reward app runs on a single PostgreSQL 16 OLTP database (ADR-0001) whose <code>point_ledger</code> (append-only events, ADR-0003) and <code>redemptions</code> tables are a rich source of behavioral data — points earned/redeemed/expired, redemption funnels, stock pressure, points about to expire. However, the operational database serves the app and must not take on analytical query load or schema risk. The team also needs to demonstrate big-data tooling (CDC, a lakehouse, streaming processing, a SQL engine and BI) as part of the course's analytics scope. The deployment baseline is a laptop-scale Docker Compose environment (ADR-0011), so the analytics stack must fit alongside (or beside) it and stay optional for everyday app development.</p>
+<h2>Decision</h2>
+<p>Build an <strong>offline analytics layer</strong> as a separate Docker Compose stack (<code>analytics/</code>, optional compose profile), streaming changes out of the operational PostgreSQL via CDC into a lakehouse, without touching the OLTP app. The stack, from source to dashboard:</p>
+<ul>
+<li><strong>CDC capture:</strong> Debezium 2.x PostgreSQL connector (logical WAL decoding) into a single-broker Kafka (KRaft). Initial snapshot plus streaming; a dedicated <code>debezium</code> replication user; publication limited to <code>users</code>, <code>point_ledger</code>, <code>redemptions</code>, <code>reward_items</code> — <code>sessions</code> and <code>login_attempts</code> are excluded (PII-adjacent noise).</li>
+<li><strong>Bronze landing:</strong> Kafka Connect S3 sink writing raw Debezium JSON envelopes (<code>op/before/after/source/ts_ms</code>) to MinIO, partitioned <code>topic/dt=YYYY-MM-DD/</code>. Bronze is an immutable, replayable archive; Spark reads files, not Kafka, so capture and processing are decoupled.</li>
+<li><strong>Silver/Gold processing:</strong> PySpark Structured Streaming reading bronze with a file source, flattening the Debezium envelope, deduplicating by (pk, source_lsn/ts), and upserting via <code>MERGE INTO</code> in <code>forEachBatch</code> — including delete/tombstone handling — into Apache Iceberg tables (<code>silver.*</code> current-state tables; <code>gold.*</code> aggregates such as <code>daily_points</code>, <code>redemption_funnel</code>, <code>expiring_soon</code>, <code>top_rewards</code>).</li>
+<li><strong>Table format &amp; catalog:</strong> Apache Iceberg (ACID, schema evolution, time travel) with a JDBC catalog backed by a dedicated PostgreSQL catalog DB in the analytics compose.</li>
+<li><strong>Serving &amp; BI:</strong> Dremio OSS querying Iceberg on MinIO (with reflections for dashboard latency), and Apache Superset (custom image with the <code>sqlalchemy-dremio</code> driver) for the "Rewards Economy" dashboard.</li>
+</ul>
+<p>The dev/devcontainer stack for the app (ADR-0011) is left untouched; the analytics stack (~8–10 GB RAM) starts on demand. Delivery is phased (CDC → bronze → silver → gold → Dremio → Superset → hardening) with per-phase acceptance checks, detailed in <a class="backlink" href="../big-data-pipeline-plan.md">big-data-pipeline-plan.md</a>.</p>
+<h2>Alternatives Considered</h2>
+<ul>
+<li><strong>Direct BI on the OLTP database (SQL views / app-DB Superset)</strong> — simplest, but couples analytical queries to the operational database, degrades app performance as data grows, and offers no CDC/streaming/lakehouse learning value.</li>
+<li><strong>Scheduled batch ETL (cron + Python/Spark reading PostgreSQL directly)</strong> — no CDC latency story, repeated heavy scans of the OLTP DB, and no immutable change archive for reprocessing; misses the streaming requirement.</li>
+<li><strong>Cloud-native stack (MSK/Kinesis, S3, EMR/Glue, Athena, QuickSight)</strong> — production-realistic but costs money, needs accounts/credentials, and cannot run in the laptop/Codespace environment the project standardizes on (ADR-0011); explicitly out of scope for now.</li>
+<li><strong>Delta Lake or plain Parquet instead of Iceberg</strong> — viable table formats, but Dremio's native Iceberg integration (catalog/reflection story) made Iceberg the best fit for the chosen serving layer; Nessie/Polaris REST catalogs remain an upgrade path over the JDBC catalog.</li>
+<li><strong>Spark reading Kafka directly</strong> — one fewer component, but couples Spark checkpointing to Kafka retention and loses the replayable bronze archive; the S3-sink decoupling keeps capture independent of processing.</li>
+</ul>
+<h2>Consequences</h2>
+<ul><li>Positive: zero load added to the OLTP app; bronze is an immutable, replayable archive enabling historical reprocessing of gold tables; Iceberg ACID + schema evolution absorbs future app migrations (ADR-0010 changes need a connector re-check); end-to-end demo latency target ≤ ~5 minutes.</li>
+<li>Positive: everything runs locally in Compose — no cloud accounts, no cost, consistent with the devcontainer deployment baseline.</li>
+<li>Negative: heavy stack (~8–10 GB RAM; Dremio alone ~4 GB) — mitigated by the optional compose profile and documented memory budget.</li>
+<li>Negative: many moving parts (Kafka, Connect, MinIO, Spark, Iceberg catalog, Dremio, Superset) increase operational surface; mitigated by the Phase 7 runbook, restart-resilience checks, and pinned image versions.</li>
+<li>Negative: schema coupling — every app schema change (ADR-0010) must be reflected in the Debezium connector include list and the silver/gold models.</li>
+<li>Neutral: the analytics stack is read-only toward the app — serving analytics back into the app (recommendations etc.) is out of scope for now.</li></ul>
+<footer>Running &amp; Earning ADR-0013 · Fundamentals of Database Technologies (SCHILLER)</footer>
+</div>
+</body>
+</html>
