@@ -1,7 +1,7 @@
 # Ticket: KAN-19 — E2E Test Cases for US-02 Onboarding & US-03 Profile/Balance
 - **Type:** Requirement (Task) — https://trungnguyenduc150195.atlassian.net/browse/KAN-19
 - **Branch:** `feat/KAN-19-e2e-testcases` (from `origin/main`, includes merged KAN-5/6/7)
-- **Current Stage:** QA
+- **Current Stage:** READY_FOR_MERGE
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
@@ -99,3 +99,9 @@
   6. **No browser-E2E dependency added** — consistent with the ticket's allowance and the repo's existing jsdom+real-API pattern.
 - **Regression Suite Status:** 225/225 green across all 22 pre-existing + new files; lint clean; no app code changed, so the KAN-4/5/6/7 behavior surface is unchanged. Auth surface (TC-16) and welcome-bonus guard (TC-2/9/15 + QA race repro) re-verified non-regressed. `GET /api/users/:id` remains session-free per KAN-6 D2 — accepted follow-up, not a defect here.
 - **Failure Details (if FAIL):** N/A — verdict PASS.
+
+## Closeout Notes
+- QA verdict: PASS round 1 (@ 44df849) — TC-1..TC-16 all verified independently; 0 rework loops used (limit 2).
+- Documentation deliverables: `project-docs/kan19_e2e_test_cases.html` (test case document) and `project-docs/kan19_e2e_test_report.html` (E2E test report) — commit 27bad8f, Jira comment 10032.
+- Merge: PR #37 (feat/KAN-19-e2e-testcases → main) merged with product-owner approval; Jira KAN-19 transitioned to Done.
+- Follow-up backlog item (non-blocking, for PO): OBS-1 — `ProfileDashboard.handleSave` uses cached `readUserId()` only (no `sessionUser?.id` fallback); with an empty cache the save fails with 400 (pre-existing KAN-6 behavior).
