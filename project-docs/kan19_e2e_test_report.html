@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KAN-19 — E2E Test Report — Running &amp; Earning</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; line-height: 1.65; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 48px 24px 96px; }
+  header.doc { border-bottom: 4px solid #16a34a; padding-bottom: 16px; margin-bottom: 32px; }
+  header.doc .kicker { text-transform: uppercase; letter-spacing: .12em; font-size: 12px; font-weight: 700; color: #16a34a; }
+  header.doc h1 { font-size: 34px; margin: 6px 0 8px; letter-spacing: -0.02em; }
+  header.doc .meta { color: #475569; font-size: 14px; }
+  h2 { font-size: 22px; margin-top: 40px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 14px; background: #fff; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: #f0fdf4; font-weight: 700; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #eef2ff; padding: 1px 5px; border-radius: 4px; }
+  .verdict { display: inline-block; font-size: 15px; font-weight: 800; padding: 6px 18px; border-radius: 999px; background: #dcfce7; color: #15803d; border: 2px solid #86efac; }
+  .pass { color: #15803d; font-weight: 700; }
+  ul { padding-left: 22px; }
+  .note { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 12px 16px; margin: 16px 0; font-size: 14px; }
+  footer { margin-top: 56px; color: #64748b; font-size: 13px; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="kicker">Running &amp; Earning · KAN-19 · Test Report</div>
+  <h1>E2E Test Report — US-02 Onboarding &amp; US-03 Profile / Point Balance</h1>
+  <div class="meta">
+    Jira: <a href="https://trungnguyenduc150195.atlassian.net/browse/KAN-19">KAN-19</a> ·
+    PR: <a href="https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/37">#37</a> ·
+    Code under test: <code>91874a3</code> · QA verification commit: <code>44df849</code> ·
+    Test case document: <code>project-docs/kan19_e2e_test_cases.html</code>
+  </div>
+</header>
+
+<p><span class="verdict">OVERALL VERDICT: PASS</span> &nbsp; 16/16 test cases executed and passed · 23/23 new E2E tests green · 225/225 total suite green · 0 blocking defects</p>
+
+<h2>1. Executive Summary</h2>
+<p>The KAN-19 E2E suite (TC-1…TC-16, 23 tests) was developed through the standard stage gates — BA specification (READY, no open questions) → Dev implementation → QA independent verification — and <strong>passed all rounds on the first QA cycle (0 rework loops of the allowed 2)</strong>. The suite runs against the <strong>real stack</strong>: the real Express API on an ephemeral port, real PostgreSQL 16 (<code>running_rewards_test</code>, Docker <code>devcontainer-db-1</code>, :54329), and the real client component tree. No application code was modified (QA-verified by scope audit). One non-blocking observation was logged for the PO backlog.</p>
+
+<h2>2. Test Environment</h2>
+<table>
+  <tr><th>Item</th><th>Value</th></tr>
+  <tr><td>Repository / branch</td><td><code>Running-for-Earning</code> · <code>feat/KAN-19-e2e-testcases</code> (from <code>origin/main</code>, includes merged KAN-4/5/6/7)</td></tr>
+  <tr><td>Runner</td><td>Vitest (client: jsdom + RTL through real <code>&lt;App /&gt;</code>; server: node + real HTTP)</td></tr>
+  <tr><td>API under test</td><td>Real Express app (<code>src/server/app.ts</code>) on an ephemeral port via <code>src/client/test/e2e-harness.ts</code></td></tr>
+  <tr><td>Database</td><td>PostgreSQL 16 Docker (<code>devcontainer-db-1</code>), DB <code>running_rewards_test</code>, <code>localhost:54329</code>; per-test <code>TRUNCATE … RESTART IDENTITY CASCADE</code></td></tr>
+  <tr><td>Auth mechanics</td><td>httpOnly <code>rr_session</code> cookie-jar fetch wrapper (cookie capture/attach, logout clearing), CORS <code>credentials: true</code></td></tr>
+  <tr><td>Commands</td><td><code>cd src &amp;&amp; npm run lint</code> · <code>cd src &amp;&amp; npm test</code></td></tr>
+</table>
+
+<h2>3. Execution Results — Dev</h2>
+<table>
+  <tr><th>Check</th><th>Result</th><th>Detail</th></tr>
+  <tr><td>Typecheck / lint</td><td class="pass">PASS</td><td><code>tsc --noEmit</code>, 0 errors</td></tr>
+  <tr><td>New E2E tests</td><td class="pass">23/23 PASS</td><td><code>e2e-onboarding</code> 9 · <code>e2e-dashboard</code> 9 · <code>e2e.api</code> 5; re-run twice for stability</td></tr>
+  <tr><td>Full suite</td><td class="pass">225/225 PASS</td><td>22 test files — all pre-existing suites unchanged and green (app 17, login form 26, profileDashboard 16, catalog 14, wallet 8, server suites 18/23/13/21/3, …)</td></tr>
+  <tr><td>App-code impact</td><td class="pass">None</td><td>4 new test files only (1,198 insertions, 0 deletions); no existing test modified or deleted</td></tr>
+</table>
+
+<h2>4. Independent Execution — QA</h2>
+<p>QA did not trust dev's runs alone and re-executed everything independently:</p>
+<table>
+  <tr><th>Verification</th><th>Claimed</th><th>Measured</th><th>Match</th></tr>
+  <tr><td>Lint (<code>tsc --noEmit</code>)</td><td>pass</td><td><strong>PASS, 0 errors</strong></td><td class="pass">✓</td></tr>
+  <tr><td><code>npm test</code></td><td>225/225, 22 files</td><td><strong>225/225, 22 files</strong></td><td class="pass">✓</td></tr>
+  <tr><td>New E2E tests</td><td>23 (9+9+5)</td><td><strong>9 onboarding + 9 dashboard + 5 api = 23</strong></td><td class="pass">✓</td></tr>
+  <tr><td>Scope audit</td><td>test files only</td><td><code>git diff 5ad2a57..91874a3</code> touches only the 4 new test files; handoff commit touched only Dev Implementation; QA section untouched by dev</td><td class="pass">✓</td></tr>
+</table>
+
+<h3>4.1 PostgreSQL genuinely exercised (no silent skipping)</h3>
+<ul>
+  <li>Per-test <code>TRUNCATE … RESTART IDENTITY CASCADE</code> resets <code>users_id_seq</code>/<code>point_ledger_id_seq</code> to 0 before/after runs — live SQL against <code>running_rewards_test</code> (max(id) 0 before AND after proves real inserts occurred).</li>
+  <li><strong>Decisive check:</strong> re-running <code>e2e.api.test.ts</code> with <code>DATABASE_URL</code> pointed at an unreachable port (127.0.0.1:59999) hard-fails all 5 tests in <code>getPool().query(schema.sql)</code> with <code>ECONNREFUSED</code> — the suite depends on the real database and cannot silently skip.</li>
+  <li>Client E2E tests route through the real Express app + real schema; request logs assert real round-trips (<code>POST /api/onboarding</code>, <code>GET /api/users/:id</code>, <code>POST /api/auth/login</code>).</li>
+</ul>
+
+<h3>4.2 QA independent transient repros — highest-risk cases (21/21 PASS)</h3>
+<p>Run against the real API + real <code>running_rewards_test</code>, written to /tmp, deleted afterwards (working tree left clean):</p>
+<ol>
+  <li><strong>Welcome-bonus exactly-once under a true race:</strong> 5 <em>concurrent</em> <code>POST /api/onboarding</code> calls for one fresh user → all HTTP 200, <strong>exactly one</strong> <code>(delta=250, reason='welcome_bonus')</code> row (partial unique index held), balance 250; sequential repeat POST → 200, still 1 row; Edit-Profile-shaped save → 200, still 1 row, balance unchanged 250. Bonus <code>expires_at = earned_at + 12 months</code> (measured drift 0.00 days).</li>
+  <li><strong>Cross-flow register → onboard → logout → re-login:</strong> <code>/api/profile</code> after logout → <strong>401</strong> (server session destroyed); re-login → 200; profile → balance 250, exactly 1 ledger row, still exactly one welcome_bonus row in SQL.</li>
+  <li><strong>Day-30 expiry boundary at exact timestamp (stronger than the test's 30d−60s margin):</strong> <code>expires_at = now() + interval '30 days'</code> exactly → <strong>INCLUDED</strong> in <code>expiring_soon</code> (inclusive upper bound confirmed against <code>expires_at &lt;= now() + make_interval(days =&gt; 30)</code> in <code>server/ledger.ts</code>); a row at <code>now() + 30d + 1s</code> → <strong>EXCLUDED</strong>; nothing within 30 days → <code>expiring_soon = null</code> (widget hidden).</li>
+</ol>
+
+<h2>5. Per-Test-Case Results</h2>
+<table>
+  <tr><th>TC</th><th>Verdict</th><th>Evidence (independent)</th><th>Source criteria</th></tr>
+  <tr><td>TC-1 Onboarding gate</td><td class="pass">PASS</td><td>Fresh register → real UI shows “Track Runs”, <code>ob-stage-label</code> “Step 1 of 3”, no sidebar/dashboard; gate resolved via real <code>GET /api/users/:id</code> cookie round-trip</td><td>KAN-5 AC-1</td></tr>
+  <tr><td>TC-2 Happy path + one-time +250</td><td class="pass">PASS</td><td>Dashboard balance 250; SQL: exactly 1 ledger row (+250, welcome_bonus, expires ≈ now+12mo); exactly one <code>POST /api/onboarding</code>; “+250 PTS” in Point History</td><td>KAN-5 AC-1/5/6/10/11/12</td></tr>
+  <tr><td>TC-3 Carousel &amp; Skip</td><td class="pass">PASS</td><td>3 highlights, dots 0/1/2, Back disabled on slide 1, Skip from slide 3 → profile form (“Step 2 of 3”), onboarding never exited</td><td>KAN-5 AC-3/AC-4</td></tr>
+  <tr><td>TC-4 Profile validation</td><td class="pass">PASS</td><td>Empty submit blocked (role=alert, all 3 messages, 0 POSTs); future DOB rejected; valid mandatory + empty optionals → success, DB optionals NULL</td><td>KAN-5 AC-6/AC-7, EC-3</td></tr>
+  <tr><td>TC-5 Toggles non-blocking</td><td class="pass">PASS</td><td>Both toggles default ON (aria-checked); both OFF → skipped pills; Finish completes to dashboard 250</td><td>KAN-5 AC-8/AC-9, EC-4</td></tr>
+  <tr><td>TC-6 Resume after abandonment</td><td class="pass">PASS</td><td>Relaunch resumes at “Step 2 of 3” with typed draft pre-filled; <code>is_onboarded</code> still false; 0 POSTs</td><td>KAN-5 EC-1/EC-2</td></tr>
+  <tr><td>TC-7 Existing-user bypass</td><td class="pass">PASS</td><td>Onboarded user, empty localStorage + live cookie → dashboard directly, no carousel</td><td>KAN-5 AC-2</td></tr>
+  <tr><td>TC-8 Profile view</td><td class="pass">PASS</td><td>Avatar initial, display name, API-sourced <code>dashboard-email</code>, profile rows, Edit Profile button, 0% goal placeholder</td><td>KAN-6 AC-1/AC-2</td></tr>
+  <tr><td>TC-9 Edit Profile round-trip</td><td class="pass">PASS</td><td>All fields pre-filled; modified name+weight persist and refetch; exactly 1 <code>POST /api/onboarding</code>; exactly 1 welcome_bonus row; balance 250 unchanged</td><td>KAN-6 AC-3/AC-4</td></tr>
+  <tr><td>TC-10 Balance &amp; refresh</td><td class="pass">PASS</td><td>Mixed-sign 1000+500−250 → “1,250” in balance card AND sidebar pill; real redemption then re-mount → “1,050” in both, no stale value</td><td>KAN-6 AC-5/AC-6, EC-3</td></tr>
+  <tr><td>TC-11 Ledger history</td><td class="pass">PASS</td><td>Newest-first, signed deltas “+250/-500/+250 PTS”; foreign user's 999 row never rendered</td><td>KAN-6 AC-7/AC-8</td></tr>
+  <tr><td>TC-12 Expiring-soon + day-30</td><td class="pass">PASS</td><td>Welcome-bonus at +5d → widget 250 + earliest date; day-30 (30d−60s) included; nothing within 30d → hidden; hardened by QA's exact-timestamp repro</td><td>KAN-6 AC-9/AC-10, EC-4/EC-5</td></tr>
+  <tr><td>TC-13 Expiry adjustment, append-only</td><td class="pass">PASS</td><td>Expired bonus → original row byte-for-byte unchanged + exactly one immutable −250 <code>expiry_adjustment</code> with <code>source_ledger_id</code>; balance 0; idempotent across 3 further reads</td><td>KAN-6 D1, AC-5/AC-6 NR</td></tr>
+  <tr><td>TC-14 Empty / failure states</td><td class="pass">PASS</td><td>Zero rows → “0 PTS”, <code>ledger-empty</code>, no widget; induced genuine fetch failure after real login → em-dash balance, <code>ledger-error</code>, no fabricated “250”</td><td>KAN-6 EC-1/EC-2</td></tr>
+  <tr><td>TC-15 Cross-flow auth cycle</td><td class="pass">PASS</td><td>Register → onboard (250) → real logout (cookie removed from jar) → re-login → dashboard (no re-onboarding), balance 250, still 1 bonus row</td><td>KAN-5 AC-2/AC-10; KAN-4 NR</td></tr>
+  <tr><td>TC-16 Auth surface regression</td><td class="pass">PASS</td><td>Wrong password AND unknown email both 401 with identical generic message (no enumeration); 5 failed attempts → 423 even with correct credentials; weak password 400; duplicate email 409</td><td>KAN-4 US-01; KAN-5 NR</td></tr>
+</table>
+
+<h2>6. Defects &amp; Observations</h2>
+<table>
+  <tr><th>#</th><th>Severity</th><th>Summary</th><th>Disposition</th></tr>
+  <tr><td>OBS-1</td><td>Non-blocking (observation)</td><td><code>ProfileDashboard.handleSave</code> uses only the cached <code>readUserId()</code> (no <code>sessionUser?.id</code> fallback, unlike the onboarding gate). With a truly empty cache the save is rejected by the API with 400 “id must be a number when provided.” — a <em>failed save</em>, not a data-integrity/bonus violation (QA corrected dev's original wording). Pre-existing KAN-6 code, untouched by KAN-19; all covered flows pass because the UI login caches the id.</td><td>Logged for PO / KAN-6 backlog; no AC violated</td></tr>
+  <tr><td>DEV-1..5</td><td>Deviations (accepted)</td><td>TC-14b induced network fault (a real profile-read failure without killing <code>/api/auth/me</code> is unreachable through the real stack); TC-10 in-test item insertion; TC-12 30d−60s margin; test-side <code>expires_at</code> fixture UPDATEs; no browser-E2E dependency added.</td><td>All assessed by QA and accepted — no AC weakened</td></tr>
+  <tr><td>—</td><td>Blocking defects</td><td><strong>None found.</strong></td><td>N/A</td></tr>
+</table>
+
+<h2>7. Regression Suite Status</h2>
+<ul>
+  <li><strong>225/225 green across all 22 test files</strong> (pre-existing + new); lint clean.</li>
+  <li>No application code changed, so the KAN-4/5/6/7 behavior surface is unchanged.</li>
+  <li>Auth surface (TC-16) and welcome-bonus guard (TC-2/TC-9/TC-15 + QA concurrent race repro) re-verified non-regressed.</li>
+  <li><code>GET /api/users/:id</code> remains session-free per KAN-6 PO decision D2 — accepted follow-up, not a defect in this ticket.</li>
+</ul>
+
+<h2>8. Conclusion &amp; Sign-off</h2>
+<p>All 16 planned E2E test cases executed and passed with assertions matching their Given/When/Then definitions; the full regression suite is green on real PostgreSQL; scope audit confirms zero application-code impact. <strong>KAN-19 is QA-approved (PASS) and READY_FOR_MERGE</strong>, pending product-owner merge approval of <a href="https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/37">PR #37</a>.</p>
+<table>
+  <tr><th>Role</th><th>Stage</th><th>Artifact</th></tr>
+  <tr><td>BA</td><td>READY (no open questions)</td><td>TC-1..TC-16 spec in <code>.agents/work/KAN-19/handoff.md</code></td></tr>
+  <tr><td>Dev</td><td>Complete</td><td>Commits <code>91874a3</code>, <code>1a7115d</code> — 4 new test files, 23 tests</td></tr>
+  <tr><td>QA</td><td>PASS (round 1)</td><td>Commit <code>44df849</code> — independent execution + 21/21 repro checks</td></tr>
+  <tr><td>Coordinator</td><td>READY_FOR_MERGE</td><td>PR #37 open; Jira KAN-19 summary comments posted</td></tr>
+</table>
+
+<footer>
+Running &amp; Earning — KAN-19 E2E Test Report · delivered via PR <a href="https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/37">#37</a> · companion document: KAN-19 E2E Test Case Document (<code>project-docs/kan19_e2e_test_cases.html</code>) · full delivery history in <code>.agents/work/KAN-19/handoff.md</code>
+</footer>
+
+</div>
+</body>
+</html>

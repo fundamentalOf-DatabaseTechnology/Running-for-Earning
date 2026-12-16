@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KAN-19 — E2E Test Case Document — Running &amp; Earning</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; line-height: 1.65; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 48px 24px 96px; }
+  header.doc { border-bottom: 4px solid #2563eb; padding-bottom: 16px; margin-bottom: 32px; }
+  header.doc .kicker { text-transform: uppercase; letter-spacing: .12em; font-size: 12px; font-weight: 700; color: #2563eb; }
+  header.doc h1 { font-size: 34px; margin: 6px 0 8px; letter-spacing: -0.02em; }
+  header.doc .meta { color: #475569; font-size: 14px; }
+  h2 { font-size: 22px; margin-top: 40px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+  h3 { font-size: 17px; margin-top: 28px; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 14px; background: #fff; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: #eff6ff; font-weight: 700; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  code { background: #eef2ff; padding: 1px 5px; border-radius: 4px; }
+  .tc { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }
+  .tc h3 { margin-top: 0; }
+  .tc .gwt { margin: 8px 0; }
+  .tc .gwt b { color: #1d4ed8; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; margin-left: 8px; vertical-align: middle; }
+  ul { padding-left: 22px; }
+  footer { margin-top: 56px; color: #64748b; font-size: 13px; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="kicker">Running &amp; Earning · KAN-19 · Test Case Document</div>
+  <h1>E2E Test Cases — US-02 Onboarding &amp; US-03 Profile / Point Balance</h1>
+  <div class="meta">
+    Jira: <a href="https://trungnguyenduc150195.atlassian.net/browse/KAN-19">KAN-19</a> ·
+    PR: <a href="https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/37">#37</a> ·
+    Branch: <code>feat/KAN-19-e2e-testcases</code> ·
+    Type: Requirement (Task) · Status: QA PASS, READY_FOR_MERGE
+  </div>
+</header>
+
+<h2>1. Purpose</h2>
+<p>KAN-19 is a <strong>test-case deliverable</strong>: it defines and implements a formal end-to-end (E2E) test suite covering the delivered <strong>US-02 — Onboarding</strong> (KAN-5) and <strong>US-03 — User Profile &amp; Point Balance</strong> (KAN-6) flows, exercised against the real stack (real Express API + real PostgreSQL + the real client component tree). No application code is changed by this ticket.</p>
+
+<h2>2. Scope</h2>
+<table>
+  <tr><th>In scope</th><th>Out of scope (non-regression only)</th></tr>
+  <tr>
+    <td>
+      US-02 (KAN-5): onboarding gate (<code>is_onboarded</code> routing), 3-screen carousel + Skip, profile form (mandatory/optional fields, valid-past-DOB rule), non-blocking permission toggles, one-time +250 welcome bonus (ledger + computed balance), resume-after-abandonment, existing-user bypass.<br><br>
+      US-03 (KAN-6): profile view (avatar, display name, email, weekly goal), Edit Profile prefill + save (no extra bonus), real-time balance display, ledger history (newest-first, signed deltas, owner-scoped), points expiring within 30 days (12-month validity, inclusive day-30 boundary), expiry adjustment rows, empty/failure truthfulness states.
+    </td>
+    <td>
+      US-01 auth behavior (US-01 is only re-verified via TC-15/TC-16).<br>
+      US-04 Reward Catalog &amp; Wallet flows (KAN-7) — except where a redemption touches balance/ledger (TC-10 non-regression).<br>
+      <code>GET /api/users/:id</code> stays session-free per KAN-6 PO decision D2 (accepted follow-up, not a KAN-19 defect).
+    </td>
+  </tr>
+</table>
+
+<h2>3. Test Environment &amp; Conventions</h2>
+<table>
+  <tr><th>Aspect</th><th>Detail</th></tr>
+  <tr><td>Execution harness</td><td><code>src/client/test/e2e-harness.ts</code> — real Express app on an ephemeral port, real schema applied per run, per-test <code>TRUNCATE ... RESTART IDENTITY CASCADE</code>, httpOnly <code>rr_session</code> cookie-jar fetch wrapper with request logging, in-test factories (register / onboard / login via the real API; SQL fixture seeds; redemption via the real API).</td></tr>
+  <tr><td>Database</td><td>PostgreSQL 16 (Docker, <code>devcontainer-db-1</code>), test DB <code>running_rewards_test</code> on <code>localhost:54329</code> — live SQL, never skipped (suite hard-fails on unreachable DB).</td></tr>
+  <tr><td>Test data policy</td><td>E2E tests never depend on seed state — users and fixtures are created in-test. Seed accounts (<code>npm run seed</code>: Demo Runner 1,250 PTS; New Runner non-onboarded; presentation account 1,800 PTS with 650 expiring soon) exist for manual/dev-server runs only.</td></tr>
+  <tr><td>Client-flow level</td><td>Client cases run as jsdom-level integration tests through the real <code>&lt;App /&gt;</code> tree + real API + real DB (no browser-E2E dependency added). If the project later adopts Playwright, TC-1/2/3/5/6/7/15 map 1:1 to browser flows.</td></tr>
+  <tr><td>Commands</td><td><code>cd src &amp;&amp; npm run lint</code> (tsc --noEmit) · <code>cd src &amp;&amp; npm test</code> (Vitest)</td></tr>
+  <tr><td>Test files</td><td><code>src/client/__tests__/e2e-onboarding.test.tsx</code> (TC-1..7, 15) · <code>src/client/__tests__/e2e-dashboard.test.tsx</code> (TC-8..12, 14) · <code>src/server/test/e2e.api.test.ts</code> (TC-13, 16)</td></tr>
+</table>
+
+<h2>4. Test Cases (TC-1 … TC-16)</h2>
+<p>Each test case is written in Given / When / Then form and traced to its source acceptance criterion (KAN-5/KAN-6) or edge case (EC).</p>
+
+<div class="tc">
+  <h3>TC-1 — Onboarding gate for a new user <span class="badge">KAN-5 AC-1</span></h3>
+  <p class="gwt"><b>Given</b> a freshly registered user with <code>is_onboarded = false</code>, <b>When</b> they authenticate and enter the app, <b>Then</b> the onboarding flow renders before any other screen (carousel “Track Runs”, dark top bar “Step 1 of 3”, no site navbar/sidebar).</p>
+</div>
+
+<div class="tc">
+  <h3>TC-2 — Full happy path with one-time +250 bonus <span class="badge">KAN-5 AC-1, AC-5, AC-6, AC-10, AC-11, AC-12</span></h3>
+  <p class="gwt"><b>Given</b> the new user completes carousel → profile form (mandatory fields filled, optionals empty — submittable per AC-6) → permissions, <b>When</b> they tap “Complete Setup &amp; Claim +250 PTS”, <b>Then</b> the API upserts the registered row (<code>is_onboarded = true</code>), exactly ONE <code>point_ledger</code> row <code>(delta=+250, reason='welcome_bonus', expires_at = now+12mo)</code> exists, and the user lands on the Home dashboard showing <strong>250 PTS</strong> (<code>dashboard-point-balance</code>) with the welcome-bonus row visible in Point History.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-3 — Carousel content and Skip <span class="badge">KAN-5 AC-3, AC-4</span></h3>
+  <p class="gwt"><b>Given</b> onboarding is in stage 1, <b>When</b> the carousel is rendered, <b>Then</b> exactly 3 highlights (Track Runs / Earn Points / Claim Rewards) are navigable via dots/Next with Back disabled on slide 1; <b>And when</b> “Skip Carousel →” is tapped from any slide, <b>Then</b> the user lands on the profile form (onboarding not exited).</p>
+</div>
+
+<div class="tc">
+  <h3>TC-4 — Profile form validation <span class="badge">KAN-5 AC-6, AC-7, EC-3</span></h3>
+  <p class="gwt"><b>Given</b> the profile form, <b>When</b> the user submits with a mandatory field empty or a future/invalid DOB, <b>Then</b> submission is blocked with a role=alert banner, no POST is issued, and <code>is_onboarded</code> stays false; <b>And when</b> mandatory fields are valid with optionals empty, <b>Then</b> submission succeeds and optionals are stored as NULL.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-5 — Permission toggles are non-blocking <span class="badge">KAN-5 AC-8, AC-9, EC-4</span></h3>
+  <p class="gwt"><b>Given</b> the permissions step with both toggles defaulting ON, <b>When</b> the user toggles one or both OFF (skipped pills appear) and finishes, <b>Then</b> onboarding completes normally with any toggle state; completion never requires a grant.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-6 — Resume after mid-form abandonment <span class="badge">KAN-5 EC-1, EC-2</span></h3>
+  <p class="gwt"><b>Given</b> the user abandons onboarding mid-form (app closed/back) with a typed draft, <b>When</b> they relaunch and log back in, <b>Then</b> onboarding resumes at the step left with the typed draft restored (not restarted, not bypassed) and <code>is_onboarded</code> is still false; abandoning never sets <code>is_onboarded = true</code>.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-7 — Existing-user bypass <span class="badge">KAN-5 AC-2</span></h3>
+  <p class="gwt"><b>Given</b> an onboarded user (<code>is_onboarded = true</code>), <b>When</b> they load the app (fresh browser, empty localStorage, live session cookie — the T2 regression scenario), <b>Then</b> onboarding is never shown and the dashboard renders directly.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-8 — Profile view (US-03) <span class="badge">KAN-6 AC-1, AC-2 · D3, D4</span></h3>
+  <p class="gwt"><b>Given</b> an onboarded user, <b>When</b> the dashboard loads, <b>Then</b> it shows the initial-letter avatar, display name, the API-sourced email row, stored profile fields, the Edit Profile button, and the 0% weekly-goal placeholder (run tracking out of scope).</p>
+</div>
+
+<div class="tc">
+  <h3>TC-9 — Edit Profile round-trip with no extra bonus <span class="badge">KAN-6 AC-3, AC-4 · KAN-5 AC-11 NR</span></h3>
+  <p class="gwt"><b>Given</b> the user opens Edit Profile, <b>Then</b> all fields are pre-filled with stored values (empty optionals stay empty); <b>When</b> they modify a field and save, <b>Then</b> the values persist, the view refetches and reflects them, <code>is_onboarded</code> stays true, and the ledger row count and balance are <strong>unchanged</strong> (no second <code>welcome_bonus</code>; save returns HTTP 200).</p>
+</div>
+
+<div class="tc">
+  <h3>TC-10 — Balance display and real-time refresh <span class="badge">KAN-6 AC-5, AC-6, EC-3</span></h3>
+  <p class="gwt"><b>Given</b> a ledger with mixed-sign rows (e.g. +1000/+500/−250), <b>When</b> the dashboard loads, <b>Then</b> the balance equals the signed SUM rendered as “1,250 PTS”; <b>And when</b> a ledger-changing action occurs (a redemption via the real API) and the dashboard is re-entered, <b>Then</b> the balance pill and <code>dashboard-point-balance</code> show the new SUM without a stale value.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-11 — Ledger history <span class="badge">KAN-6 AC-7, AC-8</span></h3>
+  <p class="gwt"><b>Given</b> the user has ≥1 ledger rows, <b>When</b> Point History is shown, <b>Then</b> rows are newest-first, each with signed delta (“+250 PTS” / “-500 PTS”), reason, and date; <b>And</b> only the session owner's rows are returned (foreign-user rows never appear).</p>
+</div>
+
+<div class="tc">
+  <h3>TC-12 — Expiring-soon widget incl. day-30 boundary <span class="badge">KAN-6 AC-9, AC-10, EC-4, EC-5 · D1, D5, D7</span></h3>
+  <p class="gwt"><b>Given</b> an earning entry with <code>expires_at</code> inside the next 30 days (incl. exactly day 30 — inclusive boundary), <b>When</b> the dashboard loads, <b>Then</b> the expiring-soon widget shows total + earliest expiry date; the welcome bonus is subject to the same rule; <b>And given</b> nothing expires within 30 days, <b>Then</b> the widget is hidden.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-13 — Expiry adjustment reduces balance, append-only preserved <span class="badge">KAN-6 D1 · AC-5/AC-6 NR</span></h3>
+  <p class="gwt"><b>Given</b> an earning entry whose <code>expires_at</code> has passed, <b>When</b> <code>GET /api/profile</code> is read, <b>Then</b> exactly one immutable −delta <code>expiry_adjustment</code> row is created (idempotent across repeated reads), the balance reflects the deduction, the original row is never mutated/deleted, and the adjusted row is excluded from expiring-soon.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-14 — Empty and failure states <span class="badge">KAN-6 EC-1, EC-2 · KAN-5 AC-12 truthfulness</span></h3>
+  <p class="gwt"><b>Given</b> an onboarded user with zero ledger rows, <b>Then</b> balance shows “0 PTS”, ledger shows <code>ledger-empty</code> (“No transactions yet…”), and no expiring widget appears; <b>And given</b> <code>GET /api/profile</code> fails, <b>Then</b> balance shows an em dash and <code>ledger-error</code> renders — never a fabricated number.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-15 — Cross-flow: register → onboard → logout → re-login <span class="badge">KAN-5 AC-2/AC-10 · KAN-4 NR</span></h3>
+  <p class="gwt"><b>Given</b> a brand-new user, <b>When</b> they register → complete onboarding (bonus) → log out → log back in with the same credentials, <b>Then</b> re-login lands on the dashboard (never re-onboarding), the session cookie works across the cycle, balance is still 250, and still exactly one welcome-bonus row exists.</p>
+</div>
+
+<div class="tc">
+  <h3>TC-16 — Auth surface regression within E2E paths <span class="badge">KAN-4 US-01 · KAN-5 NR</span></h3>
+  <p class="gwt"><b>Given</b> the E2E suite exercises auth, <b>Then</b> invalid credentials are rejected generically (401), the 5-attempt/15-min lockout still applies (423), password rules still gate registration, and duplicate-email registration is rejected — confirming the onboarding/dashboard changes did not alter US-01.</p>
+</div>
+
+<h2>5. Edge Cases &amp; Non-Regression Scope</h2>
+<ul>
+  <li><strong>US-01 auth (KAN-4):</strong> login, registration, password policy, 5/15 lockout, httpOnly session, logout (TC-15/TC-16).</li>
+  <li><strong>Welcome-bonus once-only guard (KAN-5 AC-11):</strong> partial unique index <code>idx_point_ledger_welcome_bonus</code> + transition check must hold across repeat onboarding POSTs, resumed submissions, and Edit Profile saves (TC-2/TC-9/TC-15).</li>
+  <li><strong>Append-only ledger (BRD §6):</strong> no UPDATE/DELETE on <code>point_ledger</code> in app code; expiry handling only appends immutable <code>expiry_adjustment</code> rows (TC-13).</li>
+  <li><strong>Accepted invariants:</strong> EC-1 step-level resume only (carousel slide position not persisted — accepted per KAN-5 QA); EC-2 abandonment never flips <code>is_onboarded</code>; gender enforced client-side only (KAN-5 O2, accepted); balance/ledger truthfulness (em dash, no fake numbers); weekly-goal 0% placeholder and initial-letter avatar (D3/D4); KAN-7 redemptions insert exactly one −cost ledger row reflected in balance (TC-10).</li>
+</ul>
+
+<h2>6. Traceability Summary</h2>
+<table>
+  <tr><th>Test case</th><th>File</th><th>Source criteria</th></tr>
+  <tr><td>TC-1, TC-2, TC-3, TC-4, TC-5, TC-6, TC-7, TC-15</td><td><code>src/client/__tests__/e2e-onboarding.test.tsx</code></td><td>KAN-5 AC-1..AC-12, EC-1/EC-2; KAN-4 session cycle</td></tr>
+  <tr><td>TC-8, TC-9, TC-10, TC-11, TC-12, TC-14</td><td><code>src/client/__tests__/e2e-dashboard.test.tsx</code></td><td>KAN-6 AC-1..AC-10, EC-1/EC-2/EC-3; D1/D5/D7</td></tr>
+  <tr><td>TC-13, TC-16</td><td><code>src/server/test/e2e.api.test.ts</code></td><td>KAN-6 D1 (expiry adjustment); KAN-4 US-01 non-regression</td></tr>
+</table>
+
+<footer>
+Running &amp; Earning — KAN-19 E2E Test Case Document · delivered via PR <a href="https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/pull/37">#37</a> · see also: KAN-19 E2E Test Report (<code>project-docs/kan19_e2e_test_report.html</code>) · full delivery history in <code>.agents/work/KAN-19/handoff.md</code>
+</footer>
+
+</div>
+</body>
+</html>
