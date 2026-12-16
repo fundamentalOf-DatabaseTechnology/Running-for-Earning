@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Running for Earning — 5-Slide Project Presentation</title>
+  <style>
+    :root {
+      --ink: #172033;
+      --muted: #5d6a7d;
+      --accent: #f0445b;
+      --accent-soft: #fff0f3;
+      --blue: #396ee8;
+      --blue-soft: #edf4ff;
+      --green: #19875d;
+      --green-soft: #eaf8f1;
+      --purple: #7153dd;
+      --purple-soft: #f2eeff;
+      --amber: #b66a00;
+      --amber-soft: #fff6e6;
+      --line: #dbe2ec;
+      --paper: #ffffff;
+      --canvas: #e7ecf4;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    .deck {
+      display: grid;
+      gap: 28px;
+      padding: 28px;
+    }
+
+    .slide {
+      position: relative;
+      width: min(1280px, calc(100vw - 56px));
+      aspect-ratio: 16 / 9;
+      margin: auto;
+      padding: 42px 56px 46px;
+      overflow: hidden;
+      background: var(--paper);
+      box-shadow: 0 18px 50px rgba(23, 32, 51, .16);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .slide::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 9px;
+      height: 100%;
+      background: linear-gradient(180deg, var(--accent), #ff8a66);
+    }
+
+    .slide::after {
+      content: "";
+      position: absolute;
+      right: -120px;
+      bottom: -150px;
+      width: 360px;
+      height: 360px;
+      border: 58px solid rgba(57, 110, 232, .06);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .slide-top {
+      position: relative;
+      z-index: 1;
+      flex: 0 0 auto;
+    }
+
+    .eyebrow {
+      margin: 0 0 7px;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 850;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 50px;
+      line-height: 1;
+      letter-spacing: -.045em;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 36px;
+      line-height: 1.05;
+      letter-spacing: -.035em;
+    }
+
+    h3 {
+      margin: 0 0 7px;
+      font-size: 18px;
+      line-height: 1.15;
+      letter-spacing: -.015em;
+    }
+
+    p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .subtitle {
+      margin-top: 10px;
+      max-width: 920px;
+      font-size: 18px;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.48;
+    }
+
+    li + li { margin-top: 4px; }
+
+    .slide-body {
+      position: relative;
+      z-index: 1;
+      flex: 1 1 auto;
+      min-height: 0;
+      margin-top: 22px;
+    }
+
+    .slide-number {
+      position: absolute;
+      right: 30px;
+      bottom: 20px;
+      z-index: 3;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .08em;
+    }
+
+    .intro-grid {
+      display: grid;
+      grid-template-columns: 1.35fr .65fr;
+      gap: 22px;
+    }
+
+    .intro-copy {
+      padding: 20px 22px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: #fff;
+    }
+
+    .intro-copy p {
+      font-size: 16px;
+      line-height: 1.58;
+      color: #364358;
+    }
+
+    .roles {
+      display: grid;
+      gap: 10px;
+    }
+
+    .role-card {
+      padding: 13px 16px;
+      border-radius: 15px;
+      border: 1px solid var(--line);
+      background: #f8faff;
+    }
+
+    .role-card strong {
+      display: block;
+      margin-bottom: 2px;
+      font-size: 15px;
+    }
+
+    .role-card span {
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.35;
+    }
+
+    .diagram-panel {
+      margin-top: 18px;
+      padding: 14px 16px 10px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: #fbfcfe;
+    }
+
+    .diagram-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .diagram-title strong {
+      font-size: 14px;
+      letter-spacing: -.01em;
+    }
+
+    .diagram-title span {
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .feature-layout {
+      display: grid;
+      grid-template-columns: 1.25fr .75fr;
+      gap: 20px;
+      height: 100%;
+    }
+
+    .feature-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .feature-card {
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #fff;
+      min-height: 128px;
+    }
+
+    .feature-card.runner { background: var(--accent-soft); }
+    .feature-card.partner { background: var(--blue-soft); }
+    .feature-card.organizer { background: var(--green-soft); }
+    .feature-card.admin { background: var(--purple-soft); }
+
+    .platform-strip {
+      grid-column: 1 / -1;
+      padding: 11px 15px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+
+    .platform-strip strong { color: var(--ink); }
+
+    .use-case-panel {
+      padding: 14px 14px 8px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: #fbfcfe;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tech-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    .tech-card {
+      padding: 13px 14px;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: #fff;
+    }
+
+    .tech-card strong {
+      display: block;
+      margin-bottom: 7px;
+      font-size: 14px;
+    }
+
+    .tech-card ul {
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .audit-layout {
+      display: grid;
+      grid-template-columns: 1.02fr .98fr;
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    .audit-box,
+    .erd-box {
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: #fbfcfe;
+      padding: 14px 16px;
+    }
+
+    .audit-box h3,
+    .erd-box h3 {
+      font-size: 15px;
+      margin-bottom: 9px;
+    }
+
+    .audit-row {
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      gap: 10px;
+      padding: 8px 0;
+      border-top: 1px solid #e8edf4;
+      font-size: 12px;
+      line-height: 1.42;
+      color: var(--muted);
+    }
+
+    .audit-row:first-of-type { border-top: 0; padding-top: 0; }
+
+    .audit-row b { color: var(--ink); }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: .02em;
+      vertical-align: 1px;
+    }
+
+    .badge.ok { background: var(--green-soft); color: var(--green); }
+    .badge.warn { background: var(--amber-soft); color: var(--amber); }
+    .badge.high { background: var(--accent-soft); color: var(--accent); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid #e7ecf3;
+    }
+
+    th {
+      background: #f4f7fb;
+      color: var(--ink);
+      font-size: 12.5px;
+      letter-spacing: .02em;
+    }
+
+    td { color: #354257; line-height: 1.4; }
+    tr:last-child td { border-bottom: 0; }
+
+    code {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: #eef2f8;
+      color: #27364c;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px;
+    }
+
+    .test-bottom {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .callout {
+      padding: 13px 15px;
+      border-radius: 15px;
+      border: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+
+    .callout h3 { font-size: 14px; margin-bottom: 6px; }
+    .callout p, .callout ul { font-size: 12.5px; }
+
+    .security-layout {
+      display: grid;
+      grid-template-columns: 1.08fr .92fr;
+      gap: 16px;
+    }
+
+    .security-card {
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: #fff;
+    }
+
+    .security-card h3 { font-size: 15px; margin-bottom: 9px; }
+
+    .security-card ul {
+      font-size: 12.5px;
+      line-height: 1.43;
+    }
+
+    .security-card li + li { margin-top: 5px; }
+
+    .sequence-panel {
+      margin-top: 14px;
+      padding: 10px 14px 6px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: #fbfcfe;
+    }
+
+    .sequence-panel .diagram-title { margin-bottom: 2px; }
+
+    @media (max-width: 900px) {
+      .slide {
+        width: calc(100vw - 28px);
+        height: auto;
+        aspect-ratio: auto;
+        padding: 30px;
+      }
+      .intro-grid,
+      .feature-layout,
+      .audit-layout,
+      .security-layout,
+      .test-bottom {
+        grid-template-columns: 1fr;
+      }
+      .tech-grid { grid-template-columns: 1fr 1fr; }
+      .feature-cards { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      body { background: #fff; }
+      .deck { display: block; padding: 0; }
+      .slide {
+        width: 13.333in;
+        height: 7.5in;
+        margin: 0;
+        box-shadow: none;
+        break-after: page;
+      }
+      .slide:last-child { break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main class="deck" aria-label="Running for Earning project presentation">
+
+    <!-- SLIDE 1 -->
+    <section class="slide" aria-labelledby="slide1-title">
+      <div class="slide-top">
+        <p class="eyebrow">01 · Introduction</p>
+        <h1 id="slide1-title">Running for Earning</h1>
+        <p class="subtitle">A gamified running platform that turns everyday movement into points, rewards, community and measurable progress.</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="intro-grid">
+          <div class="intro-copy">
+            <h3>Business idea</h3>
+            <p>Running for Earning is a mobile fitness-and-rewards platform where runners record GPS or manual runs, earn 20 points per kilometre, and redeem those points for products and vouchers supplied by third-party partners. Around that core loop it adds clubs, events, a social feed, badges, encrypted messaging and role-based tools for partners, organizers and admins — giving runners a reason to stay active while giving partners and event organizers a direct, engaged community channel.</p>
+          </div>
+          <div class="roles" aria-label="User roles">
+            <div class="role-card"><strong>Runner</strong><span>Tracks runs, earns points and engages with the community.</span></div>
+            <div class="role-card"><strong>Third-party partner</strong><span>Publishes reward products and manages stock.</span></div>
+            <div class="role-card"><strong>Organizer</strong><span>Checks in runners at events using QR or manual ID.</span></div>
+            <div class="role-card"><strong>Admin</strong><span>Manages users, moderation, metrics and ledger audits.</span></div>
+          </div>
+        </div>
+
+        <div class="diagram-panel">
+          <div class="diagram-title">
+            <strong>System architecture diagram · C4 container-level view</strong>
+            <span>Mobile → API → data &amp; streaming services</span>
+          </div>
+          <svg viewBox="0 0 1120 160" role="img" aria-label="System architecture diagram">
+            <defs>
+              <marker id="arr1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L6,3 L0,6 Z" fill="#f0445b"/>
+              </marker>
+            </defs>
+            <rect x="8" y="30" width="190" height="96" rx="14" fill="#fff0f3" stroke="#f0445b" stroke-width="1.5"/>
+            <text x="103" y="59" text-anchor="middle" font-size="15" font-weight="700" fill="#172033">Expo / React Native</text>
+            <text x="103" y="80" text-anchor="middle" font-size="11.5" fill="#5d6a7d">Runner · Partner · Organizer</text>
+            <text x="103" y="97" text-anchor="middle" font-size="11.5" fill="#5d6a7d">Admin mobile app</text>
+
+            <rect x="245" y="24" width="220" height="108" rx="14" fill="#edf4ff" stroke="#396ee8" stroke-width="1.5"/>
+            <text x="355" y="54" text-anchor="middle" font-size="15" font-weight="700" fill="#172033">Express 5 REST API</text>
+            <text x="355" y="75" text-anchor="middle" font-size="11.5" fill="#5d6a7d">JWT auth · role guards</text>
+            <text x="355" y="92" text-anchor="middle" font-size="11.5" fill="#5d6a7d">Socket.io · FCM notify</text>
+            <text x="355" y="109" text-anchor="middle" font-size="11.5" fill="#5d6a7d">Cloudflare R2 uploads</text>
+
+            <rect x="520" y="24" width="205" height="108" rx="14" fill="#eaf8f1" stroke="#19875d" stroke-width="1.5"/>
+            <text x="622" y="54" text-anchor="middle" font-size="15" font-weight="700" fill="#172033">MongoDB Atlas</text>
+            <text x="622" y="75" text-anchor="middle" font-size="11.5" fill="#5d6a7d">Users · runs · rewards</text>
+            <text x="622" y="92" text-anchor="middle" font-size="11.5" fill="#5d6a7d">PointLedger · chats</text>
+            <text x="622" y="109" text-anchor="middle" font-size="11.5" fill="#5d6a7d">Transactions + hash chain</text>
+
+            <rect x="790" y="18" width="150" height="54" rx="12" fill="#f2eeff" stroke="#7153dd" stroke-width="1.4"/>
+            <text x="865" y="41" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">Kafka</text>
+            <text x="865" y="58" text-anchor="middle" font-size="10.5" fill="#5d6a7d">run-events topics</text>
+
+            <rect x="790" y="83" width="150" height="56" rx="12" fill="#fff6e6" stroke="#b66a00" stroke-width="1.4"/>
+            <text x="865" y="106" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">PySpark</text>
+            <text x="865" y="123" text-anchor="middle" font-size="10.5" fill="#5d6a7d">verdict + H3 heatmap</text>
+
+            <path d="M198 78 L243 78" stroke="#f0445b" stroke-width="2" marker-end="url(#arr1)"/>
+            <path d="M465 78 L518 78" stroke="#f0445b" stroke-width="2" marker-end="url(#arr1)"/>
+            <path d="M725 66 L788 48" stroke="#f0445b" stroke-width="2" marker-end="url(#arr1)"/>
+            <path d="M788 105 L725 98" stroke="#f0445b" stroke-width="2" marker-end="url(#arr1)"/>
+            <path d="M865 72 L865 81" stroke="#f0445b" stroke-width="2" marker-end="url(#arr1)"/>
+            <path d="M790 112 L727 112" stroke="#f0445b" stroke-width="2" marker-end="url(#arr1)"/>
+          </svg>
+        </div>
+      </div>
+      <span class="slide-number">01 / 05</span>
+    </section>
+
+    <!-- SLIDE 2 -->
+    <section class="slide" aria-labelledby="slide2-title">
+      <div class="slide-top">
+        <p class="eyebrow">02 · Components, modules &amp; features</p>
+        <h2 id="slide2-title">One platform, four role experiences</h2>
+      </div>
+
+      <div class="slide-body">
+        <div class="feature-layout">
+          <div class="feature-cards">
+            <article class="feature-card runner">
+              <h3>Runner features</h3>
+              <ul>
+                <li>Live GPS tracking or manual run logging with route map and per-km splits</li>
+                <li>Dashboard: weekly goal ring, all-time metrics, recent runs and activity detail</li>
+                <li>20 points per kilometre, reward catalogue, vouchers and redemption history</li>
+                <li>Achievements, badges and personal QR code for event check-in</li>
+                <li>Social feed with following/global toggle, reactions and comments</li>
+                <li>Clubs, event discovery, registration and “my events”</li>
+                <li>E2EE 1:1 and group chat, safety number, profiles and follow graph</li>
+              </ul>
+            </article>
+
+            <article class="feature-card partner">
+              <h3>Partner &amp; organizer modules</h3>
+              <ul>
+                <li>Product management: create rewards, points cost, stock and photo upload/replace/remove</li>
+                <li>Host clubs and publish club events</li>
+                <li>Club roles: Owner, Manager and Member with promote/demote controls</li>
+                <li>Organizer QR scanner with manual ID fallback</li>
+                <li>Event check-in and automatic “Event Participant” badge award</li>
+              </ul>
+            </article>
+
+            <article class="feature-card admin">
+              <h3>Admin back office</h3>
+              <ul>
+                <li>Dashboard with 7-day activity chart, growth, moderation and inventory signals</li>
+                <li>Community, activity and points-economy metric groups</li>
+                <li>Quick actions and switchable sign-up / run / reward streams</li>
+                <li>User search, role filter, role change, ban/unban and cascading delete</li>
+                <li>Point-ledger chain audit for any user</li>
+              </ul>
+            </article>
+
+            <article class="feature-card organizer">
+              <h3>Cross-cutting platform features</h3>
+              <ul>
+                <li>JWT authentication with admin / runner / third_party roles and ban enforcement</li>
+                <li>Server-side anti-cheat: runs under 2.8 min/km are rejected</li>
+                <li>Hash-chained point ledger and idempotent transactional redemptions</li>
+                <li>Socket.io live notifications with FCM fallback when offline</li>
+                <li>Dark/light theme, English/German localisation, R2 photo storage</li>
+              </ul>
+            </article>
+
+            <div class="platform-strip">
+              <strong>Core business loop:</strong> record a run → verify pace → award points asynchronously → append to ledger → redeem partner rewards → publish to social feed → earn badges and community status.
+            </div>
+          </div>
+
+          <div class="use-case-panel">
+            <div class="diagram-title">
+              <strong>Use case diagram</strong>
+              <span>Actors and primary goals</span>
+            </div>
+            <svg viewBox="0 0 360 430" role="img" aria-label="Use case diagram">
+              <rect x="86" y="8" width="258" height="414" rx="18" fill="#ffffff" stroke="#dbe2ec"/>
+              <text x="215" y="32" text-anchor="middle" font-size="13" font-weight="700" fill="#172033">Running for Earning</text>
+
+              <ellipse cx="215" cy="62" rx="98" ry="20" fill="#fff0f3" stroke="#f0445b"/>
+              <text x="215" y="66" text-anchor="middle" font-size="11.5" fill="#172033">Track / log a run</text>
+
+              <ellipse cx="215" cy="112" rx="98" ry="20" fill="#edf4ff" stroke="#396ee8"/>
+              <text x="215" y="116" text-anchor="middle" font-size="11.5" fill="#172033">Redeem reward</text>
+
+              <ellipse cx="215" cy="162" rx="98" ry="20" fill="#eaf8f1" stroke="#19875d"/>
+              <text x="215" y="166" text-anchor="middle" font-size="11.5" fill="#172033">Join club / register event</text>
+
+              <ellipse cx="215" cy="212" rx="98" ry="20" fill="#f2eeff" stroke="#7153dd"/>
+              <text x="215" y="216" text-anchor="middle" font-size="11.5" fill="#172033">Chat &amp; social feed</text>
+
+              <ellipse cx="215" cy="262" rx="98" ry="20" fill="#fff6e6" stroke="#b66a00"/>
+              <text x="215" y="266" text-anchor="middle" font-size="11.5" fill="#172033">Manage products / events</text>
+
+              <ellipse cx="215" cy="312" rx="98" ry="20" fill="#eaf8f1" stroke="#19875d"/>
+              <text x="215" y="316" text-anchor="middle" font-size="11.5" fill="#172033">Scan QR check-in</text>
+
+              <ellipse cx="215" cy="362" rx="98" ry="20" fill="#f2eeff" stroke="#7153dd"/>
+              <text x="215" y="366" text-anchor="middle" font-size="11.5" fill="#172033">Administer users &amp; ledger</text>
+
+              <circle cx="34" cy="86" r="13" fill="#172033"/>
+              <path d="M18 111 Q34 96 50 111" fill="none" stroke="#172033" stroke-width="3" stroke-linecap="round"/>
+              <text x="34" y="136" text-anchor="middle" font-size="11" font-weight="700" fill="#172033">Runner</text>
+              <line x1="52" y1="80" x2="112" y2="62" stroke="#9aa7b8"/>
+              <line x1="52" y1="94" x2="112" y2="112" stroke="#9aa7b8"/>
+              <line x1="52" y1="108" x2="112" y2="162" stroke="#9aa7b8"/>
+              <line x1="52" y1="122" x2="112" y2="212" stroke="#9aa7b8"/>
+
+              <circle cx="34" cy="236" r="13" fill="#172033"/>
+              <path d="M18 261 Q34 246 50 261" fill="none" stroke="#172033" stroke-width="3" stroke-linecap="round"/>
+              <text x="34" y="286" text-anchor="middle" font-size="11" font-weight="700" fill="#172033">Partner</text>
+              <line x1="52" y1="232" x2="112" y2="262" stroke="#9aa7b8"/>
+
+              <circle cx="34" cy="306" r="13" fill="#172033"/>
+              <path d="M18 331 Q34 316 50 331" fill="none" stroke="#172033" stroke-width="3" stroke-linecap="round"/>
+              <text x="34" y="356" text-anchor="middle" font-size="11" font-weight="700" fill="#172033">Organizer</text>
+              <line x1="52" y1="306" x2="112" y2="312" stroke="#9aa7b8"/>
+
+              <circle cx="34" cy="352" r="13" fill="#172033"/>
+              <path d="M18 377 Q34 362 50 377" fill="none" stroke="#172033" stroke-width="3" stroke-linecap="round"/>
+              <text x="34" y="402" text-anchor="middle" font-size="11" font-weight="700" fill="#172033">Admin</text>
+              <line x1="52" y1="356" x2="112" y2="362" stroke="#9aa7b8"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+      <span class="slide-number">02 / 05</span>
+    </section>
+
+    <!-- SLIDE 3 -->
+    <section class="slide" aria-labelledby="slide3-title">
+      <div class="slide-top">
+        <p class="eyebrow">03 · Tech stack · repository scan</p>
+        <h2 id="slide3-title">Modern mobile stack with automated audit checks</h2>
+      </div>
+
+      <div class="slide-body">
+        <div class="tech-grid">
+          <div class="tech-card">
+            <strong>Frontend</strong>
+            <ul>
+              <li>Expo SDK 58 / React Native 0.88</li>
+              <li>Expo Router + TypeScript 6</li>
+              <li>MapLibre + OpenFreeMap</li>
+              <li>tweetnacl E2EE crypto</li>
+            </ul>
+          </div>
+          <div class="tech-card">
+            <strong>Backend</strong>
+            <ul>
+              <li>Node.js 20 + Express 5</li>
+              <li>Mongoose 9 / MongoDB Atlas</li>
+              <li>JWT + bcrypt</li>
+              <li>Socket.io / Firebase Admin</li>
+            </ul>
+          </div>
+          <div class="tech-card">
+            <strong>Data &amp; streaming</strong>
+            <ul>
+              <li>Kafka 4.4 KRaft + Docker Compose</li>
+              <li>PySpark Structured Streaming</li>
+              <li>H3 GPS heatmap batch job</li>
+              <li>MongoDB transactions</li>
+            </ul>
+          </div>
+          <div class="tech-card">
+            <strong>Storage &amp; delivery</strong>
+            <ul>
+              <li>Cloudflare R2 presigned PUT</li>
+              <li>Local upload fallback</li>
+              <li>FCM push notifications</li>
+              <li>Expo EAS + Android build</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="audit-layout">
+          <div class="audit-box">
+            <h3>Vulnerability &amp; data-leakage scan <span class="badge warn">2026-12-15</span></h3>
+            <div class="audit-row">
+              <b>Backend audit</b>
+              <span><span class="badge ok">0 vulnerabilities</span> <code>npm audit --omit=dev</code> — 191 production dependencies, 0 low/moderate/high/critical.</span>
+            </div>
+            <div class="audit-row">
+              <b>Frontend audit</b>
+              <span><span class="badge high">10 advisories</span> 2 high, 8 moderate, 0 critical. Main findings: <code>ws</code> via <code>engine.io-client</code>; <code>minimatch</code> via Expo; <code>css-what</code> via <code>react-native-svg</code>.</span>
+            </div>
+            <div class="audit-row">
+              <b>Remediation</b>
+              <span>Upgrade transitive packages or apply overrides; automated npm audit fix may propose breaking Expo SDK downgrades, so schedule a controlled dependency update.</span>
+            </div>
+            <div class="audit-row">
+              <b>Secrets check</b>
+              <span><span class="badge ok">No secrets found</span> No tracked <code>.env</code>/<code>*.env</code>, PEM/keys or service-account JSON. <code>backend/atlas-credentials.env</code> and <code>chat.json</code> are gitignored.</span>
+            </div>
+            <div class="audit-row">
+              <b>Tracked exposure</b>
+              <span><span class="badge warn">Review</span> <code>frontend/google-services.json</code> is tracked (Firebase client config + client API key) — restrict the key by package/SHA and keep server credentials out of the repo. <code>app.json</code> declares <code>RECORD_AUDIO</code> although camera recording is disabled — remove if unused.</span>
+            </div>
+          </div>
+
+          <div class="erd-box">
+            <h3>Database schema · conceptual ER diagram</h3>
+            <svg viewBox="0 0 560 310" role="img" aria-label="Conceptual entity relationship diagram">
+              <defs>
+                <marker id="arr2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L6,3 L0,6 Z" fill="#718096"/>
+                </marker>
+              </defs>
+              <rect x="8" y="108" width="118" height="64" rx="12" fill="#edf4ff" stroke="#396ee8"/>
+              <text x="67" y="133" text-anchor="middle" font-size="14" font-weight="700" fill="#172033">User</text>
+              <text x="67" y="151" text-anchor="middle" font-size="10.5" fill="#5d6a7d">role · profile</text>
+
+              <rect x="176" y="20" width="128" height="60" rx="12" fill="#fff0f3" stroke="#f0445b"/>
+              <text x="240" y="44" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">Activity</text>
+              <text x="240" y="61" text-anchor="middle" font-size="10.5" fill="#5d6a7d">route · splits · status</text>
+
+              <rect x="176" y="108" width="128" height="60" rx="12" fill="#eaf8f1" stroke="#19875d"/>
+              <text x="240" y="132" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">PointLedger</text>
+              <text x="240" y="149" text-anchor="middle" font-size="10.5" fill="#5d6a7d">delta · hash chain</text>
+
+              <rect x="176" y="196" width="128" height="60" rx="12" fill="#f2eeff" stroke="#7153dd"/>
+              <text x="240" y="220" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">Product</text>
+              <text x="240" y="237" text-anchor="middle" font-size="10.5" fill="#5d6a7d">points · stock</text>
+
+              <rect x="362" y="120" width="128" height="60" rx="12" fill="#fff6e6" stroke="#b66a00"/>
+              <text x="426" y="144" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">Redemption</text>
+              <text x="426" y="161" text-anchor="middle" font-size="10.5" fill="#5d6a7d">voucher · idempotency</text>
+
+              <rect x="362" y="20" width="128" height="60" rx="12" fill="#edf4ff" stroke="#396ee8"/>
+              <text x="426" y="44" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">Organization</text>
+              <text x="426" y="61" text-anchor="middle" font-size="10.5" fill="#5d6a7d">club · members · roles</text>
+
+              <rect x="362" y="212" width="128" height="60" rx="12" fill="#eaf8f1" stroke="#19875d"/>
+              <text x="426" y="236" text-anchor="middle" font-size="13.5" font-weight="700" fill="#172033">Event</text>
+              <text x="426" y="253" text-anchor="middle" font-size="10.5" fill="#5d6a7d">participants · check-in</text>
+
+              <rect x="208" y="278" width="112" height="26" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+              <text x="264" y="295" text-anchor="middle" font-size="10.5" fill="#5d6a7d">Chat · Message</text>
+
+              <rect x="430" y="278" width="112" height="26" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+              <text x="486" y="295" text-anchor="middle" font-size="10.5" fill="#5d6a7d">Badge · UserBadge</text>
+
+              <line x1="126" y1="126" x2="174" y2="52" stroke="#718096" marker-end="url(#arr2)"/>
+              <line x1="126" y1="140" x2="174" y2="138" stroke="#718096" marker-end="url(#arr2)"/>
+              <line x1="126" y1="154" x2="174" y2="220" stroke="#718096" marker-end="url(#arr2)"/>
+              <line x1="306" y1="224" x2="360" y2="156" stroke="#718096" marker-end="url(#arr2)"/>
+              <line x1="126" y1="114" x2="360" y2="52" stroke="#718096" marker-end="url(#arr2)"/>
+              <line x1="126" y1="160" x2="360" y2="232" stroke="#718096" marker-end="url(#arr2)"/>
+              <text x="145" y="85" font-size="9.5" fill="#718096">owns</text>
+              <text x="146" y="153" font-size="9.5" fill="#718096">posts</text>
+              <text x="315" y="192" font-size="9.5" fill="#718096">redeems</text>
+            </svg>
+            <p style="font-size:11.5px;margin-top:4px">16 collections · 31 relationships · reference-based MongoDB schema; source: <code>documents/erd.md</code></p>
+          </div>
+        </div>
+      </div>
+      <span class="slide-number">03 / 05</span>
+    </section>
+
+    <!-- SLIDE 4 -->
+    <section class="slide" aria-labelledby="slide4-title">
+      <div class="slide-top">
+        <p class="eyebrow">04 · Testing &amp; verification</p>
+        <h2 id="slide4-title">Existing test suite, quality gates and next steps</h2>
+      </div>
+
+      <div class="slide-body">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:17%">Test type</th>
+              <th style="width:31%">Command</th>
+              <th>What it verifies</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Redemption E2E</strong></td>
+              <td><code>node scripts/check-redemption-flow.js</code></td>
+              <td>Idempotent replay, out-of-stock 409, stock never negative, 5-way and same-key concurrency, balance and ledger-chain consistency.</td>
+            </tr>
+            <tr>
+              <td><strong>Kafka smoke test</strong></td>
+              <td><code>python scripts/kafka-smoke-test.py</code></td>
+              <td>PySpark Structured Streaming reads <code>run-events</code>, prints partition offsets and aggregates, exits non-zero on failure.</td>
+            </tr>
+            <tr>
+              <td><strong>Spark processor</strong></td>
+              <td><code>spark/run_processor.py --once</code></td>
+              <td>Drains available run events through anti-cheat, points and MongoDB persistence, then exits for deterministic testing.</td>
+            </tr>
+            <tr>
+              <td><strong>Frontend gates</strong></td>
+              <td><code>npx tsc --noEmit</code><br><code>npx expo lint</code></td>
+              <td>TypeScript type safety and Expo ESLint rules; both are required quality gates before completion.</td>
+            </tr>
+            <tr>
+              <td><strong>Heatmap verification</strong></td>
+              <td><code>node scripts/seed-heatmap-data.js</code></td>
+              <td>Creates three dummy runners so the H3 heatmap passes its minimum-user privacy filter; <code>--clean</code> removes them.</td>
+            </tr>
+            <tr>
+              <td><strong>Manual E2E</strong></td>
+              <td>Expo web / device build</td>
+              <td>Run tracking, maps, feed, chat, club/event flows, admin moderation and organizer QR check-in.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="test-bottom">
+          <div class="callout">
+            <h3>Current gap — stated honestly</h3>
+            <p>The repository does <strong>not</strong> yet contain a formal unit or HTTP integration test suite (no Jest/Supertest files). Verification relies on the redemption harness, streaming smoke checks and manual browser/device testing.</p>
+          </div>
+          <div class="callout">
+            <h3>Recommended next testing layer</h3>
+            <ul>
+              <li>Add Jest + Supertest API tests with an in-memory MongoDB or dedicated test database.</li>
+              <li>Unit-test pure functions: <code>computeRunVerdict</code>, <code>antiCheat</code>, <code>hashChain</code>, <code>weekStats</code>.</li>
+              <li>Run <code>tsc</code>, <code>expo lint</code>, backend tests and <code>npm audit</code> in CI on every pull request.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <span class="slide-number">04 / 05</span>
+    </section>
+
+    <!-- SLIDE 5 -->
+    <section class="slide" aria-labelledby="slide5-title">
+      <div class="slide-top">
+        <p class="eyebrow">05 · Security &amp; technology rationale</p>
+        <h2 id="slide5-title">Trustworthy by design — and why this stack fits</h2>
+      </div>
+
+      <div class="slide-body">
+        <div class="security-layout">
+          <div class="security-card">
+            <h3>Security controls implemented</h3>
+            <ul>
+              <li><strong>Authentication &amp; access:</strong> JWT with three roles, server-side role checks in routes and frontend route guards; banned users are blocked; passwords are bcrypt-hashed and stripped from JSON responses.</li>
+              <li><strong>Points integrity:</strong> anti-cheat rejects impossible pace (&lt;2.8 min/km) at submission and re-checks in the processor; append-only SHA-256 hash-chained <code>PointLedger</code> verified by <code>GET /api/ledger/verify</code>.</li>
+              <li><strong>Reward safety:</strong> redemptions execute in a MongoDB transaction with a client idempotency key, retry on write conflicts and never allow negative stock or double debit.</li>
+              <li><strong>Messaging privacy:</strong> E2EE chat with X25519 + XSalsa20-Poly1305; keys generated on device, group content keys wrapped per participant, server stores ciphertext only; 60-digit safety number for verification.</li>
+              <li><strong>Data minimisation:</strong> route geometry is omitted from feed/list payloads and fetched on demand; H3 heatmap cells require at least 3 users; MapLibre + OpenFreeMap avoids a Google Maps SDK and API key.</li>
+              <li><strong>Uploads &amp; blast radius:</strong> presigned Cloudflare R2 PUTs, local upload folder gitignored, dependencies audited; tracked Firebase client config still needs API-key restriction.</li>
+            </ul>
+          </div>
+
+          <div class="security-card">
+            <h3>Why these technologies</h3>
+            <ul>
+              <li><strong>Expo + React Native:</strong> one TypeScript codebase for Android, iOS and web, with native access to GPS, camera, secure storage and notifications.</li>
+              <li><strong>Express + Mongoose:</strong> lightweight REST API with clear middleware for JWT, roles and validation; Mongoose schemas model the 16 collections and indexes cleanly.</li>
+              <li><strong>MongoDB Atlas:</strong> flexible document model suits GPS routes, splits, reactions and chat metadata; replica set enables multi-document redemption transactions.</li>
+              <li><strong>Kafka + PySpark:</strong> decouples run ingestion from hash-chain writes, absorbs traffic spikes and enables batch H3 heatmap analytics; Kafka also gives replay and at-least-once processing.</li>
+              <li><strong>Socket.io + FCM:</strong> instant in-app updates while online, reliable push notifications when the app is closed.</li>
+              <li><strong>MapLibre + OpenFreeMap:</strong> privacy-friendly, no per-request billing or Google SDK; keeps maps free and consistent across platforms.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="sequence-panel">
+          <div class="diagram-title">
+            <strong>UML sequence diagram · asynchronous run submission and points award</strong>
+            <span>202 response; verifier prevents duplicate awards</span>
+          </div>
+          <svg viewBox="0 0 1120 154" role="img" aria-label="Sequence diagram for run submission">
+            <defs>
+              <marker id="arr3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L6,3 L0,6 Z" fill="#f0445b"/>
+              </marker>
+            </defs>
+
+            <rect x="16" y="12" width="140" height="34" rx="10" fill="#fff0f3" stroke="#f0445b"/>
+            <text x="86" y="33" text-anchor="middle" font-size="12.5" font-weight="700" fill="#172033">Runner app</text>
+            <line x1="86" y1="46" x2="86" y2="146" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+
+            <rect x="254" y="12" width="140" height="34" rx="10" fill="#edf4ff" stroke="#396ee8"/>
+            <text x="324" y="33" text-anchor="middle" font-size="12.5" font-weight="700" fill="#172033">Express API</text>
+            <line x1="324" y1="46" x2="324" y2="146" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+
+            <rect x="492" y="12" width="118" height="34" rx="10" fill="#f2eeff" stroke="#7153dd"/>
+            <text x="551" y="33" text-anchor="middle" font-size="12.5" font-weight="700" fill="#172033">Kafka</text>
+            <line x1="551" y1="46" x2="551" y2="146" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+
+            <rect x="718" y="12" width="142" height="34" rx="10" fill="#fff6e6" stroke="#b66a00"/>
+            <text x="789" y="33" text-anchor="middle" font-size="12.5" font-weight="700" fill="#172033">PySpark / processor</text>
+            <line x1="789" y1="46" x2="789" y2="146" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+
+            <rect x="958" y="12" width="146" height="34" rx="10" fill="#eaf8f1" stroke="#19875d"/>
+            <text x="1031" y="33" text-anchor="middle" font-size="12.5" font-weight="700" fill="#172033">MongoDB + ledger</text>
+            <line x1="1031" y1="46" x2="1031" y2="146" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+
+            <text x="205" y="68" text-anchor="middle" font-size="10.5" fill="#5d6a7d">POST run</text>
+            <line x1="86" y1="74" x2="320" y2="74" stroke="#f0445b" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+            <text x="322" y="92" text-anchor="middle" font-size="10.5" fill="#5d6a7d">202 pending + publish</text>
+            <line x1="324" y1="98" x2="547" y2="98" stroke="#f0445b" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+            <text x="662" y="114" text-anchor="middle" font-size="10.5" fill="#5d6a7d">anti-cheat + points</text>
+            <line x1="551" y1="118" x2="785" y2="118" stroke="#f0445b" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+            <text x="902" y="134" text-anchor="middle" font-size="10.5" fill="#5d6a7d">claim once + append ledger</text>
+            <line x1="789" y1="138" x2="1027" y2="138" stroke="#f0445b" stroke-width="1.5" marker-end="url(#arr3)"/>
+            <text x="86" y="118" text-anchor="middle" font-size="9.5" fill="#718096">poll status</text>
+            <line x1="86" y1="123" x2="320" y2="123" stroke="#9aa7b8" stroke-dasharray="3 3" marker-end="url(#arr3)"/>
+          </svg>
+        </div>
+      </div>
+      <span class="slide-number">05 / 05</span>
+    </section>
+  </main>
+</body>
+</html>

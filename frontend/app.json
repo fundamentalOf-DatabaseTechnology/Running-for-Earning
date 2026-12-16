@@ -16,6 +16,11 @@
     "android": {
       "package": "com.prabesh.runningforearning",
       "googleServicesFile": "./google-services.json",
+      "config": {
+        "googleMaps": {
+          "apiKey": "REPLACE_WITH_YOUR_ANDROID_MAPS_API_KEY"
+        }
+      },
       "adaptiveIcon": {
         "backgroundColor": "#4f7df9",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -78,7 +83,19 @@
           "color": "#4f7df9"
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-status-bar",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false,
+            "usesCleartextTraffic": true,
+            "extraProguardRules": "-keep class androidx.work.** { *; }\n-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class androidx.room.RoomDatabase_Impl { *; }\n-keepclassmembers class * extends androidx.room.RoomDatabase { <init>(); }\n-dontwarn androidx.work.**\n-dontwarn androidx.room.paging.**"
+          }
+        }
+      ]
     ],
     "extra": {
       "router": {

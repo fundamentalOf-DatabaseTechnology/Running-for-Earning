@@ -1,3 +1,8 @@
+// Must stay the first import: tweetnacl picks its PRNG when it is evaluated, so
+// the polyfill has to be installed before that happens or it throws 'no PRNG'
+// on device. See cryptoPolyfill.ts.
+import '@/lib/cryptoPolyfill';
+
 import nacl from 'tweetnacl';
 import { decodeBase64, decodeUTF8, encodeBase64, encodeUTF8 } from 'tweetnacl-util';
 

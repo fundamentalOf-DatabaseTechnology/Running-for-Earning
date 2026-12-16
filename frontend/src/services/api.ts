@@ -9,7 +9,7 @@ import { Platform } from 'react-native';
  *   LAN IP when the app is loaded over Wi-Fi, so no edit is needed when the
  *   network changes.
  */
-const LAN_IP_FALLBACK = '192.168.130.238';
+const LAN_IP_FALLBACK = '100.113.198.65';
 
 function resolveApiHost(): string {
   if (typeof window !== 'undefined' && window.location?.hostname) {

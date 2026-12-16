@@ -1,15 +1,8 @@
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
-import {
-  AndroidImportance,
-  getExpoPushTokenAsync,
-  getPermissionsAsync,
-  requestPermissionsAsync,
-  setNotificationChannelAsync,
-  setNotificationHandler,
-} from 'expo-notifications';
 import { Platform } from 'react-native';
 
+import { getNotifications } from '@/lib/notifications';
 import { registerDeviceToken } from '@/services/api';
 
 /**
@@ -33,7 +26,10 @@ const projectId = (): string | undefined => {
 
 /** Foreground presentation: show the banner even while the app is open. */
 export function configureNotificationHandler(): void {
-  setNotificationHandler({
+  const Notifications = getNotifications();
+  if (!Notifications) return;
+
+  Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
       shouldShowList: true,
@@ -65,11 +61,16 @@ async function resolveToken(): Promise<PushRegistration> {
     return { status: 'unsupported', reason: 'simulator' };
   }
 
-  const existing = await getPermissionsAsync();
+  const Notifications = getNotifications();
+  if (!Notifications) {
+    return { status: 'unsupported', reason: 'notifications-module' };
+  }
+
+  const existing = await Notifications.getPermissionsAsync();
   let granted = existing.granted;
 
   if (!granted && existing.canAskAgain) {
-    const requested = await requestPermissionsAsync();
+    const requested = await Notifications.requestPermissionsAsync();
     granted = requested.granted;
   }
 
@@ -84,14 +85,14 @@ async function resolveToken(): Promise<PushRegistration> {
 
   // Android needs a channel before the first notification can be displayed.
   if (Platform.OS === 'android') {
-    await setNotificationChannelAsync('default', {
+    await Notifications.setNotificationChannelAsync('default', {
       name: 'Default',
-      importance: AndroidImportance.DEFAULT,
+      importance: Notifications.AndroidImportance.DEFAULT,
       lightColor: '#4f7df9',
     });
   }
 
-  const { data } = await getExpoPushTokenAsync({ projectId: id });
+  const { data } = await Notifications.getExpoPushTokenAsync({ projectId: id });
   return { status: 'registered', token: data };
 }
 

@@ -1,4 +1,3 @@
-import * as Notifications from 'expo-notifications';
 import {
   createContext,
   useCallback,
@@ -13,6 +12,7 @@ import { Platform } from 'react-native';
 
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
+import { getNotifications } from '@/lib/notifications';
 import {
   configureNotificationHandler,
   registerForPushNotifications,
@@ -135,6 +135,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   // A push that arrives while the app is open also refreshes the list.
   useEffect(() => {
     if (!isAuthenticated || Platform.OS === 'web') return undefined;
+
+    const Notifications = getNotifications();
+    if (!Notifications) return undefined;
 
     const subscription = Notifications.addNotificationReceivedListener(() => {
       refresh().catch(() => {});

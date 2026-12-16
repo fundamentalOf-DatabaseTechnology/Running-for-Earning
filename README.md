@@ -340,7 +340,7 @@ rebuilds their ledger, so the balance always matches the runs shown.
 | `npm run processor` | Run the dev run-processor (`run-events` → points → `run-processed`) |
 | `npm run seed` | Demo partner, runner and product catalogue |
 | `node scripts/seed-user-data.js <email> <password>` | Fill one runner with demo runs, feed activity, club and event |
-| `node scripts/seed-heatmap-data.js` | Create 3 dummy runners whose runs overlap, so the heatmap passes its 3-runner privacy filter (`--clean` removes them) |
+| `node scripts/seed-heatmap-data.js` | Create 12 dummy runners across 4 German cities (Berlin, Hamburg, Munich, Cologne) who follow each other and share loops, so the heatmap passes its 3-runner privacy filter (`--clean` removes the runs) |
 | `node scripts/check-redemption-flow.js` | End-to-end check: idempotent replay, stock limits, concurrency, ledger chain |
 | `node scripts/migrate-legacy-points.js` | One-off: legacy `User.points` → `PointLedger` |
 | `node scripts/backfill-redemptions.js` | One-off: voucher codes + idempotency keys on old redemptions |
@@ -558,6 +558,10 @@ frontend/
   concurrent attempts retry on write conflicts.
 - **Route data stays out of lists** — feed and recent-run payloads omit
   `routeGeoJSON`; the map fetches `/api/activities/:id/route` on demand.
+- **Maps use `react-native-maps` (Google Maps on Android).** The route, event
+  pin and heatmap components need a Google Maps API key — set
+  `GOOGLE_MAPS_API_KEY` at build time (see `workspace.md`), otherwise every map
+  renders blank. The browser build uses SVG previews instead.
 - **Role entry points**: `runner → /(tabs)`, `third_party → /third-party-home`,
   `admin → /admin-home`, enforced by `Stack.Protected` plus guards in each layout.
 - **Runs are processed asynchronously.** `POST /api/activities` answers 202 and

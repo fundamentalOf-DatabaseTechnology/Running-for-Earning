@@ -148,6 +148,200 @@ npx tsc --noEmit
 npx expo lint
 ```
 
+Before any native/EAS build, also run `npx expo-doctor` — it is the only check
+that catches native packages drifting from what the installed SDK expects, and a
+JS/native version mismatch is the classic "fine in dev, crashes in production".
+
+### Android native config that a web-only workflow hides
+
+Three things only break on a device, so they never show up in `expo start --web`
+or in the type checker:
+
+| Requirement | Why it bites |
+| --- | --- |
+| Maps library (`react-native-maps`) + Google Maps API key | On Android `MapView` **is** the Google Maps SDK, so the build needs a real key in the manifest or every map renders blank. See *Maps: react-native-maps + Google Maps key* below. |
+| Crypto polyfill (`src/lib/cryptoPolyfill.ts`) | tweetnacl resolves its PRNG **once at module load** (`var crypto = self.crypto; if (crypto && crypto.getRandomValues) … else throw 'no PRNG'`). React Native defines `self` but no `crypto`, so every `nacl.randomBytes()` throws on a device while working perfectly in a browser. The polyfill must be imported *before* `tweetnacl` — it is the first line of `lib/e2ee.ts`. |
+| `expo-system-ui` | `"userInterfaceStyle": "automatic"` is silently ignored on Android without it, so the app stops following the system light/dark setting. Prebuild warns about this. |
+
+**A stale `frontend/android/` is worse than none.** It is gitignored and generated
+by prebuild, so EAS always regenerates it — but a *local* dev build compiles
+whatever is on disk. A native folder created before a config change keeps the old
+manifest and old native versions, and produces exactly the symptoms a config fix
+is supposed to cure. After changing `app.json`, run:
+
+```powershell
+npx expo prebuild --clean -p android
+```
+
+and confirm the result rather than assuming — e.g. that the manifest contains the
+`com.google.android.geo.API_KEY` meta-data with the key you expect.
+
+### Reaching the API from a release build (Tailscale / LAN)
+
+The app resolves its API origin in `services/api.ts`:
+
+```
+EXPO_PUBLIC_API_URL  →  ?  window.location  →  expoConfig.hostUri (dev only)  →  LAN_IP_FALLBACK
+```
+
+`hostUri` **only exists while a dev server is running**, so a release build always
+lands on the hardcoded `LAN_IP_FALLBACK` (currently the Tailscale address
+`100.113.198.65`). That is fine — but `EXPO_PUBLIC_*` values are **inlined at
+build time**, so setting the variable in your shell after building does nothing.
+For a pinned origin, set it where the build runs, e.g. `env` in the EAS profile.
+
+The reason a release build then *still* fails to connect while the dev build
+works is **cleartext HTTP**:
+
+| Build | `android:usesCleartextTraffic` | `http://100.x.y.z:5000` |
+| --- | --- | --- |
+| debug | `true` (Expo's debug manifest) | allowed |
+| release | absent → defaults to **false** (targetSdk ≥ 28) | **blocked** |
+
+Android ≥ 9 rejects plain HTTP with
+`CLEARTEXT communication to 100.113.198.65 not permitted by network security
+policy`, which surfaces in JS as the generic "Network request failed".
+
+Two fixes, in order of preference:
+
+1. **Serve the API over HTTPS on the tailnet** — `tailscale serve --bg 5000`
+   gives a real certificate on `https://<machine>.<tailnet>.ts.net`, then build
+   with `EXPO_PUBLIC_API_URL` set to it. No cleartext exemption needed, and it
+   keeps working from any network on the tailnet.
+2. **Opt in to cleartext** for a private build (what is configured today):
+
+   ```json
+   ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]
+   ```
+
+Even with that, the device must have Tailscale connected, the backend must be
+listening on all interfaces (Express's default), and Windows Firewall must allow
+inbound TCP 5000 — including on the Tailscale adapter.
+
+### Maps: react-native-maps + Google Maps key (Android)
+
+The three map surfaces — `RouteMap.tsx` (routes, live tracking), `EventMap.tsx`
+(event pin) and `HeatmapMap.tsx` (translucent `Circle` discs per H3 cell) — use
+**`react-native-maps`**. On Android its `MapView` *is* the Google Maps SDK, so a
+build needs a Google Maps API key with **Maps SDK for Android** enabled.
+
+The key is wired through `android.config.googleMaps.apiKey`:
+
+- `app.json` carries the placeholder `REPLACE_WITH_YOUR_ANDROID_MAPS_API_KEY`;
+  `react-native-maps`' built-in Expo plugin turns that field into the manifest's
+  `com.google.android.geo.API_KEY` meta-data during prebuild.
+- `app.config.js` layers `GOOGLE_MAPS_API_KEY` from the environment over it, so
+  the real key never has to be committed. For an EAS build, set it where the
+  build runs (`eas env:create` or the profile's `env` block); locally put it in
+  `frontend/.env` or set `$env:GOOGLE_MAPS_API_KEY`.
+
+A placeholder or invalid key does **not** fail the build — it makes every map
+render blank, which is the symptom to look for. Confirm the key reached the
+binary:
+
+```powershell
+Select-String -Path frontend\android\app\src\main\AndroidManifest.xml -Pattern geo.API_KEY
+```
+
+**Restrict the key to the EAS signing certificate, not your debug SHA-1.** In
+Google Cloud the Android key restriction wants the package
+`com.prabesh.runningforearning` plus the SHA-1 of the keystore that signs the
+installed build (`eas credentials` → *Android* → production keystore). A key
+restricted to the local debug SHA-1 works for `expo run:android` and rejects
+every production APK.
+
+`react-native-maps` is a native module: after any map-related change the app must
+be rebuilt (dev client or EAS), and a JS reload cannot pick it up. A binary built
+before a native dependency change fails at import time with errors such as
+`Cannot find native module 'ExpoCrypto'` or
+`TurboModuleRegistry.getEnforcing(...): '…' could not be found` — that means the
+**installed APK is older than the JS bundle**. Uninstall it and install the new
+build; the browser build is unaffected because it uses the `*.web.tsx` SVG
+previews instead of `react-native-maps`.
+
+### `Cannot find native module 'X'` — Expo Go, or a binary older than the JS
+
+Symptom in the Metro log:
+
+```
+ERROR  [Error: Cannot find native module 'ExpoCrypto']
+        ... expo-crypto/build/ExpoCrypto.js:2
+ERROR  [Error: Cannot find native module 'ExpoApplication']
+        ... expo-notifications/build/getExpoPushTokenAsync.js:2
+WARN   Route "./(app)/_layout.tsx" is missing the required default export.
+ERROR  [TypeError: Cannot read property 'ErrorBoundary' of undefined]
+        ... expo-router/build/useScreens.js:181
+```
+
+The `Route … is missing the required default export` lines and the `ErrorBoundary`
+crash are only the cascade: expo-router catches the import error, gets no default
+export, then trips over the missing route object. The real error is the first
+`Cannot find native module` line — a native module the JS needs is not in the
+running binary. Two situations produce it:
+
+1. **Running in Expo Go.** Look a few lines up for
+   `[expo-notifications] Push notifications (remote notifications) are unavailable
+   in Expo Go on Android since SDK 53` / `` `expo-notifications` functionality is
+   not fully supported in Expo Go ``. Those warnings are only emitted when the
+   native `ExpoGo` module exists (`isRunningInExpoGo()`), so they prove the app is
+   running in Expo Go, which ships a fixed set of native modules and cannot run
+   everything this app needs.
+2. **A binary older than the JS bundle** — a development client or APK built
+   before a native package was added (e.g. `expo-crypto`, added for the tweetnacl
+   polyfill).
+
+The fix for both is the same: a fresh native build.
+
+```powershell
+cd frontend
+npx eas-cli@latest build --profile development --platform android   # dev client
+# install the APK on the phone (uninstall an older build first), then
+npx expo start --dev-client
+```
+
+`src/lib/notifications.ts` and `src/lib/cryptoPolyfill.ts` resolve
+`expo-notifications` and `expo-crypto` lazily inside `try/catch`, so a missing
+module degrades the feature instead of white-screening the app: push simply
+reports `unsupported` and encrypted chat is the only thing that fails (with a
+"No secure random number generator" error) when randomness is actually requested.
+
+### Release builds crash on launch: R8 vs WorkManager
+
+Symptom: the **release** APK closes instantly (no UI, no JS error), while the dev
+build runs fine. Logcat shows:
+
+```
+FATAL EXCEPTION: main
+  Unable to get provider androidx.startup.InitializationProvider:
+  Failed to create an instance of class androidx.work.impl.WorkDatabase
+    at androidx.work.WorkManagerInitializer.b(...)
+```
+
+Cause: Expo's Android template ships `android.enableMinifyInReleaseBuilds=true`,
+so R8 minifies release builds. `WorkManagerInitializer` instantiates Room's
+generated `WorkDatabase_Impl` **reflectively by name**, and R8 renames/strips it —
+hence "failed to create an instance". Debug is never minified, which is why the
+app appears healthy in development. The `r8-map-id-…` frames in the stack are the
+tell that minification was applied.
+
+Fix, in `app.json` via `expo-build-properties` (never by editing `android/`, which
+prebuild overwrites):
+
+```json
+["expo-build-properties", {
+  "android": {
+    "enableMinifyInReleaseBuilds": false,
+    "extraProguardRules": "-keep class androidx.work.** { *; }\n-keep class * extends androidx.room.RoomDatabase { *; }"
+  }
+}]
+```
+
+Minification is off because that makes release behave exactly like the debug build
+that is known to work; the keep rules are there so minification can be re-enabled
+later without reintroducing the crash. Verified that both
+`android.enableMinifyInReleaseBuilds=false` and the keep rules land in the
+generated project after `prebuild`.
+
 ### Kafka (streaming pipeline)
 
 Docker Desktop, from the repository root:
@@ -369,6 +563,15 @@ Facts that cost time to learn:
 distinct runners, so a cell never exposes one person's route. `user_count` is
 `approx_count_distinct`; a two-runner cell would need a +50 % HyperLogLog error
 to reach three, so the gate holds — use `countDistinct` for an exact floor.
+
+**Demo data.** `node scripts/seed-heatmap-data.js` (in `backend/`) creates 12
+runners spread over Berlin, Hamburg, Munich and Cologne — three runners per city,
+each city's three sharing the same three loops so their cells pass k-anonymity,
+plus one private loop per runner that the job must drop (it does: every seeded
+cell has `user_count = 3`). The runners also follow each other (all 11/11
+edges). The script is idempotent and `--clean` removes the seeded runs; the
+heatmap only changes after `spark/heatmap_job.py` is re-run, because the cells
+are built by the batch job, not by the API.
 
 **Serving it.** `GET /api/heatmap` reads the collection through
 `models/HeatmapCell.js`. That model sets `collection: 'heatmap_cells'` explicitly,
