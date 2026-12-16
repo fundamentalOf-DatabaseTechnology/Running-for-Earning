@@ -357,6 +357,7 @@ router.get('/stats', async (req, res) => {
         username: activity.userId?.username ?? 'Unknown',
         distanceKm: activity.distanceKm,
         durationMinutes: activity.durationMinutes,
+        activityType: activity.activityType ?? 'run',
         createdAt: activity.createdAt
       })),
       recentRedemptions: recentRedemptions.map((redemption) => ({

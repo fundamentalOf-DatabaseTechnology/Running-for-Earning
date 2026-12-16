@@ -8,7 +8,14 @@ import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { PageFadeIn } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
-import { formatDuration, formatPace, formatRunDate } from '@/lib/format';
+import {
+  formatActivityDistance,
+  formatDuration,
+  formatPace,
+  formatRunDate,
+  formatSprintSeconds,
+  formatSprintSpeed,
+} from '@/lib/format';
 import { ApiError, fetchActivity, fetchActivityRoute, type ActivityDetailData } from '@/services/api';
 
 export default function ActivityDetailScreen() {
@@ -81,14 +88,13 @@ export default function ActivityDetailScreen() {
     );
   }
 
+  const isSprint = activity.activityType === 'sprint';
   const pace =
     activity.averagePace ??
     (activity.distanceKm > 0
       ? formatPace((activity.durationMinutes * 60) / activity.distanceKm)
       : '–');
-
-  // Points are not stored per activity; the app awards 20 per kilometre.
-  const earnedPoints = Math.floor(activity.distanceKm * 20);
+  const earnedPoints = activity.earnedPoints;
 
   return (
     <PageFadeIn>
@@ -116,9 +122,19 @@ export default function ActivityDetailScreen() {
             <Text style={[styles.username, { color: colors.text }]} numberOfLines={1}>
               {activity.username}
             </Text>
-            <Text style={[styles.date, { color: colors.muted }]}>
-              {formatRunDate(activity.createdAt, language)}
-            </Text>
+            <View style={styles.dateRow}>
+              <Text style={[styles.date, { color: colors.muted }]}>
+                {formatRunDate(activity.createdAt, language)}
+              </Text>
+              {isSprint ? (
+                <View style={[styles.sprintBadge, { backgroundColor: colors.accentSoft }]}>
+                  <Ionicons name="flash" size={10} color={colors.accent} />
+                  <Text style={[styles.sprintBadgeText, { color: colors.accent }]}>
+                    {t('activity.types.sprint')}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
           </View>
           <View style={[styles.pointsChip, { backgroundColor: colors.accentSoft }]}>
             <Ionicons name="star" size={13} color={colors.accent} />
@@ -129,26 +145,58 @@ export default function ActivityDetailScreen() {
         <View style={styles.statsRow}>
           <View style={styles.statItem}>
             <Text style={[styles.statValue, { color: colors.text }]}>
-              {activity.distanceKm.toFixed(2)}
+              {formatActivityDistance(activity.distanceKm, isSprint)}
             </Text>
             <Text style={[styles.statLabel, { color: colors.muted }]}>
-              {t('dashboard.units.km')}
+              {isSprint ? t('dashboard.units.m') : t('dashboard.units.km')}
             </Text>
           </View>
           <View style={styles.statItem}>
             <Text style={[styles.statValue, { color: colors.text }]}>
-              {formatDuration(activity.durationMinutes * 60)}
+              {isSprint
+                ? formatSprintSeconds(activity.durationMinutes * 60)
+                : formatDuration(activity.durationMinutes * 60)}
             </Text>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>{t('activity.duration')}</Text>
+            <Text style={[styles.statLabel, { color: colors.muted }]}>
+              {isSprint ? t('dashboard.units.s') : t('activity.duration')}
+            </Text>
           </View>
           <View style={styles.statItem}>
-            <Text style={[styles.statValue, { color: colors.text }]}>{pace}</Text>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>
-              {t('dashboard.units.minPerKm')}
-            </Text>
+            {isSprint ? (
+              <>
+                <Text style={[styles.statValue, { color: colors.text }]}>
+                  {formatSprintSpeed(activity.distanceKm, activity.durationMinutes)}
+                </Text>
+                <Text style={[styles.statLabel, { color: colors.muted }]}>
+                  {t('dashboard.units.kmh')}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={[styles.statValue, { color: colors.text }]}>{pace}</Text>
+                <Text style={[styles.statLabel, { color: colors.muted }]}>
+                  {t('dashboard.units.minPerKm')}
+                </Text>
+              </>
+            )}
           </View>
         </View>
       </View>
+
+      {activity.sprintCapReached ? (
+        <View
+          style={[
+            styles.notice,
+            styles.capNotice,
+            { backgroundColor: colors.cardMuted, borderColor: colors.border },
+          ]}
+        >
+          <Ionicons name="information-circle-outline" size={16} color={colors.muted} />
+          <Text style={[styles.noticeText, { color: colors.muted }]}>
+            {t('activity.sprintCapReached')}
+          </Text>
+        </View>
+      ) : null}
 
       <Text style={[styles.sectionTitle, { color: colors.text }]}>{t('activity.route')}</Text>
 
@@ -176,22 +224,26 @@ export default function ActivityDetailScreen() {
         />
       )}
 
-      <Text style={[styles.sectionTitle, { color: colors.text }]}>{t('activity.splits')}</Text>
+      {!isSprint ? (
+        <>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>{t('activity.splits')}</Text>
 
-      {splits.length === 0 ? (
-        <Text style={[styles.emptyText, { color: colors.muted }]}>{t('activity.noSplits')}</Text>
-      ) : (
-        splits.map((split) => (
-          <View key={split.km} style={[styles.splitRow, { borderBottomColor: colors.border }]}>
-            <Text style={[styles.splitKm, { color: colors.muted }]}>
-              {t('track.km')} {split.km}
-            </Text>
-            <Text style={[styles.splitPace, { color: colors.text }]}>
-              {split.pace} {t('dashboard.units.minPerKm')}
-            </Text>
-          </View>
-        ))
-      )}
+          {splits.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.muted }]}>{t('activity.noSplits')}</Text>
+          ) : (
+            splits.map((split) => (
+              <View key={split.km} style={[styles.splitRow, { borderBottomColor: colors.border }]}>
+                <Text style={[styles.splitKm, { color: colors.muted }]}>
+                  {t('track.km')} {split.km}
+                </Text>
+                <Text style={[styles.splitPace, { color: colors.text }]}>
+                  {split.pace} {t('dashboard.units.minPerKm')}
+                </Text>
+              </View>
+            ))
+          )}
+        </>
+      ) : null}
     </ScrollView>
       </PageFadeIn>
   );
@@ -209,7 +261,17 @@ const styles = StyleSheet.create({
   avatarInitial: { fontSize: 16, fontWeight: '700' },
   headerText: { flex: 1 },
   username: { fontSize: 15, fontWeight: '700' },
-  date: { fontSize: 12, marginTop: 2 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  date: { fontSize: 12 },
+  sprintBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  sprintBadgeText: { fontSize: 10, fontWeight: '700' },
   pointsChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -232,6 +294,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 14,
   },
+  capNotice: { marginTop: 12 },
   noticeText: { flex: 1, fontSize: 13, lineHeight: 18 },
   splitRow: {
     flexDirection: 'row',

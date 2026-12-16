@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import { useAuth } from '@/lib/auth';
-import { getActivityStatus, type RunProcessingStatus } from '@/services/api';
+import { getActivityStatus, type ActivityType, type RunProcessingStatus } from '@/services/api';
 
 /**
  * Tracks runs that have been submitted but not yet settled.
@@ -33,8 +33,11 @@ const MAX_POLL_MS = 30000;
 
 export type RunOutcome = {
   activityId: string;
+  activityType: ActivityType;
   status: RunProcessingStatus;
   earnedPoints: number;
+  /** Completed sprint whose points were suppressed by the daily cap. */
+  capped: boolean;
   rejectionReason: string | null;
 };
 
@@ -106,8 +109,10 @@ export function RunStatusProvider({ children }: { children: ReactNode }) {
             if (SETTLED.includes(result.status)) {
               settled.push({
                 activityId: id,
+                activityType: result.activityType === 'sprint' ? 'sprint' : 'run',
                 status: result.status,
                 earnedPoints: result.earnedPoints ?? 0,
+                capped: Boolean(result.capped),
                 rejectionReason: result.rejectionReason ?? null,
               });
             } else if (tooOld()) {

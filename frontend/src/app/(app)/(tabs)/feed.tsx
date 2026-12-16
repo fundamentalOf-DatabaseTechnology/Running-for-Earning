@@ -17,7 +17,14 @@ import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { PageFadeIn, PressableScale } from '@/components/animations';
 import { useAuth } from '@/lib/auth';
-import { formatDistance, formatDuration, formatPace, getTimeAgo } from '@/lib/format';
+import {
+  formatActivityDistance,
+  formatDuration,
+  formatPace,
+  formatSprintSeconds,
+  formatSprintSpeed,
+  getTimeAgo,
+} from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import {
   fetchFeed,
@@ -334,6 +341,7 @@ function FeedCard({ item, colors, onReact }: FeedCardProps) {
     count: when.count,
   });
 
+  const isSprint = item.activityType === 'sprint';
   const pace =
     item.averagePace ??
     (item.distanceKm > 0
@@ -360,9 +368,19 @@ function FeedCard({ item, colors, onReact }: FeedCardProps) {
           </View>
         )}
         <View style={styles.headerText}>
-          <Text style={[styles.username, { color: colors.text }]} numberOfLines={1}>
-            {item.username}
-          </Text>
+          <View style={styles.nameRow}>
+            <Text style={[styles.username, { color: colors.text }]} numberOfLines={1}>
+              {item.username}
+            </Text>
+            {isSprint ? (
+              <View style={[styles.sprintBadge, { backgroundColor: colors.accentSoft }]}>
+                <Ionicons name="flash" size={10} color={colors.accent} />
+                <Text style={[styles.sprintBadgeText, { color: colors.accent }]}>
+                  {t('activity.types.sprint')}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <Text style={[styles.timeAgo, { color: colors.muted }]}>{timeAgo}</Text>
         </View>
       </Pressable>
@@ -375,15 +393,20 @@ function FeedCard({ item, colors, onReact }: FeedCardProps) {
       >
         <View style={styles.statsRow}>
           <Text style={[styles.statValue, { color: colors.text }]}>
-            {formatDistance(item.distanceKm)} {t('dashboard.units.km')}
+            {formatActivityDistance(item.distanceKm, isSprint)}{' '}
+            {isSprint ? t('dashboard.units.m') : t('dashboard.units.km')}
           </Text>
           <Text style={[styles.statDot, { color: colors.muted }]}>·</Text>
           <Text style={[styles.statText, { color: colors.muted }]}>
-            {formatDuration(item.durationMinutes * 60)}
+            {isSprint
+              ? `${formatSprintSeconds(item.durationMinutes * 60)} ${t('dashboard.units.s')}`
+              : formatDuration(item.durationMinutes * 60)}
           </Text>
           <Text style={[styles.statDot, { color: colors.muted }]}>·</Text>
           <Text style={[styles.statText, { color: colors.muted }]}>
-            {pace} {t('dashboard.units.minPerKm')}
+            {isSprint
+              ? `${formatSprintSpeed(item.distanceKm, item.durationMinutes)} ${t('dashboard.units.kmh')}`
+              : `${pace} ${t('dashboard.units.minPerKm')}`}
           </Text>
         </View>
       </Pressable>
@@ -454,7 +477,17 @@ const styles = StyleSheet.create({
   avatarPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   avatarInitial: { fontSize: 16, fontWeight: '700' },
   headerText: { flex: 1 },
-  username: { fontSize: 15, fontWeight: '700' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  username: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  sprintBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  sprintBadgeText: { fontSize: 10, fontWeight: '700' },
   timeAgo: { fontSize: 12, marginTop: 2 },
   statsRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
   statValue: { fontSize: 16, fontWeight: '700' },

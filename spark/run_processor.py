@@ -47,13 +47,29 @@ BACKEND_ENV = REPO_ROOT / "backend" / ".env"
 
 GENESIS_HASH = "0" * 64
 POINTS_PER_KM = 20
-MIN_PACE_MIN_PER_KM = 2.8
+# Sprints (< 1 km) earn a flat award subject to a per-UTC-day cap. Normal runs
+# (>= 1 km) stay 20 pts/km with no cap. The type is derived from distance.
+SPRINT_MAX_DISTANCE_KM = 1.0
+SPRINT_POINTS = 5
+SPRINT_DAILY_CAP = 5
+# (max distance km, fastest humanly possible average pace min/km). Mirrors
+# backend/utils/antiCheat.js PACE_TIERS — keep the two in sync.
+PACE_TIERS = (
+    (0.2, 1.55),
+    (0.4, 1.75),
+    (0.8, 2.0),
+    (1.5, 2.2),
+    (5.0, 2.55),
+    (float("inf"), 2.8),
+)
+MIN_PACE_MIN_PER_KM = 2.8  # sustained-run floor (> 5 km)
 
 # Mongoose pluralises the model names: Activity -> activities,
 # PointLedger -> pointledgers, User -> users.
 ACTIVITIES = "activities"
 POINT_LEDGER = "pointledgers"
 USERS = "users"
+SPRINT_QUOTAS = "sprint_quotas"
 
 # `durationMinutes` is a double, not an int: the app sends fractional minutes
 # (a 75-second run is 1.25 min) so that real short runs are not rounded up into
@@ -132,6 +148,10 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def utc_day_key() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
 # ---------------------------------------------------------------------------
 # MongoDB side of foreachBatch
 # ---------------------------------------------------------------------------
@@ -139,13 +159,18 @@ class MongoWriter:
     """Holds one MongoClient for the life of the stream (foreachBatch runs on the driver)."""
 
     def __init__(self, uri: str, database: str) -> None:
-        from pymongo import MongoClient, DESCENDING
+        from pymongo import ASCENDING, MongoClient, DESCENDING
 
         self._client = MongoClient(uri, appname="running-for-earning-spark-processor")
         self.db = self._client[database]
         self.activities = self.db[ACTIVITIES]
         self.ledger = self.db[POINT_LEDGER]
         self.users = self.db[USERS]
+        self.sprint_quotas = self.db[SPRINT_QUOTAS]
+        # Idempotent; guarded inserts below rely on this unique index.
+        self.sprint_quotas.create_index(
+            [("userId", ASCENDING), ("day", ASCENDING)], unique=True
+        )
         self._ledger_sort = [("createdAt", DESCENDING), ("_id", DESCENDING)]
 
     def close(self) -> None:
@@ -163,6 +188,38 @@ class MongoWriter:
         return self.activities.find_one_and_update(
             {"_id": activity_id, "status": "pending"},
             {"$set": {"status": "processing"}},
+        )
+
+    # -- sprint quota ------------------------------------------------------
+    def reserve_sprint_slot(self, user_id, day: str) -> bool:
+        """
+        Atomically claim one of the runner's SPRINT_DAILY_CAP sprint awards for
+        the UTC day. Mirrors reserveSprintSlot() in backend/utils/runProcessing.js.
+        """
+        from pymongo import ReturnDocument
+        from pymongo.errors import DuplicateKeyError
+
+        try:
+            self.sprint_quotas.update_one(
+                {"userId": user_id, "day": day},
+                {"$setOnInsert": {"count": 0}},
+                upsert=True,
+            )
+        except DuplicateKeyError:
+            # Concurrent first insert of the day — the row exists now.
+            pass
+
+        reserved = self.sprint_quotas.find_one_and_update(
+            {"userId": user_id, "day": day, "count": {"$lt": SPRINT_DAILY_CAP}},
+            {"$inc": {"count": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+        return reserved is not None
+
+    def release_sprint_slot(self, user_id, day: str) -> None:
+        self.sprint_quotas.update_one(
+            {"userId": user_id, "day": day, "count": {"$gt": 0}},
+            {"$inc": {"count": -1}},
         )
 
     # -- ledger ------------------------------------------------------------
@@ -224,7 +281,14 @@ class MongoWriter:
         )
 
     # -- final state -------------------------------------------------------
-    def settle(self, activity_id, status: str, earned_points: int, reason: str | None) -> None:
+    def settle(
+        self,
+        activity_id,
+        status: str,
+        earned_points: int,
+        reason: str | None,
+        cap_reached: bool = False,
+    ) -> None:
         self.activities.update_one(
             {"_id": activity_id},
             {
@@ -233,6 +297,7 @@ class MongoWriter:
                     "earnedPoints": int(earned_points),
                     "processedAt": datetime.now(timezone.utc).replace(tzinfo=None),
                     "rejectionReason": reason,
+                    "sprintCapReached": bool(cap_reached),
                 }
             },
         )
@@ -278,6 +343,12 @@ def build_verdict_frame(source):
         ),
     )
 
+    # Distance-tiered pace floor: sprints may legitimately average faster than
+    # the sustained-run floor of 2.8 min/km. Mirrors antiCheat.js PACE_TIERS.
+    min_pace = F.lit(MIN_PACE_MIN_PER_KM)
+    for max_km, floor in reversed(PACE_TIERS[:-1]):
+        min_pace = F.when(F.col("distanceKm") <= F.lit(max_km), F.lit(floor)).otherwise(min_pace)
+
     with_reason = with_pace.withColumn(
         "rejectionReason",
         F.when(
@@ -286,7 +357,7 @@ def build_verdict_frame(source):
             | (F.col("distanceKm") <= 0)
             | (F.col("durationMinutes") <= 0),
             F.lit(REASON_INVALID),
-        ).when(F.col("pace") < F.lit(MIN_PACE_MIN_PER_KM), F.lit(REASON_TOO_FAST)),
+        ).when(F.col("pace") < (min_pace - F.lit(1e-9)), F.lit(REASON_TOO_FAST)),
     )
 
     return (
@@ -302,7 +373,10 @@ def build_verdict_frame(source):
             "earnedPoints",
             F.when(
                 F.col("verdict") == F.lit("approved"),
-                F.floor(F.col("distanceKm") * F.lit(POINTS_PER_KM)),
+                F.when(
+                    F.col("distanceKm") < F.lit(SPRINT_MAX_DISTANCE_KM),
+                    F.lit(SPRINT_POINTS),
+                ).otherwise(F.floor(F.col("distanceKm") * F.lit(POINTS_PER_KM))),
             )
             .otherwise(F.lit(0))
             .cast("int"),
@@ -323,10 +397,13 @@ def make_batch_handler(writer: MongoWriter, log=print):
         rejected = 0
         skipped = 0
         failed = 0
+        capped = 0
 
         for row in rows:
             activity_id = _as_object_id(row["activityId"])
             user_id = _as_object_id(row["userId"])
+            quota_day = None
+            quota_reserved = False
 
             if activity_id is None or user_id is None:
                 skipped += 1
@@ -347,20 +424,45 @@ def make_batch_handler(writer: MongoWriter, log=print):
                     log(f"batch {batch_id}: run {activity_id} rejected ({row['rejectionReason']})")
                     continue
 
+                distance_km = float(claimed.get("distanceKm") or 0)
+                is_sprint = distance_km < SPRINT_MAX_DISTANCE_KM
+                points = int(row["earnedPoints"])
+
+                if is_sprint:
+                    # Flat award, capped per UTC day; mirrors applyRunVerdict().
+                    points = SPRINT_POINTS
+                    quota_day = utc_day_key()
+                    quota_reserved = writer.reserve_sprint_slot(user_id, quota_day)
+
+                    if not quota_reserved:
+                        writer.add_stats(
+                            user_id, claimed["distanceKm"], claimed["durationMinutes"]
+                        )
+                        writer.settle(activity_id, "completed", 0, None, cap_reached=True)
+                        capped += 1
+                        log(
+                            f"batch {batch_id}: sprint {activity_id} capped "
+                            f"(daily cap reached, +0 points)"
+                        )
+                        continue
+
                 # Order matters: the ledger row is the authoritative record of
                 # points, so it is written before the activity is marked done.
-                writer.append_ledger_entry(
-                    user_id, int(row["earnedPoints"]), "run_earned", _now_ms()
-                )
+                writer.append_ledger_entry(user_id, points, "run_earned", _now_ms())
                 writer.add_stats(user_id, claimed["distanceKm"], claimed["durationMinutes"])
-                writer.settle(activity_id, "completed", int(row["earnedPoints"]), None)
+                writer.settle(activity_id, "completed", points, None)
                 approved += 1
                 log(
                     f"batch {batch_id}: run {activity_id} completed "
-                    f"(+{int(row['earnedPoints'])} points)"
+                    f"(+{points} points)"
                 )
 
             except Exception as exc:  # noqa: BLE001 - one bad row must not kill the stream
+                if quota_reserved and quota_day:
+                    try:
+                        writer.release_sprint_slot(user_id, quota_day)
+                    except Exception:  # noqa: BLE001
+                        pass
                 failed += 1
                 log(f"batch {batch_id}: run {activity_id} failed: {type(exc).__name__}: {exc}")
                 try:
@@ -370,7 +472,7 @@ def make_batch_handler(writer: MongoWriter, log=print):
 
         log(
             f"batch {batch_id}: rows={len(rows)} approved={approved} "
-            f"rejected={rejected} skipped={skipped} failed={failed}"
+            f"rejected={rejected} skipped={skipped} capped={capped} failed={failed}"
         )
 
     return process_batch

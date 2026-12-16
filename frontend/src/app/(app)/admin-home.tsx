@@ -18,7 +18,12 @@ import { GlassCard } from '@/components/GlassCard';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
-import { formatDistance, getTimeAgo } from '@/lib/format';
+import {
+  formatActivityDistance,
+  formatDistance,
+  formatSprintSeconds,
+  getTimeAgo,
+} from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import { fetchAdminStats, type AdminStats, type Role } from '@/services/api';
 
@@ -630,32 +635,47 @@ export default function AdminHomeScreen() {
               : null}
 
             {tab === 'runs'
-              ? stats.recentActivities.map((entry, index) => (
-                  <View
-                    key={entry.id}
-                    style={[
-                      styles.streamRow,
-                      index > 0 && {
-                        borderTopWidth: StyleSheet.hairlineWidth,
-                        borderTopColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <View style={[styles.streamIcon, { backgroundColor: colors.accentSoft }]}>
-                      <Ionicons name="walk-outline" size={16} color={colors.accent} />
+              ? stats.recentActivities.map((entry, index) => {
+                  const isSprint = entry.activityType === 'sprint';
+                  return (
+                    <View
+                      key={entry.id}
+                      style={[
+                        styles.streamRow,
+                        index > 0 && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.streamIcon, { backgroundColor: colors.accentSoft }]}>
+                        <Ionicons
+                          name={isSprint ? 'flash-outline' : 'walk-outline'}
+                          size={16}
+                          color={colors.accent}
+                        />
+                      </View>
+                      <View style={styles.streamBody}>
+                        <Text style={[styles.streamTitle, { color: colors.text }]} numberOfLines={1}>
+                          {entry.username}
+                          {isSprint ? ` · ${t('activity.types.sprint')}` : ''}
+                        </Text>
+                        <Text style={[styles.streamMeta, { color: colors.muted }]}>
+                          {isSprint
+                            ? `${formatActivityDistance(entry.distanceKm, true)} ${t(
+                                'dashboard.units.m'
+                              )} · ${formatSprintSeconds(entry.durationMinutes * 60)} ${t(
+                                'dashboard.units.s'
+                              )}`
+                            : `${formatDistance(entry.distanceKm)} ${t('dashboard.units.km')} · ${Math.round(
+                                entry.durationMinutes
+                              )} min`}{' '}
+                          · {relativeLabel(entry.createdAt, t)}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.streamBody}>
-                      <Text style={[styles.streamTitle, { color: colors.text }]} numberOfLines={1}>
-                        {entry.username}
-                      </Text>
-                      <Text style={[styles.streamMeta, { color: colors.muted }]}>
-                        {formatDistance(entry.distanceKm)} {t('dashboard.units.km')} ·{' '}
-                        {Math.round(entry.durationMinutes)} min ·{' '}
-                        {relativeLabel(entry.createdAt, t)}
-                      </Text>
-                    </View>
-                  </View>
-                ))
+                  );
+                })
               : null}
 
             {tab === 'redemptions'

@@ -4,7 +4,7 @@ const Activity = require('../models/Activity');
 const Comment = require('../models/Comment');
 const Reaction = require('../models/Reaction');
 const { getBalance } = require('../utils/ledger');
-const { validateRun } = require('../utils/antiCheat');
+const { classifyActivityType, validateRun } = require('../utils/antiCheat');
 const { isKafkaEnabled, sendRunEvent } = require('../utils/kafka');
 const { applyRunVerdict, computeRunVerdict, markRunFailed } = require('../utils/runProcessing');
 const { sendNotification } = require('../utils/notifications');
@@ -154,7 +154,7 @@ router.post('/', requireAuth, async (req, res) => {
     return res.status(400).json({ message: verdict.message, code: verdict.code });
   }
 
-  const { distanceKm: distance, durationMinutes: duration } = verdict;
+  const { distanceKm: distance, durationMinutes: duration, activityType } = verdict;
 
   if (images !== undefined && (!Array.isArray(images) || images.some((url) => typeof url !== 'string'))) {
     return res.status(400).json({ message: 'images must be an array of URLs' });
@@ -177,6 +177,7 @@ router.post('/', requireAuth, async (req, res) => {
       userId: req.user._id,
       distanceKm: distance,
       durationMinutes: duration,
+      activityType,
       averagePace: averagePace || toPaceString(duration, distance),
       routeGeoJSON: routeGeoJSON ?? null,
       splits: splits ?? [],
@@ -201,6 +202,7 @@ router.post('/', requireAuth, async (req, res) => {
     return res.status(202).json({
       message: 'Run submitted for validation',
       activityId: activity._id,
+      activityType,
       status: result.status ?? 'completed',
       earnedPoints: result.earnedPoints ?? 0,
       points: result.points ?? null,
@@ -215,6 +217,7 @@ router.post('/', requireAuth, async (req, res) => {
       userId: req.user._id,
       distanceKm: distance,
       durationMinutes: duration,
+      activityType,
       timestamp: activity.createdAt
     });
   } catch (err) {
@@ -234,6 +237,7 @@ router.post('/', requireAuth, async (req, res) => {
   return res.status(202).json({
     message: 'Run submitted for validation',
     activityId: activity._id,
+    activityType,
     status: 'pending',
     processing: 'async'
   });
@@ -247,7 +251,7 @@ router.get('/:id/status', requireAuth, async (req, res) => {
 
   try {
     const activity = await Activity.findById(req.params.id)
-      .select('userId status earnedPoints processedAt rejectionReason')
+      .select('userId distanceKm activityType status earnedPoints processedAt rejectionReason sprintCapReached')
       .lean();
 
     if (!activity) {
@@ -263,8 +267,10 @@ router.get('/:id/status', requireAuth, async (req, res) => {
 
     return res.json({
       activityId: activity._id,
+      activityType: activity.activityType || classifyActivityType(activity.distanceKm),
       status: activity.status,
       earnedPoints: activity.earnedPoints ?? 0,
+      capped: Boolean(activity.sprintCapReached),
       rejectionReason: activity.rejectionReason ?? null,
       processedAt: activity.processedAt ?? null,
       settled: activity.status === 'completed' || activity.status === 'rejected',

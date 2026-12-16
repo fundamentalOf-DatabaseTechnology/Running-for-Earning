@@ -45,8 +45,9 @@ export default function LogRunScreen() {
   const { colors } = useTheme();
   const { t } = useI18n();
 
-  const [distanceKm, setDistanceKm] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState('');
+  const [mode, setMode] = useState<'run' | 'sprint'>('run');
+  const [distanceInput, setDistanceInput] = useState('');
+  const [durationInput, setDurationInput] = useState('');
   const [averagePace, setAveragePace] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,20 +55,34 @@ export default function LogRunScreen() {
   const [rejection, setRejection] = useState<RejectionAlert | null>(null);
 
   const { trackRun } = useRunStatus();
+  const isSprint = mode === 'sprint';
+
+  const selectMode = (next: 'run' | 'sprint') => {
+    if (next === mode || isSubmitting) return;
+    setMode(next);
+    setDistanceInput('');
+    setDurationInput('');
+    setError(null);
+    setRejection(null);
+  };
 
   const handleSubmit = async () => {
-    const distance = Number(distanceKm.replace(',', '.'));
-    const duration = Number(durationMinutes);
+    const rawDistance = Number(distanceInput.replace(',', '.'));
+    const rawDuration = Number(durationInput.replace(',', '.'));
 
-    if (!Number.isFinite(distance) || distance <= 0) {
+    if (!Number.isFinite(rawDistance) || rawDistance <= 0) {
       setError(t('logRun.errorDistance'));
       return;
     }
 
-    if (!Number.isFinite(duration) || duration <= 0) {
+    if (!Number.isFinite(rawDuration) || rawDuration <= 0) {
       setError(t('logRun.errorDuration'));
       return;
     }
+
+    // Sprint inputs are metres + seconds; the API contract stays km + minutes.
+    const distance = isSprint ? rawDistance / 1000 : rawDistance;
+    const duration = isSprint ? rawDuration / 60 : rawDuration;
 
     setIsSubmitting(true);
     setError(null);
@@ -77,7 +92,7 @@ export default function LogRunScreen() {
       const result = await logActivity(token, {
         distanceKm: distance,
         durationMinutes: duration,
-        averagePace: averagePace.trim() || undefined,
+        averagePace: isSprint ? undefined : averagePace.trim() || undefined,
       });
 
       // Points arrive later, so there is nothing to wait for here: register the
@@ -133,13 +148,42 @@ export default function LogRunScreen() {
           </View>
         ) : null}
 
+        <View style={[styles.modeRow, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
+          {(['run', 'sprint'] as const).map((value) => {
+            const active = mode === value;
+            return (
+              <Pressable
+                key={value}
+                onPress={() => selectMode(value)}
+                disabled={isBusy}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.modeButton,
+                  active && { backgroundColor: colors.accentSoft },
+                  isBusy && styles.disabled,
+                ]}
+              >
+                <Ionicons
+                  name={value === 'sprint' ? 'flash-outline' : 'walk-outline'}
+                  size={16}
+                  color={active ? colors.accent : colors.muted}
+                />
+                <Text style={[styles.modeText, { color: active ? colors.accent : colors.muted }]}>
+                  {t(`activity.types.${value}`)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.muted }]}>{t('logRun.distance')}</Text>
           <View style={styles.inputRow}>
             <TextInput
-              value={distanceKm}
-              onChangeText={setDistanceKm}
-              placeholder="5.0"
+              value={distanceInput}
+              onChangeText={setDistanceInput}
+              placeholder={isSprint ? '100' : '5.0'}
               placeholderTextColor={colors.muted}
               keyboardType="decimal-pad"
               editable={!isBusy}
@@ -153,17 +197,19 @@ export default function LogRunScreen() {
                 },
               ]}
             />
-            <Text style={[styles.unit, { color: colors.muted }]}>{t('dashboard.units.km')}</Text>
+            <Text style={[styles.unit, { color: colors.muted }]}>
+              {isSprint ? t('logRun.metersShort') : t('dashboard.units.km')}
+            </Text>
           </View>
 
           <Text style={[styles.label, { color: colors.muted }]}>{t('logRun.duration')}</Text>
           <View style={styles.inputRow}>
             <TextInput
-              value={durationMinutes}
-              onChangeText={setDurationMinutes}
-              placeholder="30"
+              value={durationInput}
+              onChangeText={setDurationInput}
+              placeholder={isSprint ? '12' : '30'}
               placeholderTextColor={colors.muted}
-              keyboardType="number-pad"
+              keyboardType={isSprint ? 'decimal-pad' : 'number-pad'}
               editable={!isBusy}
               style={[
                 styles.input,
@@ -175,22 +221,31 @@ export default function LogRunScreen() {
                 },
               ]}
             />
-            <Text style={[styles.unit, { color: colors.muted }]}>{t('logRun.minutesShort')}</Text>
+            <Text style={[styles.unit, { color: colors.muted }]}>
+              {isSprint ? t('logRun.secondsShort') : t('logRun.minutesShort')}
+            </Text>
           </View>
 
-          <Text style={[styles.label, { color: colors.muted }]}>{t('logRun.pace')}</Text>
-          <TextInput
-            value={averagePace}
-            onChangeText={setAveragePace}
-            placeholder={t('logRun.pacePlaceholder')}
-            placeholderTextColor={colors.muted}
-            editable={!isBusy}
-            style={[
-              styles.input,
-              { backgroundColor: colors.cardMuted, borderColor: colors.border, color: colors.text },
-            ]}
-          />
-          <Text style={[styles.hint, { color: colors.muted }]}>{t('logRun.paceHint')}</Text>
+          {isSprint ? (
+            <Text style={[styles.hint, { color: colors.muted }]}>{t('logRun.sprintHint')}</Text>
+          ) : (
+            <>
+              <Text style={[styles.label, { color: colors.muted }]}>{t('logRun.pace')}</Text>
+              <TextInput
+                value={averagePace}
+                onChangeText={setAveragePace}
+                placeholder={t('logRun.pacePlaceholder')}
+                placeholderTextColor={colors.muted}
+                editable={!isBusy}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.cardMuted, borderColor: colors.border, color: colors.text },
+                ]}
+              />
+              <Text style={[styles.hint, { color: colors.muted }]}>{t('logRun.paceHint')}</Text>
+              <Text style={[styles.hint, { color: colors.muted }]}>{t('logRun.runHint')}</Text>
+            </>
+          )}
 
           <Pressable
             style={({ pressed }) => [
@@ -251,6 +306,27 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
+  },
+  modeRow: {
+    flexDirection: 'row',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 16,
+  },
+  modeButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 9,
+    paddingVertical: 10,
+  },
+  modeText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   card: {
     borderRadius: 16,

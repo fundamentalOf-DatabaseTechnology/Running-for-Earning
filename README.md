@@ -57,9 +57,14 @@ clubs, events, a social feed, and an admin back office.
 
 **Cross-cutting**
 - JWT auth with roles (`admin` / `runner` / `third_party`) and ban enforcement
-- **Anti-cheat run ingestion**: a pace under 2.8 min/km is rejected server-side before
-  anything is stored (no distance cap, so ultras are fine); the app surfaces the reason
-  in a themed alert modal and keeps the entered values so it can be corrected
+- **Anti-cheat run ingestion**: a pace faster than humanly possible for the distance is
+  rejected server-side before anything is stored (distance-tiered floor: sprints may be
+  faster than the 2.8 min/km sustained floor; no distance cap, so ultras are fine); the
+  app surfaces the reason in a themed alert modal and keeps the entered values so it can
+  be corrected
+- **Sprint support**: activities under 1 km are derived as sprints and earn a flat 5
+  points, capped at 5 sprint awards per runner per UTC day (`sprint_quotas`); runs of
+  1 km or more keep 20 points per km with no cap
 - Append-only **hash-chained point ledger** (tamper-evident, `GET /api/ledger/verify`)
 - Redemptions run in a **MongoDB transaction** and are **idempotent** (client retry key)
 - End-to-end encrypted messaging — direct rooms (X25519 + XSalsa20-Poly1305) and
@@ -212,6 +217,10 @@ Poll the result with `GET /api/activities/:id/status`.
   retrying in the background.
 - **Redelivery?** Kafka is at-least-once, so the consumer claims each run with a
   conditional `pending → processing` update. A duplicate message awards nothing.
+- **Sprints vs runs?** The type is derived from distance, not chosen by the client:
+  `< 1 km` is a sprint (flat 5 points, 5 per UTC day via `sprint_quotas`), `>= 1 km`
+  is a run (`floor(km * 20)`, uncapped). Over-cap sprints settle `completed` with 0
+  points and a "daily sprint limit" notification.
 
 #### The PySpark processor
 
@@ -497,7 +506,7 @@ scripts/               kafka-smoke-test.py (PySpark <-> Kafka check)
 backend/
   server.js            express app, route mounting, /health
   middleware/auth.js   requireAuth + requireRole (JWT, ban enforcement)
-  models/              User, Activity, PointLedger, Product, Redemption,
+  models/              User, Activity, PointLedger, SprintQuota, Product, Redemption,
                        Organization, OrganizationMember, Event, EventParticipant,
                        Reaction, Comment, Badge, UserBadge, Chat, Message,
                        Notification
@@ -506,7 +515,8 @@ backend/
                        organizer, admin, chats, notifications, uploads
   socket.js            Socket.io server + userId -> sockets registry
   utils/hashChain.js   generateHash, addLedgerEntry, verifyLedgerChain + write lock
-  utils/antiCheat.js   validateRun: pace floor + invalid-data guard (no distance cap)
+  utils/antiCheat.js   validateRun: distance-tiered pace floor + invalid-data guard
+                       (no distance cap; < 1 km derives as sprint)
   utils/kafka.js       the only Kafka entry point: producer, sendRunEvent,
                        publishProcessedRun, createConsumer
   utils/runProcessing.js  computeRunVerdict (pure) + applyRunVerdict (idempotent) +

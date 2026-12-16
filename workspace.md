@@ -29,9 +29,9 @@ scripts/kafka-smoke-test.py     PySpark <-> Kafka read check
 backend/
   server.js                     express app, route mounting, /health
   middleware/auth.js            requireAuth + requireRole (JWT)
-  models/                       User, Activity, Product, Redemption, Organization, OrganizationMember,
-                                Event, EventParticipant, Reaction, Comment, PointLedger, Badge,
-                                UserBadge, Chat, Message, Notification
+  models/                       User, Activity, SprintQuota, Product, Redemption, Organization,
+                                OrganizationMember, Event, EventParticipant, Reaction, Comment,
+                                PointLedger, Badge, UserBadge, Chat, Message, Notification
   routes/                       auth, users, activities, products, redemptions, organizations, events,
                                 feed, comments, ledger, organizer, admin, chats, notifications, uploads
   scripts/seed-products.js      demo partner + runner + product catalogue
@@ -46,12 +46,13 @@ backend/
                                 -> run-processed (no database access at all)
   utils/kafka.js                the only module that talks to Kafka: producer,
                                 sendRunEvent, publishProcessedRun, createConsumer
-  utils/runProcessing.js        computeRunVerdict (pure) + applyRunVerdict (DB,
-                                idempotent) + markRunFailed
+  utils/runProcessing.js        computeRunVerdict (pure: sprint flat 5 / run 20 per km)
+                                + applyRunVerdict (DB, idempotent, sprint daily cap)
+                                + markRunFailed
   utils/runConsumer.js          in-API consumer of run-processed
   scripts/check-redemption-flow.js  redemption + hash-chain E2E check (dev server)
   utils/ledger.js               getBalance / getBalances (+ re-exports addLedgerEntry)
-  utils/antiCheat.js            pace/no-data validation for submitted runs
+  utils/antiCheat.js            distance-tiered pace validation; derives run/sprint
   utils/weekStats.js            startOfIsoWeek + current-week totals for the dashboard
   utils/hashChain.js            generateHash, addLedgerEntry, verifyLedgerChain,
                                 per-user write lock
@@ -68,7 +69,8 @@ frontend/
     (auth)/                     login, register
     (app)/_layout.tsx           authenticated Stack + role screens
     (app)/(tabs)/               index (dashboard), feed, chats, settings
-    (app)/log-run.tsx           modal form; closes immediately, hands the run to
+    (app)/log-run.tsx           modal form (Run/Sprint toggle; sprint uses m + s);
+                                closes immediately, hands the run to
                                 RunStatusProvider for background validation
     (app)/redeem.tsx            reward catalogue (stack page, linked from Settings)
     (app)/redemptions.tsx       redemption history
@@ -76,7 +78,8 @@ frontend/
     (app)/events/                index (discovery), new (create), my (my registrations), [id]/index (detail)
     (app)/comments/[id].tsx      feed comments (modal)
     (app)/track-run.tsx          live GPS tracking (full-screen map page)
-    (app)/activities/[id].tsx    activity detail with map + splits
+    (app)/activities/[id].tsx    activity detail with map + splits; sprint shows
+                                metres, seconds, speed and stored points
     (app)/achievements.tsx       earned badge grid (pull to refresh, empty state)
     (app)/heatmap.tsx            GPS heatmap: full-screen map, legend, refresh
     (app)/profile/[id].tsx       public/own profile: bio, follow, stats, health, badges
@@ -392,11 +395,13 @@ POST /api/activities
   -> 202 { activityId, status: 'pending', processing: 'async' }
 
 run-events -> scripts/run-processor.js (or the PySpark job)
-  computeRunVerdict: anti-cheat again + Math.floor(distanceKm * 20)
+  computeRunVerdict: anti-cheat again + flat 5 for sprint (< 1 km)
+                     else Math.floor(distanceKm * 20)
   publishProcessedRun -> run-processed
 
 run-processed -> utils/runConsumer.js (inside the API)
-  applyRunVerdict: claim, addLedgerEntry, stats $inc, notification, final status
+  applyRunVerdict: claim, sprint daily-cap check, addLedgerEntry, stats $inc,
+                   notification, final status
 ```
 
 ```powershell
@@ -507,8 +512,12 @@ before anything is written — the same guard as `applyRunVerdict`. A replayed
 event therefore finds nothing to claim and is logged as skipped.
 
 **Anti-cheat runs in the engine**, as DataFrame columns, not a Python loop:
-`durationMinutes / distanceKm < 2.8` → `Pace is physically impossible`; a non-positive or null
-distance/duration → `Invalid data`; otherwise `floor(distanceKm * 20)`. The
+`durationMinutes / distanceKm` is compared against a **distance-tiered floor**
+(same `PACE_TIERS` as `antiCheat.js`: 1.55 min/km at ≤ 200 m up to 2.8 for > 5 km)
+→ `Pace is physically impossible`; a non-positive or null distance/duration →
+`Invalid data`. Approved activities earn a flat `5` when `< 1 km` (sprint) and
+`floor(distanceKm * 20)` otherwise (run); sprints are capped at 5 per UTC day via
+the `sprint_quotas` collection, mirrored from Node's `applyRunVerdict`. The
 `when(distanceKm > 0 …)` guard is load-bearing: Spark 4 enables ANSI mode by
 default, so an unguarded division by zero raises `DIVIDE_BY_ZERO`.
 
@@ -756,8 +765,8 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `POST /auth/login`       | public        | 200 `{ token, role, user }` |
 | `GET /users/me/stats`    | any           | `{ user, stats: { totalRuns, totalDistanceKm, totalTimeMinutes, lastActivityAt }, week, points, balance }` — `week` is `{ startsAt, endsAt, runs, distanceKm, timeMinutes, goalKm, progress }` for the current Monday-based UTC week (`progress` is 0..1, `null` when no goal); balance is computed from the ledger |
 | `GET /activities/recent` | any           | `{ activities }`, newest 5 |
-| `POST /activities`       | any           | **202** `{ message: 'Run submitted for validation', activityId, status: 'pending', processing: 'async' }` (or `'inline'` when `KAFKA_ENABLED=false`, in which case `status`/`earnedPoints`/`points` are already settled); 400 `{ message, code }` for `Invalid run data.` (`code: invalid_data`) or a pace under 2.8 min/km (`code: impossible_pace`) — this check is still synchronous; 503 `{ code: 'kafka_unavailable', activityId }` when the broker is unreachable (the row is marked `failed`); optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
-| `GET /activities/:id/status` | owner or admin | `{ activityId, status, earnedPoints, rejectionReason, processedAt, settled, points }` — cheap poll target for a queued run; `points` (balance) is `null` until it settles |
+| `POST /activities`       | any           | **202** `{ message: 'Run submitted for validation', activityId, activityType, status: 'pending', processing: 'async' }` (or `'inline'` when `KAFKA_ENABLED=false`, in which case `status`/`earnedPoints`/`points` are already settled); 400 `{ message, code }` for `Invalid run data.` (`code: invalid_data`) or a pace under the distance-tiered floor (`code: impossible_pace`) — this check is still synchronous; 503 `{ code: 'kafka_unavailable', activityId }` when the broker is unreachable (the row is marked `failed`); optional `routeGeoJSON` must be a LineString with ≥ 2 `[lon, lat]` positions; optional `splits` must be `[{ km ≥ 1, pace }]` |
+| `GET /activities/:id/status` | owner or admin | `{ activityId, activityType, status, earnedPoints, capped, rejectionReason, processedAt, settled, points }` — cheap poll target for a queued run; `points` (balance) is `null` until it settles; `capped` is true for a completed sprint that earned 0 points at the daily cap |
 | `GET /activities/:id/route` | owner or admin | `{ routeGeoJSON, splits }` only; 403 for anyone else |
 | `POST /products`         | third_party   | 201 `{ product }` |
 | `GET /products`          | runner        | `{ products }` — active, `stock > 0`, sorted by `pointsCost` |
@@ -833,23 +842,31 @@ invalid token, `403` wrong role, `404` unknown or inactive product,
 
 ## 7. Business rules
 
-**Points (ledger)** — 20 points per kilometre, `Math.floor(distanceKm * 20)`.
-The balance is never stored: it is `sum(delta)` over `PointLedger`. Every change
-is an appended row — registration writes `+250 welcome_bonus`, activity creation
-writes `+floor(km*20) run_earned` alongside the stats `$inc`, redemption writes
-`-pointsCost redemption`. Since the Kafka change the `run_earned` row is written
-by `utils/runProcessing.js`, not inside the request.
+**Points (ledger)** — 20 points per kilometre, `Math.floor(distanceKm * 20)`, for
+runs of 1 km or more. Activities under 1 km are **sprints**: flat **5 points**,
+capped at **5 sprint awards per runner per UTC day** (`sprint_quotas` collection,
+`{ userId, day, count }`); an over-cap sprint still settles `completed` with 0
+points and a "daily sprint limit" notification. The activity type is derived from
+distance server-side, so a client cannot declare "sprint" to bypass the cap or
+declare "run" for a 100 m effort. The balance is never stored: it is `sum(delta)`
+over `PointLedger`. Every change is an appended row — registration writes
+`+250 welcome_bonus`, activity completion writes `run_earned` alongside the stats
+`$inc`, redemption writes `-pointsCost redemption`. Since the Kafka change the
+`run_earned` row is written by `utils/runProcessing.js`, not inside the request.
 `GET /users/me/stats`, `GET /activities/:id/status`, the redemption response and
 the admin user list all report the computed balance.
 
 **Anti-cheat** — `POST /activities` validates the submitted run with
 `utils/antiCheat.js` **before** anything is written, so a rejected run stores no
 activity, no ledger row and no stats change. `distanceKm`/`durationMinutes` must be
-finite and positive (`Invalid run data.`); beyond that the only rule is pace —
-`durationMinutes / distanceKm` must be at least **2.8 min/km**, faster than any
-human has sustained, otherwise the request fails with `Run rejected: Pace is
-physically impossible. Anti-cheat triggered.` Total distance is deliberately
-uncapped (an 80 km ultra is a valid run), and both rejections return JSON
+finite and positive (`Invalid run data.`); beyond that the rule is pace —
+`durationMinutes / distanceKm` must be at least the distance-tiered floor
+(`PACE_TIERS`: 1.55 min/km at ≤ 200 m, 1.75 ≤ 400 m, 2.0 ≤ 800 m, 2.2 ≤ 1.5 km,
+2.55 ≤ 5 km, **2.8 min/km** above that), otherwise the request fails with
+`Run rejected: Pace is physically impossible. Anti-cheat triggered.` This lets a
+real sprint average faster than the sustained floor without allowing impossible
+paces. Total distance is deliberately uncapped (an 80 km ultra is a valid run), and
+both rejections return JSON
 `{ message, code }` so the app can show the exact sentence. The threshold compares
 with a 1e-9 tolerance because `11.62 / 4.15` is `2.7999999999999994` in floating
 point. `computeRunVerdict` re-runs the same check in the processor, so a message
@@ -1129,9 +1146,14 @@ rather than everyone rolling back. Cancelling is a soft status change to
   `POST /activities` as an anti-cheat rejection: the API's reason is shown in
   `components/AlertModal.tsx` (title *Anti-Cheat Triggered*, `code` mapped to a
   translated sentence, unknown codes fall back to the server's own message) and the
-  entered distance/duration stay in the fields so the runner can fix them. Every
-  other failure (401, network, 5xx) still uses the inline danger banner. The modal is
-  a real `Modal` because `Alert.alert` is a no-op on React Native Web.
+  entered distance/duration stay in the fields so the runner can fix them. The form
+  has a Run/Sprint toggle; sprint mode takes metres and seconds and converts to the
+  API's `distanceKm`/`durationMinutes` (the server still derives the type from
+  distance). Every other failure (401, network, 5xx) still uses the inline danger
+  banner. The modal is a real `Modal` because `Alert.alert` is a no-op on React Native Web.
+  Feed, dashboard rows and activity detail read `activityType`/`earnedPoints` from the
+  API: sprints show metres, seconds and km/h instead of km, minutes and min/km, and a
+  capped sprint shows its stored `+0` with a daily-limit notice.
 - **Profiles** — `profile/[id]` loads `GET /users/:id/profile` on focus (so the edit
 screen's changes appear on return) and follows/unfollows optimistically, reverting
 on failure and reconciling with the server's `followersCount`. The follow button is

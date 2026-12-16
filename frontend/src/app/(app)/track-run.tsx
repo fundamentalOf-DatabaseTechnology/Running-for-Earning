@@ -205,8 +205,8 @@ export default function TrackRunScreen() {
     try {
       await logActivity(token, {
         distanceKm: Math.round(distanceKm * 100) / 100,
-        // Fractional minutes: rounding 89 s up to "1 min" would claim a
-        // sub-2.8 min/km pace and trip the server's anti-cheat on a real run.
+        // Fractional minutes: rounding 89 s up to "1 min" would claim a pace
+        // faster than the distance-tiered anti-cheat floor allows.
         durationMinutes: Math.max(0.01, Math.round((elapsed / 60) * 100) / 100),
         averagePace,
         routeGeoJSON: {
@@ -428,6 +428,10 @@ export default function TrackRunScreen() {
                   ))}
                 </ScrollView>
               </GlassCard>
+            ) : null}
+
+            {canSave && distanceKm < 1 ? (
+              <Text style={[styles.hint, { color: colors.muted }]}>{t('track.sprintDetected')}</Text>
             ) : null}
 
             {!canSave ? (

@@ -17,6 +17,9 @@
     },
     "units": {
       "km": "km",
+      "m": "m",
+      "s": "s",
+      "kmh": "km/h",
       "minPerKm": "min/km"
     },
     "recentRuns": "Recent runs",
@@ -71,6 +74,10 @@
     "pacePlaceholder": "5:30",
     "paceHint": "Leave empty to calculate it automatically.",
     "minutesShort": "min",
+    "metersShort": "m",
+    "secondsShort": "s",
+    "sprintHint": "Under 1 km is saved as a sprint: 5 points, up to 5 sprint awards per day (UTC).",
+    "runHint": "Runs of 1 km or more earn 20 points per kilometre.",
     "submit": "Save run",
     "submitting": "Saving…",
     "errorDistance": "Enter a distance greater than 0.",
@@ -340,6 +347,7 @@
     "splits": "Splits",
     "km": "KM",
     "hint": "Your GPS route is recorded while the timer runs.",
+    "sprintDetected": "Under 1 km — saved as a sprint (5 points, up to 5 per day).",
     "tooShort": "Move at least a few metres before saving.",
     "permissionDenied": "Location permission is required to track a run.",
     "genericError": "Could not save this run. Please try again.",
@@ -357,6 +365,11 @@
   },
   "activity": {
     "title": "Activity",
+    "types": {
+      "run": "Run",
+      "sprint": "Sprint"
+    },
+    "sprintCapReached": "Daily sprint limit reached — this sprint earned no points.",
     "duration": "Duration",
     "route": "Route",
     "splits": "Kilometer splits",
@@ -747,6 +760,12 @@
     "rejected": "Rejected",
     "validatedTitle": "Run validated!",
     "validatedBody": "Run validated! You earned %{points} points.",
+    "sprintValidatedTitle": "Sprint validated!",
+    "sprintValidatedBody": "Sprint validated! You earned %{points} points.",
+    "sprintCappedTitle": "Sprint limit reached",
+    "sprintCappedBody": "Daily sprint limit reached — this sprint earned 0 points.",
+    "sprintRejectedTitle": "Sprint rejected",
+    "sprintRejectedBody": "This sprint did not pass validation.",
     "rejectedTitle": "Run rejected",
     "rejectedBody": "This run did not pass validation.",
     "dismiss": "OK"

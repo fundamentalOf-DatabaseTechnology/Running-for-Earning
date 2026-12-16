@@ -17,6 +17,9 @@
     },
     "units": {
       "km": "km",
+      "m": "m",
+      "s": "s",
+      "kmh": "km/h",
       "minPerKm": "min/km"
     },
     "recentRuns": "Letzte Läufe",
@@ -71,6 +74,10 @@
     "pacePlaceholder": "5:30",
     "paceHint": "Leer lassen, um sie automatisch zu berechnen.",
     "minutesShort": "Min.",
+    "metersShort": "m",
+    "secondsShort": "s",
+    "sprintHint": "Unter 1 km wird als Sprint gespeichert: 5 Punkte, maximal 5 Sprint-Belohnungen pro Tag (UTC).",
+    "runHint": "Läufe ab 1 km bringen 20 Punkte pro Kilometer.",
     "submit": "Lauf speichern",
     "submitting": "Wird gespeichert…",
     "errorDistance": "Gib eine Distanz größer als 0 ein.",
@@ -340,6 +347,7 @@
     "splits": "Kilometersplits",
     "km": "KM",
     "hint": "Deine GPS-Route wird aufgezeichnet, solange die Zeit läuft.",
+    "sprintDetected": "Unter 1 km – wird als Sprint gespeichert (5 Punkte, max. 5 pro Tag).",
     "tooShort": "Bewege dich mindestens ein paar Meter, bevor du speicherst.",
     "permissionDenied": "Für die Aufzeichnung ist eine Standortfreigabe nötig.",
     "genericError": "Lauf konnte nicht gespeichert werden. Bitte versuche es erneut.",
@@ -357,6 +365,11 @@
   },
   "activity": {
     "title": "Aktivität",
+    "types": {
+      "run": "Lauf",
+      "sprint": "Sprint"
+    },
+    "sprintCapReached": "Tageslimit für Sprints erreicht – dieser Sprint brachte keine Punkte.",
     "duration": "Dauer",
     "route": "Route",
     "splits": "Kilometersplits",
@@ -747,6 +760,12 @@
     "rejected": "Abgelehnt",
     "validatedTitle": "Lauf bestätigt!",
     "validatedBody": "Lauf bestätigt! Du hast %{points} Punkte erhalten.",
+    "sprintValidatedTitle": "Sprint bestätigt!",
+    "sprintValidatedBody": "Sprint bestätigt! Du hast %{points} Punkte erhalten.",
+    "sprintCappedTitle": "Sprint-Limit erreicht",
+    "sprintCappedBody": "Tageslimit für Sprints erreicht – dieser Sprint brachte 0 Punkte.",
+    "sprintRejectedTitle": "Sprint abgelehnt",
+    "sprintRejectedBody": "Dieser Sprint hat die Prüfung nicht bestanden.",
     "rejectedTitle": "Lauf abgelehnt",
     "rejectedBody": "Dieser Lauf hat die Prüfung nicht bestanden.",
     "dismiss": "OK"

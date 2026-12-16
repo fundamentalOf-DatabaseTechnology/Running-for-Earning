@@ -1,11 +1,16 @@
 const Activity = require('../models/Activity');
 const User = require('../models/User');
+const SprintQuota = require('../models/SprintQuota');
 const { addLedgerEntry } = require('./hashChain');
 const { getBalance } = require('./ledger');
 const { sendNotification } = require('./notifications');
-const { validateRun } = require('./antiCheat');
+const { classifyActivityType, validateRun } = require('./antiCheat');
 
 const POINTS_PER_KM = 20;
+// Flat award for a sprint (< 1 km), capped per UTC day so short runs cannot be
+// farmed. Normal runs stay 20 pts/km with no cap.
+const SPRINT_POINTS = 5;
+const SPRINT_DAILY_CAP = 5;
 
 /**
  * The pipeline splits run handling into two halves so the compute half needs no
@@ -25,8 +30,13 @@ const POINTS_PER_KM = 20;
  * message injected straight onto the topic still cannot award points for an
  * impossible pace.
  *
+ * The activity type is derived from distance here (not read from the event):
+ * < 1 km is a sprint and earns a flat SPRINT_POINTS, >= 1 km is a run earning
+ * POINTS_PER_KM per km.
+ *
  * @returns {{ok: boolean, status: 'completed'|'rejected', earnedPoints: number,
- *            distanceKm: number, durationMinutes: number, rejectionReason: string|null}}
+ *            distanceKm: number, durationMinutes: number, activityType: 'run'|'sprint',
+ *            rejectionReason: string|null}}
  */
 function computeRunVerdict(event) {
   const verdict = validateRun({
@@ -41,6 +51,7 @@ function computeRunVerdict(event) {
       earnedPoints: 0,
       distanceKm: Number(event?.distanceKm) || 0,
       durationMinutes: Number(event?.durationMinutes) || 0,
+      activityType: classifyActivityType(Number(event?.distanceKm)),
       rejectionReason: verdict.message
     };
   }
@@ -48,11 +59,51 @@ function computeRunVerdict(event) {
   return {
     ok: true,
     status: 'completed',
-    earnedPoints: Math.floor(verdict.distanceKm * POINTS_PER_KM),
+    earnedPoints:
+      verdict.activityType === 'sprint'
+        ? SPRINT_POINTS
+        : Math.floor(verdict.distanceKm * POINTS_PER_KM),
     distanceKm: verdict.distanceKm,
     durationMinutes: verdict.durationMinutes,
+    activityType: verdict.activityType,
     rejectionReason: null
   };
+}
+
+function utcDayKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Atomically takes one sprint award slot for the runner's UTC day.
+ * Returns false when the daily cap is already reached.
+ */
+async function reserveSprintSlot(userId, day) {
+  try {
+    await SprintQuota.updateOne(
+      { userId, day },
+      { $setOnInsert: { count: 0 } },
+      { upsert: true }
+    );
+  } catch (err) {
+    // Concurrent first insert of the day — the row exists now.
+    if (err?.code !== 11000) throw err;
+  }
+
+  const reserved = await SprintQuota.findOneAndUpdate(
+    { userId, day, count: { $lt: SPRINT_DAILY_CAP } },
+    { $inc: { count: 1 } },
+    { returnDocument: 'after' }
+  );
+
+  return Boolean(reserved);
+}
+
+async function releaseSprintSlot(userId, day) {
+  await SprintQuota.updateOne(
+    { userId, day, count: { $gt: 0 } },
+    { $inc: { count: -1 } }
+  );
 }
 
 /**
@@ -106,6 +157,10 @@ async function applyRunVerdict(verdict) {
   }
 
   const userId = claimed.userId;
+  const activityType = classifyActivityType(claimed.distanceKm);
+  const isSprint = activityType === 'sprint';
+  let quotaDay = null;
+  let quotaReserved = false;
 
   try {
     if (verdict.status === 'rejected') {
@@ -142,7 +197,67 @@ async function applyRunVerdict(verdict) {
       };
     }
 
-    const earnedPoints = Math.max(0, Math.floor(Number(verdict.earnedPoints) || 0));
+    let earnedPoints = Math.max(0, Math.floor(Number(verdict.earnedPoints) || 0));
+
+    if (isSprint) {
+      // Flat award, capped per UTC day. The conditional increment is the atomic
+      // gate, so concurrent/redelivered verdicts cannot exceed the cap.
+      earnedPoints = SPRINT_POINTS;
+      quotaDay = utcDayKey();
+      quotaReserved = await reserveSprintSlot(userId, quotaDay);
+
+      if (!quotaReserved) {
+        const updatedUser = await User.findByIdAndUpdate(
+          userId,
+          {
+            $inc: {
+              'stats.totalRuns': 1,
+              'stats.totalDistanceKm': claimed.distanceKm,
+              'stats.totalTimeMinutes': claimed.durationMinutes
+            }
+          },
+          { returnDocument: 'after', projection: { stats: 1 } }
+        );
+
+        await Activity.updateOne(
+          { _id: activityId },
+          {
+            $set: {
+              status: 'completed',
+              earnedPoints: 0,
+              processedAt: new Date(),
+              rejectionReason: null,
+              sprintCapReached: true
+            }
+          }
+        );
+
+        await sendNotification({
+          recipientId: userId,
+          type: 'system',
+          title: 'Sprint limit reached',
+          body: 'Daily sprint limit reached — this sprint earned no points.',
+          data: {
+            activityId,
+            status: 'completed',
+            earnedPoints: '0',
+            activityType,
+            reason: 'sprint_daily_cap'
+          }
+        });
+
+        return {
+          ok: true,
+          duplicate: false,
+          activityId,
+          userId: String(userId),
+          status: 'completed',
+          earnedPoints: 0,
+          capped: true,
+          stats: updatedUser?.stats ?? null
+        };
+      }
+    }
 
     // Ledger + stats together. The hash-chained ledger is the only source of
     // truth for points, and utils/hashChain is its sole writer (backend rules).
@@ -170,7 +285,8 @@ async function applyRunVerdict(verdict) {
           status: 'completed',
           earnedPoints,
           processedAt: new Date(),
-          rejectionReason: null
+          rejectionReason: null,
+          sprintCapReached: false
         }
       }
     );
@@ -179,12 +295,13 @@ async function applyRunVerdict(verdict) {
     await sendNotification({
       recipientId: userId,
       type: 'system',
-      title: 'Run processed',
+      title: isSprint ? 'Sprint processed' : 'Run processed',
       body: `${claimed.distanceKm} km accepted — +${earnedPoints} points.`,
       data: {
         activityId,
         status: 'completed',
         earnedPoints: String(earnedPoints),
+        activityType,
         balance: String(balance)
       }
     });
@@ -200,6 +317,12 @@ async function applyRunVerdict(verdict) {
       stats: updatedUser?.stats ?? null
     };
   } catch (err) {
+    if (quotaReserved && quotaDay) {
+      await releaseSprintSlot(userId, quotaDay).catch((releaseErr) => {
+        console.error('Releasing sprint quota failed:', activityId, releaseErr.message);
+      });
+    }
+
     console.error('Applying run verdict failed:', activityId, err);
 
     // Keep it visible rather than silently stuck in `processing`.
@@ -228,4 +351,11 @@ async function markRunFailed(activityId, reason) {
   }
 }
 
-module.exports = { POINTS_PER_KM, applyRunVerdict, computeRunVerdict, markRunFailed };
+module.exports = {
+  POINTS_PER_KM,
+  SPRINT_DAILY_CAP,
+  SPRINT_POINTS,
+  applyRunVerdict,
+  computeRunVerdict,
+  markRunFailed
+};

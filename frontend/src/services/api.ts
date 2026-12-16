@@ -125,6 +125,12 @@ export type RedeemResult = {
   redemption: Redemption;
 };
 
+/** Derived by the server from distance: < 1 km is a sprint, >= 1 km a run. */
+export type ActivityType = 'run' | 'sprint';
+
+const toActivityType = (value: string | null | undefined): ActivityType =>
+  value === 'sprint' ? 'sprint' : 'run';
+
 export type LogActivityInput = {
   distanceKm: number;
   durationMinutes: number;
@@ -138,6 +144,7 @@ export type RunProcessingStatus = 'pending' | 'processing' | 'completed' | 'reje
 
 export type LogActivityResult = {
   activityId: string;
+  activityType: ActivityType;
   status: RunProcessingStatus;
   /** Points for this run. 0 until the pipeline settles it. */
   earnedPoints: number;
@@ -149,8 +156,11 @@ export type LogActivityResult = {
 
 export type ActivityStatusResult = {
   activityId: string;
+  activityType?: ActivityType;
   status: RunProcessingStatus;
   earnedPoints: number;
+  /** True when a sprint completed after the daily sprint cap was reached. */
+  capped?: boolean;
   rejectionReason: string | null;
   processedAt: string | null;
   settled: boolean;
@@ -198,10 +208,12 @@ export type RecentActivity = {
   distanceKm: number;
   durationMinutes: number;
   averagePace?: string;
+  activityType?: ActivityType;
   createdAt: string;
   /** Processing lifecycle; absent on runs created before the async pipeline. */
   status?: RunProcessingStatus;
   earnedPoints?: number;
+  sprintCapReached?: boolean;
   rejectionReason?: string | null;
 };
 
@@ -450,6 +462,7 @@ export async function fetchMyRedemptions(
 type LogActivityPayload = {
   activity?: { _id?: string; earnedPoints?: number; status?: RunProcessingStatus };
   activityId?: string;
+  activityType?: ActivityType;
   status?: RunProcessingStatus;
   earnedPoints?: number;
   points?: number | null;
@@ -471,6 +484,7 @@ export async function logActivity(
 
   return {
     activityId: data.activityId ?? data.activity?._id ?? '',
+    activityType: toActivityType(data.activityType),
     status,
     earnedPoints: Number(data.earnedPoints ?? data.activity?.earnedPoints) || 0,
     points: typeof data.points === 'number' ? data.points : null,
@@ -979,6 +993,7 @@ export type FeedItem = {
   distanceKm: number;
   durationMinutes: number;
   averagePace: string | null;
+  activityType: ActivityType;
   createdAt: string;
   reactions: Record<ReactionType, number>;
   reactionCount: number;
@@ -1009,6 +1024,7 @@ type FeedActivityPayload = {
   distanceKm: number;
   durationMinutes: number;
   averagePace?: string | null;
+  activityType?: string | null;
   createdAt: string;
   reactions?: Partial<Record<ReactionType, number>>;
   reactionCount?: number;
@@ -1046,6 +1062,7 @@ export async function fetchFeed(
     distanceKm: activity.distanceKm,
     durationMinutes: activity.durationMinutes,
     averagePace: activity.averagePace ?? null,
+    activityType: toActivityType(activity.activityType),
     createdAt: activity.createdAt,
     reactions: {
       like: activity.reactions?.like ?? 0,
@@ -1131,6 +1148,10 @@ export type ActivityDetailData = {
   distanceKm: number;
   durationMinutes: number;
   averagePace: string | null;
+  activityType: ActivityType;
+  earnedPoints: number;
+  status?: RunProcessingStatus;
+  sprintCapReached: boolean;
   createdAt: string;
   isOwner: boolean;
 };
@@ -1151,6 +1172,10 @@ export async function fetchActivity(
       distanceKm: number;
       durationMinutes: number;
       averagePace?: string | null;
+      activityType?: string | null;
+      earnedPoints?: number;
+      status?: RunProcessingStatus;
+      sprintCapReached?: boolean;
       createdAt: string;
     };
     isOwner?: boolean;
@@ -1166,6 +1191,10 @@ export async function fetchActivity(
     distanceKm: data.activity.distanceKm,
     durationMinutes: data.activity.durationMinutes,
     averagePace: data.activity.averagePace ?? null,
+    activityType: toActivityType(data.activity.activityType),
+    earnedPoints: Number(data.activity.earnedPoints) || 0,
+    status: data.activity.status,
+    sprintCapReached: Boolean(data.activity.sprintCapReached),
     createdAt: data.activity.createdAt,
     isOwner: data.isOwner ?? false,
   };
@@ -1238,6 +1267,7 @@ export type AdminRecentActivity = {
   username: string;
   distanceKm: number;
   durationMinutes: number;
+  activityType?: ActivityType;
   createdAt: string;
 };
 

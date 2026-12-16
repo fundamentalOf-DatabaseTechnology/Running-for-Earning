@@ -34,6 +34,14 @@ const activitySchema = new mongoose.Schema(
       required: true,
       min: 0
     },
+    // Derived from distance (< 1 km sprint, >= 1 km run). Sprints earn a flat
+    // award subject to a daily cap; runs earn 20 points per km uncapped.
+    activityType: {
+      type: String,
+      enum: ['run', 'sprint'],
+      default: 'run',
+      required: true
+    },
     averagePace: {
       type: String,
       trim: true
@@ -83,6 +91,13 @@ const activitySchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0
+    },
+    // True when a sprint completed but earned 0 points because the runner had
+    // already hit the daily sprint cap. Lets the client explain the zero.
+    sprintCapReached: {
+      type: Boolean,
+      default: false,
+      required: true
     },
     processedAt: {
       type: Date,

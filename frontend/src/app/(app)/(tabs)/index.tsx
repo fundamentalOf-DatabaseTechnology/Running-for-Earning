@@ -22,7 +22,15 @@ import { useRunStatus } from '@/context/RunStatusContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
-import { formatDistance, formatDuration, formatPace, formatRunDate } from '@/lib/format';
+import {
+  formatActivityDistance,
+  formatDistance,
+  formatDuration,
+  formatPace,
+  formatRunDate,
+  formatSprintSeconds,
+  formatSprintSpeed,
+} from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import {
   fetchRecentActivities,
@@ -439,17 +447,36 @@ export default function RunnerDashboardScreen() {
         visible={outcome !== null}
         title={
           outcome?.status === 'completed'
-            ? t('runStatus.validatedTitle')
-            : t('runStatus.rejectedTitle')
+            ? outcome.capped
+              ? t('runStatus.sprintCappedTitle')
+              : outcome.activityType === 'sprint'
+                ? t('runStatus.sprintValidatedTitle')
+                : t('runStatus.validatedTitle')
+            : outcome?.activityType === 'sprint'
+              ? t('runStatus.sprintRejectedTitle')
+              : t('runStatus.rejectedTitle')
         }
         message={
           outcome?.status === 'completed'
-            ? t('runStatus.validatedBody', { points: outcome?.earnedPoints ?? 0 })
-            : outcome?.rejectionReason || t('runStatus.rejectedBody')
+            ? outcome.capped
+              ? t('runStatus.sprintCappedBody')
+              : outcome.activityType === 'sprint'
+                ? t('runStatus.sprintValidatedBody', { points: outcome.earnedPoints })
+                : t('runStatus.validatedBody', { points: outcome?.earnedPoints ?? 0 })
+            : outcome?.rejectionReason ||
+              (outcome?.activityType === 'sprint'
+                ? t('runStatus.sprintRejectedBody')
+                : t('runStatus.rejectedBody'))
         }
         dismissLabel={t('runStatus.dismiss')}
         onClose={dismissOutcome}
-        icon={outcome?.status === 'completed' ? 'checkmark-circle' : 'alert-circle'}
+        icon={
+          outcome?.status === 'completed'
+            ? outcome.capped
+              ? 'information-circle'
+              : 'checkmark-circle'
+            : 'alert-circle'
+        }
         tone={outcome?.status === 'completed' ? 'accent' : 'danger'}
       />
     </SafeAreaView>
@@ -611,6 +638,7 @@ function runStatusBadge(
 function RunRow({ activity, colors }: RunRowProps) {
   const { t, language } = useI18n();
 
+  const isSprint = activity.activityType === 'sprint';
   const pace =
     activity.averagePace ||
     (activity.distanceKm > 0
@@ -630,7 +658,7 @@ function RunRow({ activity, colors }: RunRowProps) {
       accessibilityRole="button"
     >
       <View style={[styles.runIcon, { backgroundColor: colors.accentSoft }]}>
-        <Ionicons name="walk-outline" size={20} color={colors.accent} />
+        <Ionicons name={isSprint ? 'flash-outline' : 'walk-outline'} size={20} color={colors.accent} />
       </View>
 
       <View style={styles.runInfo}>
@@ -639,8 +667,21 @@ function RunRow({ activity, colors }: RunRowProps) {
         </Text>
         <View style={styles.runMetaRow}>
           <Text style={[styles.runMeta, { color: colors.muted }]}>
-            {formatDuration(activity.durationMinutes * 60)}
+            {isSprint
+              ? `${formatSprintSeconds(activity.durationMinutes * 60)} ${t('dashboard.units.s')}`
+              : formatDuration(activity.durationMinutes * 60)}
           </Text>
+          {isSprint ? (
+            <View
+              style={[styles.runBadge, { backgroundColor: colors.accentSoft }]}
+              accessibilityLabel={t('activity.types.sprint')}
+            >
+              <Ionicons name="flash" size={10} color={colors.accent} />
+              <Text style={[styles.runBadgeText, { color: colors.accent }]}>
+                {t('activity.types.sprint')}
+              </Text>
+            </View>
+          ) : null}
           {badge ? (
             <View
               style={[styles.runBadge, { backgroundColor: badge.soft }]}
@@ -655,10 +696,14 @@ function RunRow({ activity, colors }: RunRowProps) {
 
       <View style={styles.runRight}>
         <Text style={[styles.runDistance, { color: colors.text }]}>
-          {`${formatDistance(activity.distanceKm)} ${t('dashboard.units.km')}`}
+          {`${formatActivityDistance(activity.distanceKm, isSprint)} ${t(
+            isSprint ? 'dashboard.units.m' : 'dashboard.units.km'
+          )}`}
         </Text>
         <Text style={[styles.runPace, { color: colors.muted }]}>
-          {`${pace} ${t('dashboard.units.minPerKm')}`}
+          {isSprint
+            ? `${formatSprintSpeed(activity.distanceKm, activity.durationMinutes)} ${t('dashboard.units.kmh')}`
+            : `${pace} ${t('dashboard.units.minPerKm')}`}
         </Text>
       </View>
     </PressableScale>

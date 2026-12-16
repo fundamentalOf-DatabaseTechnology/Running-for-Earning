@@ -20,6 +20,22 @@ export function formatDistance(km: number): string {
   return km.toFixed(1);
 }
 
+/** Numeric distance without its unit: metres for sprints, formatted km for runs. */
+export function formatActivityDistance(distanceKm: number, isSprint: boolean): string {
+  return isSprint ? String(Math.round(distanceKm * 1000)) : formatDistance(distanceKm);
+}
+
+/** Sprint durations read better with a decimal of a second than as "0m 12s". */
+export function formatSprintSeconds(totalSeconds: number): string {
+  return (Math.round(totalSeconds * 10) / 10).toFixed(1);
+}
+
+/** Sprint speed in km/h — min/km is confusing over 100 m. */
+export function formatSprintSpeed(distanceKm: number, durationMinutes: number): string {
+  if (distanceKm <= 0 || durationMinutes <= 0) return '–';
+  return (distanceKm / (durationMinutes / 60)).toFixed(1);
+}
+
 export function formatRunDate(isoDate: string, language: string): string {  const date = isoDate.includes('T') ? new Date(isoDate) : new Date(`${isoDate}T00:00:00`);
 
   return date.toLocaleDateString(language === 'de' ? 'de-DE' : 'en-US', {

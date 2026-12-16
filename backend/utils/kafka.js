@@ -1,4 +1,5 @@
 const { Kafka, logLevel } = require('kafkajs');
+const { classifyActivityType } = require('./antiCheat');
 
 // Every Kafka interaction in the API lives in this file. Routes only ever call
 // `sendRunEvent` / `publishProcessedRun`, so kafkajs stays swappable and a broker
@@ -104,7 +105,11 @@ async function disconnectProducer() {
  *
  * `value` shape is part of the pipeline contract — the PySpark job and the
  * Node processor both read it:
- *   { activityId, userId, distanceKm, durationMinutes, timestamp }
+ *   { activityId, userId, distanceKm, durationMinutes, activityType, timestamp }
+ *
+ * `activityType` is informational only: both processors re-derive it from
+ * `distanceKm` (and the API settles from the stored row), so a forged value
+ * cannot relax validation or bypass the sprint cap.
  *
  * Throws when the broker is unreachable so POST /api/activities can answer 503
  * instead of silently queueing a run that will never be processed.
@@ -127,6 +132,7 @@ async function sendRunEvent(runData) {
     userId: String(userId),
     distanceKm: Number(distanceKm),
     durationMinutes: Number(durationMinutes),
+    activityType: classifyActivityType(distanceKm),
     timestamp: (timestamp instanceof Date ? timestamp : new Date(timestamp ?? Date.now())).toISOString()
   };
 
