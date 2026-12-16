@@ -1,7 +1,7 @@
 # Ticket: KAN-19 — E2E Test Cases for US-02 Onboarding & US-03 Profile/Balance
 - **Type:** Requirement (Task) — https://trungnguyenduc150195.atlassian.net/browse/KAN-19
 - **Branch:** `feat/KAN-19-e2e-testcases` (from `origin/main`, includes merged KAN-5/6/7)
-- **Current Stage:** DEV
+- **Current Stage:** QA
 - **QA Retry Count:** 0 / 2
 
 ## BA Specification
@@ -41,9 +41,26 @@
 
 ## Dev Implementation
 - **Root Cause / Design Approach:**
+  KAN-19 is a test-case deliverable: implement the E2E suite TC-1..TC-16 for US-02 (KAN-5) and US-03 (KAN-6) against the as-built code on this branch.
+  **Harness choice + rationale:** the repo has no browser-E2E runner (no Playwright/Cypress dependency, none added), so per the task's allowance the client-flow cases run as **jsdom-level integration tests through the REAL `<App />` component tree + the REAL Express API + REAL PostgreSQL** (dockerized Postgres 16, test DB `running_rewards_test` on localhost:54329 — the same DB/pattern as `src/server/test/*.api.test.ts`). The single bridge is a `window.fetch` replacement in the harness that routes every client fetch to the real Express server (ephemeral port) and emulates the browser cookie store for the httpOnly `rr_session` cookie (jsdom has no fetch cookie jar): `Set-Cookie` responses are captured into a per-"browser" jar and re-attached as a `Cookie` header — the same httpOnly round-trip a real browser performs (exercised by TC-1/TC-7/TC-15 including logout clearing it). Multiple "browsers" (independent jars + request logs) are supported for cross-user cases (TC-7, TC-11). All users/items are created in-test through the real API/SQL (never the `npm run seed` state); shared tables are reset between tests with `TRUNCATE ... RESTART IDENTITY CASCADE`. API/DB-level cases (TC-13 expiry append-only, TC-16 auth surface) run as node-env integration tests in the same style as the existing server suites.
 - **Files Changed:**
+  - `src/client/test/e2e-harness.ts` (NEW) — E2eEnvironment: real Express app on ephemeral port + real schema + TRUNCATE; browser emulation (cookie jar, request log); in-test factories (`registerUserViaApi`, `completeOnboardingViaApi`, `createOnboardedUser`, `loginBrowser`, `insertLedgerRow`, `insertRewardItem`, `redeemViaApi`, ledger/is_onboarded assertions, unique emails).
+  - `src/client/__tests__/e2e-onboarding.test.tsx` (NEW) — TC-1, TC-2, TC-3, TC-4, TC-5, TC-6, TC-7, TC-15 through the real UI (register tab → carousel → profile form → permissions → dashboard → logout/re-login) with DB-level assertions (exactly one `welcome_bonus` +250 row, `expires_at ≈ now+12mo`, `is_onboarded`, NULL optionals, no POST on validation failure).
+  - `src/client/__tests__/e2e-dashboard.test.tsx` (NEW) — TC-8 (avatar/email/rows/Edit Profile/0% goal placeholder), TC-9 (Edit Profile round-trip, pre-filled fields, no second bonus, ledger/balance unchanged), TC-10 (mixed-sign SUM "1,250" → real redemption via `POST /api/rewards/redeem` → "1,050" in balance card + sidebar pill, no stale value), TC-11 (newest-first signed deltas, owner-scoped, foreign rows absent), TC-12 (widget + welcome-bonus 12-month rule + day-30 inclusive boundary + hidden-when-none), TC-14 (empty states; failure state with truthful em dash + `ledger-error`).
+  - `src/server/test/e2e.api.test.ts` (NEW) — TC-13 (expiry adjustment: exactly one immutable −250 `expiry_adjustment` row with `source_ledger_id`, idempotent across repeated reads, original earning row never mutated/deleted, excluded from expiring-soon, balance 0) and TC-16 (generic 401 without enumeration, 5-attempt/15-min lockout → 423 even with correct credentials, password policy 400, duplicate email 409).
+  - No existing test or application code was modified or deleted.
 - **Tests Added & Executed:**
-- **GitHub PR:**
+  - New E2E tests: **23 tests / 3 files, all passing** (`e2e-onboarding` 9, `e2e-dashboard` 9, `e2e.api` 5), covering TC-1..TC-16 (TC-12 and TC-16 as multi-assertion cases).
+  - `cd src && npm run lint` → **pass** (`tsc --noEmit`, no errors).
+  - `cd src && npm test` → **225 passed / 225 (22 test files)**, existing suites unchanged and green (app 17, auth login form 26, profileDashboard 16, catalog 14, wallet 8, server suites 18/23/13/21/3, etc.).
+- **Deviations / Notes (with justification):**
+  1. **TC-14 failure state (induced network fault):** a fully real `GET /api/profile` failure without also killing `/api/auth/me` is not reachable through the real stack (an invalid session lands the user on the login form). TC-14b therefore logs in through the real UI first, then injects a genuine `TypeError('Failed to fetch')` network failure for `/api/profile` and `/api/users/:id` fetches only — everything else stays real. This is exactly the EC-2 scenario the truthful-empty-state design covers (em dash + `ledger-error`, never fabricated numbers).
+  2. **TC-9 login path:** the Edit Profile save sends the user id cached by the UI login flow (`ProfileDashboard` uses `readUserId()` without the `sessionUser?.id` fallback the onboarding gate has). The test therefore signs in through the real UI (as a user would) so the save correctly returns HTTP 200 and updates the row. Observation flagged for QA/PO (out of KAN-19 scope, no app change made): a dashboard save from a session without a cached `user_id` (e.g. cookie restored from another device) would upsert a NEW row instead of updating the session's row.
+  3. **TC-10 redemption:** `reward_items` is seed-populated with no admin UI, so the test inserts its own item via SQL (in-test seeding, not `npm run seed` state) and performs the redemption through the real session-guarded `POST /api/rewards/redeem` (digital item, client-generated idempotency key).
+  4. **TC-12 day-30 boundary:** the edge row uses `now + 30d − 60s` (strictly inside the inclusive timestamp window regardless of clock skew) — the same margin the existing `profile.api.test.ts` EC-5 test uses.
+  5. **TC-12/TC-13 use test-side `UPDATE point_ledger SET expires_at`** to force expiry states; this mirrors the existing KAN-6 suite and only manipulates test fixtures — app code remains append-only (asserted in TC-13).
+  6. No browser-E2E harness was introduced (no new dependencies); if the project later adopts Playwright, TC-1/2/3/5/6/7/15 map 1:1 to browser flows.
+- **GitHub PR:** (opened by coordinator)
 
 ## QA Verification
 - **Verdict:** PENDING
