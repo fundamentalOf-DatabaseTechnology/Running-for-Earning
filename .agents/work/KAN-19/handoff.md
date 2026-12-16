@@ -60,7 +60,7 @@
   4. **TC-12 day-30 boundary:** the edge row uses `now + 30d − 60s` (strictly inside the inclusive timestamp window regardless of clock skew) — the same margin the existing `profile.api.test.ts` EC-5 test uses.
   5. **TC-12/TC-13 use test-side `UPDATE point_ledger SET expires_at`** to force expiry states; this mirrors the existing KAN-6 suite and only manipulates test fixtures — app code remains append-only (asserted in TC-13).
   6. No browser-E2E harness was introduced (no new dependencies); if the project later adopts Playwright, TC-1/2/3/5/6/7/15 map 1:1 to browser flows.
-- **GitHub PR:** (opened by coordinator)
+- **GitHub PR:** https://github.com/fundamentalOf-DatabaseTechnology/Running-for-Earning/compare/main...feat/KAN-19-e2e-testcases (NOT yet opened — GitHub API unreachable at closeout: TLS handshake timeouts on both the GitHub App connector and gh CLI; branch is pushed. Open via the compare URL or retry once connectivity returns.)
 
 ## QA Verification
 - **Verdict: PASS** (@ 1a7115d, QA @ 91874a3) — all TC-1..TC-16 verified as implemented with assertions matching the Given/When/Then, full suite green on real PostgreSQL, app code untouched, no defects found.
