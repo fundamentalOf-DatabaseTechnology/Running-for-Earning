@@ -1,0 +1,49 @@
+# Analytics dashboards (Dremio + Superset). Joins the pipeline's network so Dremio can reach minio:9000.
+#   docker compose -f docker-compose.dashboard.yml up -d --build
+#   Dremio  http://localhost:9047   Superset http://localhost:8088 (admin / admin)
+name: running-for-earning-dashboard
+
+services:
+  dremio:
+    image: dremio/dremio-oss:latest
+    ports:
+      - "9047:9047"
+      - "31010:31010"
+      - "32010:32010"
+    environment:
+      - DREMIO_JAVA_SERVER_EXTRA_OPTS=-Dpaths.dist=file:///opt/dremio/data/dist
+    volumes:
+      - dremio-data:/opt/dremio/data
+    mem_limit: 6g
+    networks: [lake]
+
+  superset:
+    build: ./docker/superset
+    image: rr-superset:6.1.0-dremio
+    ports:
+      - "8088:8088"
+    environment:
+      - SUPERSET_SECRET_KEY=change_me_now
+    volumes:
+      - superset-home:/app/superset_home
+    # Apply metadata migrations + roles on every start (idempotent), create admin if missing, then serve.
+    command:
+      - sh
+      - -c
+      - >-
+        superset db upgrade &&
+        (superset fab create-admin --username admin --firstname Admin --lastname User --email admin@example.com --password admin || true) &&
+        superset init &&
+        /app/docker/entrypoints/run-server.sh
+    depends_on: [dremio]
+    mem_limit: 4g
+    networks: [lake]
+
+networks:
+  lake:
+    external: true
+    name: running-for-earning_default
+
+volumes:
+  dremio-data:
+  superset-home:
