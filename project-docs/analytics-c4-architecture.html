@@ -512,6 +512,36 @@
         <a class="btn" href="http://localhost:8088" target="_blank">Superset</a>
         <a class="btn ghost" href="http://localhost:8088/superset/dashboard/list/" target="_blank">dashboard list</a>
       </div>
+
+      <div class="dc-subtitle">What the dashboard shows</div>
+      <p>The “Rewards Economy” dashboard is the consumer-facing layer of the pipeline: it turns
+      the four gold KPI tables into four charts, refreshed automatically as data flows through
+      the pipeline (≤ ~5 min end-to-end).</p>
+      <table class="c4-table">
+        <tr><th>Chart</th><th>What it shows</th><th>Purpose &amp; insight</th></tr>
+        <tr>
+          <td><strong>Daily points</strong><br><span style="font-size:11px;color:var(--muted)">line chart · <code>gold.daily_points</code></span></td>
+          <td>Earned, redeemed and expired points per UTC day, plus the resulting net point balance.</td>
+          <td>The health check of the loyalty economy. <em>Insight:</em> is point issuance balanced by redemption, or are points piling up as a future liability? Diverging earned-vs-redeemed lines flag an inflation risk; the expired line shows how much value lapses unused.</td>
+        </tr>
+        <tr>
+          <td><strong>Redemption funnel</strong><br><span style="font-size:11px;color:var(--muted)">aggregate · <code>gold.redemption_funnel</code></span></td>
+          <td>Every redemption by fulfilment status: <code>used</code>, <code>pending</code>, or <code>expired</code> (voucher validity window).</td>
+          <td>Where earned points land. <em>Insight:</em> a high pending share means users earn but never spend (engagement gap); a high expired share means the redemption flow is losing them — friction, confusing vouchers, or too-short validity windows.</td>
+        </tr>
+        <tr>
+          <td><strong>Top rewards</strong><br><span style="font-size:11px;color:var(--muted)">table · <code>gold.top_rewards</code></span></td>
+          <td>Items ranked by redemption count, with current stock and a stock-pressure flag (<code>healthy</code> / <code>low</code> / <code>out_of_stock</code>).</td>
+          <td>What users actually want. <em>Insight:</em> popular-but-out-of-stock rewards directly erode trust in the program; the ranking tells which items to restock first and which catalog entries never earn their place.</td>
+        </tr>
+        <tr>
+          <td><strong>Expiring-soon points</strong><br><span style="font-size:11px;color:var(--muted)">table · <code>gold.expiring_soon</code></span></td>
+          <td>Per user, the point balance expiring inside 30 / 60 / 90 days, plus the earliest expiry date.</td>
+          <td>The churn-warning radar. <em>Insight:</em> large soon-expiring balances are users about to lose value — ideal targets for a re-engagement nudge (“you have 1,200 points expiring Friday”); for the business, they mark imminent liability write-offs.</td>
+        </tr>
+      </table>
+      <p style="margin-top:8px;">All four charts read from the <code>gold</code> Iceberg tables served by
+      Dremio — the dashboard never queries the app database directly.</p>
       <div class="backlink"><a href="#l1">↑ back to Level 1</a> · <a href="#l2">Level 2</a></div>
     </div>
 
