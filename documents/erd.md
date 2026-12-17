@@ -371,13 +371,14 @@ erDiagram
         ObjectId id PK "_id"
         ObjectId chatId FK "required, ref CHATS"
         ObjectId senderId FK "required, ref USERS"
-        string scheme "enum x25519-v1, default x25519-v1"
-        string ciphertext "required, opaque to the server"
-        string nonce "required"
-        string senderKey "required, per-message ephemeral public key"
-        string wrappedKey "nullable, content key sealed for the sender"
-        string keyNonce "nullable"
-        object[] wrappedKeys "embedded: userId, key, nonce (one per participant)"
+        string text "nullable, plain message body (max 2000)"
+        string scheme "legacy, enum x25519-v1"
+        string ciphertext "legacy, nullable"
+        string nonce "legacy, nullable"
+        string senderKey "legacy, nullable"
+        string wrappedKey "legacy, nullable"
+        string keyNonce "legacy, nullable"
+        object[] wrappedKeys "legacy embedded: userId, key, nonce"
         ObjectId[] readBy FK "ref USERS"
         date createdAt
         date updatedAt
@@ -570,9 +571,9 @@ the declaration. Every collection also has the implicit `{_id}` index.
 3. **The ledger is an append-only chain, not a tree.** `prevHash` holds the
    previous entry's `currentHash` (itself unique), so entries form one chain per
    user. Editing or removing a row invalidates `GET /ledger/verify`.
-4. **Messaging is end-to-end encrypted.** `messages` stores ciphertext plus a
-   wrapped content key per participant; the server never holds plaintext, so the
-   ERD cannot describe message content as data — only the envelope.
+4. **Messages are plain text.** `messages.text` holds the message body so every
+   participant sees it; the legacy encrypted envelope columns are kept nullable
+   for rows written by older clients.
 5. **Points live only in `pointledgers`.** `users.points` was removed; any balance
    is `$sum` over `delta`, and `users.stats` is a separate run-tally that never
    holds points.
@@ -580,10 +581,14 @@ the declaration. Every collection also has the implicit `{_id}` index.
    decrement, ledger append and redemption insert in one session, which is why
    `redemptions` and `pointledgers` must stay consistent — an invariant code has
    to uphold, not the schema.
-7. **`heatmap_cells` is derived, not part of the model.** It is rebuilt from
-   scratch by `spark/heatmap_job.py`, so nothing in the API writes it — one row
-   per published H3 hexagon:
+7. **`heatmap_cells` is derived, not part of the model.** It is maintained by
+   `spark/heatmap_stream.py` (incrementally, from the `heatmap-events` Kafka
+   topic) and rebuilt from scratch by `spark/heatmap_job.py`, so nothing in the
+   API writes it — one row per H3 hexagon:
    `{h3_index (unique), point_count, user_count, center_lat, center_lng}`.
-   It is read-only from the app's side (`backend/models/HeatmapCell.js` declares
-   the shape and serves `GET /api/heatmap`), and a hexagon appears at all only
-   when at least three distinct runners passed through it.
+   Every cell the jobs see is stored; `GET /api/heatmap` applies the k-anonymity
+   floor (`user_count >= 3`) at read time, so a hexagon is only served once at
+   least three distinct runners have passed through it. The stream's exact
+   distinct-runner ledger is `heatmap_cell_users` (`{h3_index, user_id}` unique)
+   and its idempotency claims live in `heatmap_processed_activities`
+   (`{activityId}` unique).

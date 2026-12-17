@@ -79,7 +79,11 @@ async function sendExpoPush(deviceToken, title, body, data) {
       title,
       body,
       data: toDataStrings(data),
-      sound: 'default'
+      sound: 'default',
+      // Android 8+ drops notifications without a matching channel; the app
+      // creates `default` on startup, and priority wakes the device.
+      channelId: 'default',
+      priority: 'high'
     })
   });
 
@@ -90,7 +94,11 @@ async function sendExpoPush(deviceToken, title, body, data) {
     return { sent: true, provider: 'expo', messageId: ticket.id };
   }
 
-  return { sent: false, provider: 'expo', reason: ticket?.message ?? `http-${res.status}` };
+  return {
+    sent: false,
+    provider: 'expo',
+    reason: ticket?.details?.error ?? ticket?.message ?? payload?.errors?.[0]?.message ?? `http-${res.status}`
+  };
 }
 
 /**

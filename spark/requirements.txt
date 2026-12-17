@@ -4,7 +4,8 @@
 # MongoDB connectors are Maven artifacts resolved by --packages, not Python
 # packages.
 #
-# pymongo  - driver used inside foreachBatch (run_processor) and for index upkeep
-# h3       - hexagonal indexing for the GPS heatmap (heatmap_job)
+# pymongo  - driver used inside foreachBatch (run_processor, heatmap_stream) and
+#            for index upkeep (heatmap_job)
+# h3       - hexagonal indexing for the GPS heatmap (heatmap_stream, heatmap_job)
 pymongo>=4.6
 h3>=4.0

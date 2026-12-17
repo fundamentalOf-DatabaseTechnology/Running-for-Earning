@@ -42,6 +42,19 @@ async function sendNotification({ recipientId, type = 'system', title, body, dat
     const user = await User.findById(recipientId).select('deviceToken');
     const push = await sendPushNotification(user?.deviceToken, title, body, payload.data);
 
+    // Expo/FCM report dead tokens this way; clear it so later sends do not keep
+    // failing until the app registers a fresh one.
+    if (
+      !push.sent &&
+      user?.deviceToken &&
+      ['DeviceNotRegistered', 'InvalidRegistration', 'UNREGISTERED'].includes(push.reason)
+    ) {
+      await User.updateOne(
+        { _id: recipientId, deviceToken: user.deviceToken },
+        { $set: { deviceToken: null } }
+      ).catch(() => {});
+    }
+
     return {
       notification: payload,
       delivered: push.sent ? 'push' : 'stored',

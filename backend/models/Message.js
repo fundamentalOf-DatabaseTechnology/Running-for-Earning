@@ -34,13 +34,15 @@ const messageSchema = new mongoose.Schema(
       required: true,
       index: true
     },
-    // Messages are stored as opaque ciphertext: the server never sees plaintext.
-    // Envelope produced by frontend/src/lib/e2ee.ts:
-    //   direct: K = SHA512(DH(senderIdentity, recipientIdentity) ||
-    //                      DH(ephemeral, recipientIdentity))[0..32]
-    //           wrappedKey = K sealed to the sender's own identity key
-    //   group:  K is random per message and wrapped once per participant in
-    //           `wrappedKeys`, each under the same static+ephemeral DH scheme.
+    // Plain text body so every participant can read the message. Messages are
+    // no longer end-to-end encrypted; the envelope fields below are kept so
+    // rows written by older clients still load.
+    text: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 2000
+    },
     scheme: {
       type: String,
       enum: ['x25519-v1'],
@@ -49,16 +51,16 @@ const messageSchema = new mongoose.Schema(
     },
     ciphertext: {
       type: String,
-      required: true
+      default: null
     },
     nonce: {
       type: String,
-      required: true
+      default: null
     },
     // Ephemeral public key the sender generated for this one message.
     senderKey: {
       type: String,
-      required: true
+      default: null
     },
     // Direct chats: the message key sealed for the sender's own log.
     wrappedKey: {

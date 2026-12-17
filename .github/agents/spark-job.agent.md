@@ -1,6 +1,6 @@
 ---
 name: spark-job
-description: Write or change the PySpark Kafka/MongoDB jobs in spark/ — the streaming run processor and the H3 heatmap batch job. Use for any pipeline or analytics change.
+description: Write or change the PySpark Kafka/MongoDB jobs in spark/ — the streaming run processor, the incremental H3 heatmap stream and its batch rebuild. Use for any pipeline or analytics change.
 tools: [read, edit, search, execute, todo]
 target: vscode
 ---
@@ -15,12 +15,18 @@ they record the decisions and the dead ends.
 ## Pipeline shape
 
 ```
-POST /api/activities → run-events → processor → run-processed → API consumer → MongoDB
-                                     (points)     (verdict)       (ledger, stats, push)
+POST /api/activities → run-events     → processor → run-processed → API consumer → MongoDB
+                                     → heatmap-events → heatmap_stream.py → heatmap_cells
 ```
 
 `spark/run_processor.py` writes MongoDB directly. `backend/scripts/run-processor.js`
 publishes instead. **They are alternates, not a cluster** — run one at a time.
+
+The heatmap has two writers over the same collections: `spark/heatmap_stream.py`
+(incremental: claims each activity in `heatmap_processed_activities`, `$inc`s
+`heatmap_cells`, keeps exact distinct runners in `heatmap_cell_users`) and
+`spark/heatmap_job.py` (full rebuild of all three with `mode("overwrite")`).
+The k-anonymity floor lives in `GET /api/heatmap`, so both write every cell.
 
 ## Package coordinates are version-sensitive
 
@@ -54,7 +60,9 @@ is silently ignored — use `spark-submit --packages` or `PYSPARK_SUBMIT_ARGS`.
 - **The connector infers the schema from the data.** Naming a field that does not
   exist (`routeGeoJSON.geometry`) is a `FIELD_NOT_FOUND` analysis error, not a
   null. There is no `coalesce` escape hatch.
-- **Privacy**: the heatmap publishes a hexagon only when `user_count >= 3`.
+- **Privacy**: the heatmap API serves a hexagon only when `user_count >= 3`
+  (enforced in `backend/routes/heatmap.js`). Both jobs write every cell they see,
+  below the floor too, so counts can accumulate until a third runner arrives.
 
 ## Definition of done
 

@@ -1604,10 +1604,18 @@ export type GroupEnvelope = {
   wrappedKeys: ChatKeyWrap[];
 };
 
-export type ChatLastMessage = ChatEnvelope & {
+export type ChatLastMessage = {
   id: string;
+  text: string | null;
   senderId: string | null;
   createdAt: string | null;
+  // Envelope fields are kept for messages written by older clients.
+  scheme?: string;
+  ciphertext?: string | null;
+  nonce?: string | null;
+  senderKey?: string | null;
+  wrappedKey?: string | null;
+  keyNonce?: string | null;
   wrappedKeys?: ChatKeyWrap[];
 };
 
@@ -1624,14 +1632,22 @@ export type ChatSummary = {
   updatedAt: string | null;
 };
 
-export type ChatMessage = ChatEnvelope & {
+export type ChatMessage = {
   id: string;
   chatId: string;
   senderId: string | null;
   sender: ChatUser | null;
-  wrappedKeys: ChatKeyWrap[];
+  text: string | null;
   readBy: string[];
   createdAt: string | null;
+  // Envelope fields are kept for messages written by older clients.
+  scheme?: string;
+  ciphertext?: string | null;
+  nonce?: string | null;
+  senderKey?: string | null;
+  wrappedKey?: string | null;
+  keyNonce?: string | null;
+  wrappedKeys?: ChatKeyWrap[];
 };
 
 /** Someone you follow who follows you back — the only 1:1 chat candidates. */
@@ -1669,12 +1685,13 @@ type MessagePayload = {
   chatId?: string;
   senderId?: string | null;
   sender?: ChatUser | null;
+  text?: string | null;
   scheme?: string;
-  ciphertext?: string;
-  nonce?: string;
-  senderKey?: string;
-  wrappedKey?: string;
-  keyNonce?: string;
+  ciphertext?: string | null;
+  nonce?: string | null;
+  senderKey?: string | null;
+  wrappedKey?: string | null;
+  keyNonce?: string | null;
   wrappedKeys?: ChatKeyWrap[];
   readBy?: string[];
   createdAt?: string | null;
@@ -1701,13 +1718,7 @@ function toChatMessage(message: MessagePayload): ChatMessage {
     chatId: message.chatId ?? '',
     senderId: message.senderId ?? message.sender?.id ?? null,
     sender: message.sender ?? null,
-    scheme: message.scheme ?? 'x25519-v1',
-    ciphertext: message.ciphertext ?? '',
-    nonce: message.nonce ?? '',
-    senderKey: message.senderKey ?? '',
-    wrappedKey: message.wrappedKey ?? '',
-    keyNonce: message.keyNonce ?? '',
-    wrappedKeys: message.wrappedKeys ?? [],
+    text: message.text ?? null,
     readBy: message.readBy ?? [],
     createdAt: message.createdAt ?? null,
   };
@@ -1794,25 +1805,34 @@ export async function fetchChatMessages(
 export async function sendChatMessage(
   token: string | null | undefined,
   chatId: string,
-  envelope: ChatEnvelope | GroupEnvelope
+  text: string
 ): Promise<ChatMessage> {
   const data = await postJson<{ message: MessagePayload }>(
     `/api/chats/${chatId}/messages`,
-    envelope,
+    { text },
     token
   );
   return toChatMessage(data.message);
 }
 
-/** Publishes this device's X25519 public key (once per account). */
+/**
+ * Publishes this device's X25519 public key. `rotate` explicitly replaces a
+ * key registered elsewhere (self-healing after app data was wiped or on a new
+ * device); without it the server refuses to replace an existing key.
+ */
 export function registerChatKey(
   token: string | null | undefined,
-  chatPublicKey: string
-): Promise<{ success: boolean; chatPublicKey: string }> {
-  return putJson('/api/users/me/chat-key', { chatPublicKey }, token);
+  chatPublicKey: string,
+  options?: { rotate?: boolean }
+): Promise<{ success: boolean; chatPublicKey: string; rotated?: boolean }> {
+  return putJson(
+    '/api/users/me/chat-key',
+    options?.rotate ? { chatPublicKey, rotate: true } : { chatPublicKey },
+    token
+  );
 }
 
-export type NotificationType = 'comment' | 'badge' | 'redemption' | 'system';
+export type NotificationType = 'comment' | 'badge' | 'redemption' | 'message' | 'system';
 
 export type AppNotification = {
   id: string;

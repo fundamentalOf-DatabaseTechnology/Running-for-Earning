@@ -77,8 +77,9 @@ const userSchema = new mongoose.Schema(
       default: null
     },
     // X25519 public key for end-to-end encrypted chat. The private key never
-    // leaves the device; it is registered once and cannot be silently replaced
-    // (that would orphan the history encrypted for the old key).
+    // leaves the device; a differing key is only accepted through an explicit
+    // recovery rotation (PUT /users/me/chat-key with rotate: true), which leaves
+    // history encrypted for the old key unreadable.
     chatPublicKey: {
       type: String,
       default: null,

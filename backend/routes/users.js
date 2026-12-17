@@ -280,9 +280,12 @@ router.post('/device-token', requireAuth, async (req, res) => {
   }
 });
 
-// PUT /api/users/me/chat-key — publish the device's X25519 public key once.
+// PUT /api/users/me/chat-key — publish this device's X25519 public key.
+// A differing key is refused by default so history is not silently orphaned;
+// the client can pass `rotate: true` to recover automatically after app data
+// was wiped or on a new device (older messages then stay unreadable).
 router.put('/me/chat-key', requireAuth, async (req, res) => {
-  const { chatPublicKey } = req.body || {};
+  const { chatPublicKey, rotate } = req.body || {};
 
   if (typeof chatPublicKey !== 'string' || chatPublicKey.trim() === '') {
     return res.status(400).json({ message: 'chatPublicKey is required (base64)' });
@@ -295,8 +298,22 @@ router.put('/me/chat-key', requireAuth, async (req, res) => {
   }
 
   try {
-    // Registering a different key would orphan everything encrypted for the old
-    // one, so a second, differing key is refused instead of silently applied.
+    if (rotate === true) {
+      const existing = await User.findById(req.user._id).select('chatPublicKey');
+
+      if (!existing) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+
+      const rotated = Boolean(existing.chatPublicKey && existing.chatPublicKey !== key);
+
+      if (existing.chatPublicKey !== key) {
+        await User.updateOne({ _id: req.user._id }, { $set: { chatPublicKey: key } });
+      }
+
+      return res.json({ success: true, chatPublicKey: key, rotated });
+    }
+
     const updated = await User.findOneAndUpdate(
       { _id: req.user._id, $or: [{ chatPublicKey: null }, { chatPublicKey: key }] },
       { $set: { chatPublicKey: key } },
@@ -317,7 +334,7 @@ router.put('/me/chat-key', requireAuth, async (req, res) => {
       });
     }
 
-    return res.json({ success: true, chatPublicKey: updated.chatPublicKey });
+    return res.json({ success: true, chatPublicKey: updated.chatPublicKey, rotated: false });
   } catch (err) {
     console.error('Register chat key error:', err);
     return res.status(500).json({ message: 'Failed to register the chat key' });

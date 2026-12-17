@@ -15,6 +15,7 @@ const ICONS: Record<NotificationType, keyof typeof Ionicons.glyphMap> = {
   comment: 'chatbubble-ellipses-outline',
   badge: 'ribbon-outline',
   redemption: 'gift-outline',
+  message: 'chatbubbles-outline',
   system: 'notifications-outline',
 };
 
@@ -42,6 +43,12 @@ export default function NotificationsScreen() {
 
     if (notification.type === 'redemption') {
       router.push('/(app)/redemptions');
+      return;
+    }
+
+    if (notification.type === 'message') {
+      const chatId = notification.data.chatId;
+      if (chatId) router.push(`/(app)/chats/${chatId}`);
     }
   };
 

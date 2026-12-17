@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import AddByQr from '@/components/AddByQr';
 import { FadeIn, PressableScale } from '@/components/animations';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
@@ -65,6 +66,14 @@ export default function NewChatScreen() {
       active = false;
     };
   }, [token, t]);
+
+  const refreshContacts = useCallback(async () => {
+    try {
+      setContacts(await fetchChatContacts(token));
+    } catch {
+      // The follow itself succeeded; keep the current friends list.
+    }
+  }, [token]);
 
   const openRoom = useCallback((chatId: string) => {
     router.replace(`/(app)/chats/${chatId}`);
@@ -152,6 +161,8 @@ export default function NewChatScreen() {
           <Text style={[styles.noticeText, { color: colors.danger }]}>{error}</Text>
         </View>
       ) : null}
+
+      <AddByQr onFollowed={refreshContacts} />
 
       <Text style={[styles.sectionTitle, { color: colors.text }]}>{t('chats.friends')}</Text>
       <Text style={[styles.sectionHint, { color: colors.muted }]}>{t('chats.friendsHint')}</Text>

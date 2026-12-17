@@ -19,16 +19,21 @@ const toUserRef = (user) => {
 };
 
 const toLastMessage = (lastMessage) => {
-  if (!lastMessage || typeof lastMessage !== 'object' || lastMessage.ciphertext === undefined) {
+  if (
+    !lastMessage ||
+    typeof lastMessage !== 'object' ||
+    (lastMessage.text == null && lastMessage.ciphertext == null)
+  ) {
     return null;
   }
 
   return {
     id: String(lastMessage._id),
+    text: lastMessage.text ?? null,
     scheme: lastMessage.scheme ?? 'x25519-v1',
-    ciphertext: lastMessage.ciphertext,
-    nonce: lastMessage.nonce,
-    senderKey: lastMessage.senderKey,
+    ciphertext: lastMessage.ciphertext ?? null,
+    nonce: lastMessage.nonce ?? null,
+    senderKey: lastMessage.senderKey ?? null,
     wrappedKey: lastMessage.wrappedKey ?? null,
     keyNonce: lastMessage.keyNonce ?? null,
     wrappedKeys: (lastMessage.wrappedKeys ?? []).map((entry) => ({
@@ -74,10 +79,11 @@ function toMessagePayload(message) {
     chatId: String(message.chatId),
     senderId: sender?.id ?? null,
     sender,
+    text: message.text ?? null,
     scheme: message.scheme ?? 'x25519-v1',
-    ciphertext: message.ciphertext,
-    nonce: message.nonce,
-    senderKey: message.senderKey,
+    ciphertext: message.ciphertext ?? null,
+    nonce: message.nonce ?? null,
+    senderKey: message.senderKey ?? null,
     wrappedKey: message.wrappedKey ?? null,
     keyNonce: message.keyNonce ?? null,
     wrappedKeys: (message.wrappedKeys ?? []).map((entry) => ({

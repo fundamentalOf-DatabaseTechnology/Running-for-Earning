@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import type { AuthUser, Role } from '@/services/api';
+import { unregisterPushNotifications } from './pushNotifications';
 import { storage } from './storage';
 
 const TOKEN_KEY = 'auth_token';
@@ -80,13 +81,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Clear the device token on the account before the session ends, so the
+    // next user on this device (or a signed-out account) does not get its pushes.
+    if (token) {
+      await unregisterPushNotifications(token);
+    }
+
     await Promise.all([
       storage.removeItem(TOKEN_KEY),
       storage.removeItem(USER_KEY),
     ]);
     setToken(null);
     setUser(null);
-  }, []);
+  }, [token]);
 
   const updateUser = useCallback(
     async (patch: Partial<AuthUser>) => {

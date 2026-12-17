@@ -24,7 +24,8 @@ Runners log runs, earn points, and redeem them for products created by third-par
 documents/                      erd.md (Mermaid ERD) + erd.dbml (dbdiagram.io)
 docker-compose.yml              Kafka 4.4 KRaft + topic init + kafka-ui
 spark/run_processor.py          Structured Streaming: run-events -> points -> MongoDB
-spark/heatmap_job.py            Batch: GPS history -> H3 hexagon heatmap
+spark/heatmap_stream.py         Structured Streaming: heatmap-events -> incremental H3 cells
+spark/heatmap_job.py            Batch rebuild: GPS history -> H3 cells + users + claims
 scripts/kafka-smoke-test.py     PySpark <-> Kafka read check
 backend/
   server.js                     express app, route mounting, /health
@@ -45,7 +46,8 @@ backend/
   scripts/run-processor.js      dev stand-in for the Spark job: run-events -> points
                                 -> run-processed (no database access at all)
   utils/kafka.js                the only module that talks to Kafka: producer,
-                                sendRunEvent, publishProcessedRun, createConsumer
+                                sendRunEvent, sendHeatmapEvent, publishProcessedRun,
+                                createConsumer
   utils/runProcessing.js        computeRunVerdict (pure: sprint flat 5 / run 20 per km)
                                 + applyRunVerdict (DB, idempotent, sprint daily cap)
                                 + markRunFailed
@@ -88,7 +90,8 @@ frontend/
     (app)/my-qr.tsx              modal with the runner's QR code (encodes the user id)
     (app)/scanner.tsx            organizer QR scanner + manual id fallback
     (app)/notifications.tsx      notification inbox (unread styling, mark read / mark all)
-    (app)/chats/new.tsx          start a chat: friends, new group, club rooms
+    (app)/chats/new.tsx          start a chat: add by QR / user id (AddByQr),
+                                 friends, new group, club rooms
     (app)/chats/[chatId].tsx     E2EE chat room, direct or group (optimistic send, 5s polling)
   src/context/NotificationContext.tsx
                                inbox state + Socket.io subscription + push listener
@@ -358,8 +361,9 @@ Single-node **KRaft** (no ZooKeeper), `apache/kafka:4.4.0`. Three services:
 
 - `kafka` — broker on `localhost:9092`, data in the named volume `kafka-data`
 - `kafka-init` — one-shot, creates `run-events` / `run-processed` /
-  `redemption-events` / `notification-events` (3 partitions, RF 1) with
-  `--if-not-exists`, then exits
+  `redemption-events` / `notification-events` (3 partitions, RF 1) and
+  `heatmap-events` (6 partitions — the heatmap stream does more work per message),
+  with `--if-not-exists`, then exits
 - `kafka-ui` — browser on **http://localhost:8090**
 
 **Two listeners, deliberately.** `PLAINTEXT://:9092` advertises
@@ -392,6 +396,7 @@ POST /api/activities
   validate + anti-cheat (sync, pure)      -> 400 if impossible
   Activity.create({ status: 'pending' })
   sendRunEvent -> run-events
+  sendHeatmapEvent -> heatmap-events       (best effort: log only on failure)
   -> 202 { activityId, status: 'pending', processing: 'async' }
 
 run-events -> scripts/run-processor.js (or the PySpark job)
@@ -402,6 +407,8 @@ run-events -> scripts/run-processor.js (or the PySpark job)
 run-processed -> utils/runConsumer.js (inside the API)
   applyRunVerdict: claim, sprint daily-cap check, addLedgerEntry, stats $inc,
                    notification, final status
+
+heatmap-events -> spark/heatmap_stream.py       (see GPS heatmap below)
 ```
 
 ```powershell
@@ -536,18 +543,64 @@ left stuck in `processing`.
 polling `GET /api/activities/:id/status`. Publishing to `run-processed` from
 Spark would need a Kafka client in Python and a notify-only path in the consumer.
 
-### GPS heatmap (H3, batch)
+### GPS heatmap (H3): streaming + batch rebuild
 
-`spark/heatmap_job.py` explodes every stored track into one row per GPS fix,
-buckets the fixes into H3 cells, and replaces the `heatmap_cells` collection.
+The heatmap is maintained **incrementally from Kafka**. `POST /api/activities`
+publishes a small `heatmap-events` message for every accepted run;
+`spark/heatmap_stream.py` consumes it and folds that run's GPS track into H3
+cells. `spark/heatmap_job.py` remains the full rebuild / backfill from
+`activities`.
+
+```
+POST /api/activities
+  ├─ run-events        → processor (points, status)
+  └─ heatmap-events    → heatmap_stream.py
+                           claim activityId  (heatmap_processed_activities, unique)
+                           load routeGeoJSON (activities, one $in per micro-batch)
+                           explode → H3 res 10 → point_count per cell
+                           upsert (h3_index, user_id) (heatmap_cell_users, unique)
+                           $inc point_count / user_count on heatmap_cells
+```
 
 ```powershell
-python -m pip install -r spark/requirements.txt
+python -m pip install -r spark/requirements.txt      # pymongo + h3
+
+# live stream (Ctrl+C to stop)
+spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 `
+    spark/heatmap_stream.py
+
+# drain what is retained and exit (verification mode)
+spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 `
+    spark/heatmap_stream.py --once --starting-offsets earliest
+
+# full rebuild of heatmap_cells + heatmap_cell_users + heatmap_processed_activities
 spark-submit --packages org.mongodb.spark:mongo-spark-connector_2.13:11.2.0 `
-    spark/heatmap_job.py            # --resolution 10 --min-users 3
+    spark/heatmap_job.py
 ```
 
 Output document: `{ h3_index, point_count, user_count, center_lat, center_lng }`.
+
+**Why Kafka for the heatmap.** The batch model is O(total history) per refresh:
+every run re-explodes every GPS fix ever stored. The stream is O(new runs) — a
+micro-batch only touches the activities its messages name — and it is keyed by
+`userId` across `heatmap-events`' 6 partitions, so many concurrent runners add
+throughput instead of slowing the map. The event carries ids only (a track can be
+thousands of coordinates); the route is read from MongoDB.
+
+**Idempotency.** Kafka is at-least-once and Spark replays a micro-batch after a
+crash, so a run must not be counted twice. `heatmap_processed_activities` holds
+one row per `activityId` (unique index) — the insert is the claim, so a replayed
+message is skipped instead of re-incrementing cells. The stream re-applies the
+anti-cheat rules via `run_processor.build_verdict_frame`, so a forged message
+cannot put an impossible track on the map. Note the claim happens before the
+cell writes: a crash in that window skips the run (under-count, never
+double-count), and `heatmap_job.py` rebuilds the truth.
+
+**Distinct runners are exact.** `heatmap_cell_users` keeps one row per
+`(h3_index, user_id)`; the batch upsert reports which pairs were newly inserted,
+and only those raise `user_count` (and only they $inc), so a runner counts once
+per cell however many runs they add. That is why the rebuild uses
+`countDistinct` — it must agree with the ledger the stream maintains.
 
 **Resolution is a rendering decision, not a detail.** The app paints a soft cloud,
 so the cell size decides whether the map reads as routes or as isolated dots.
@@ -567,33 +620,55 @@ Facts that cost time to learn:
 | Feature / `geometry.coordinates` | cannot be supported. The connector infers the schema from the data, so naming a field that does not exist is a `FIELD_NOT_FOUND` analysis error, not a null |
 | `mode("overwrite")` | drops the collection, so indexes must be recreated after each write |
 | h3 | v4 API: `latlng_to_cell` / `cell_to_latlng`. The 3.x names (`geo_to_h3`) are gone |
+| Mongo connector + mixed-type coordinate arrays | schema inference coerces a `coordinates` array containing strings/`null` (a malformed track) — real routes are validated to numbers by `validateRoute`, so only corrupted documents are affected |
+| `upserted_ids` with `ordered=False` | pymongo still maps each bulk op index → inserted `_id`, which is how new `(cell, user)` pairs are counted |
 
-**Privacy.** `--min-users` (k-anonymity) drops any hexagon touched by fewer
-distinct runners, so a cell never exposes one person's route. `user_count` is
-`approx_count_distinct`; a two-runner cell would need a +50 % HyperLogLog error
-to reach three, so the gate holds — use `countDistinct` for an exact floor.
+**Privacy.** The k-anonymity floor is enforced by `GET /api/heatmap`: a hexagon
+is served only when `user_count >= 3`, so no cell can reveal one person's route.
+Both jobs write *every* cell they see — including cells with fewer than three
+runners — because a sub-threshold cell has to accumulate points until another
+runner passes through; the batch job no longer drops them (it used to, which
+would have discarded the history the stream relies on). `heatmap_job.py` writes
+exact `countDistinct` user counts to match the stream's pair ledger.
 
 **Demo data.** `node scripts/seed-heatmap-data.js` (in `backend/`) creates 12
 runners spread over Berlin, Hamburg, Munich and Cologne — three runners per city,
 each city's three sharing the same three loops so their cells pass k-anonymity,
-plus one private loop per runner that the job must drop (it does: every seeded
-cell has `user_count = 3`). The runners also follow each other (all 11/11
-edges). The script is idempotent and `--clean` removes the seeded runs; the
-heatmap only changes after `spark/heatmap_job.py` is re-run, because the cells
-are built by the batch job, not by the API.
+plus one private loop per runner (1 distinct runner, so those cells stay below
+the floor and are not served). The runners also follow each other (all 11/11
+edges). The script is idempotent and `--clean` removes the seeded runs. It
+writes `activities` only; run `spark/heatmap_job.py` to see them on the map (or
+submit a new run through the API to see the stream fold it in).
 
 **Serving it.** `GET /api/heatmap` reads the collection through
-`models/HeatmapCell.js`. That model sets `collection: 'heatmap_cells'` explicitly,
-because Mongoose would otherwise pluralise `HeatmapCell` to `heatmapcells` and
-the endpoint would silently return an empty list. Nothing in the API writes the
-collection — the batch job owns it — so the schema is read-only in practice and
-its declared indexes mirror the ones `ensure_index()` recreates after each
-overwrite.
+`models/HeatmapCell.js`, filtering `user_count: { $gte: 3 }` (the k-anonymity
+floor lives in `routes/heatmap.js`); `total` is a `countDocuments` with the
+same filter, so `truncated` never counts unpublished cells. That model sets
+`collection: 'heatmap_cells'` explicitly, because Mongoose would otherwise
+pluralise `HeatmapCell` to `heatmapcells` and the endpoint would silently return
+an empty list. Nothing in the API writes the collection — the Spark jobs own it —
+so the schema is read-only in practice and its declared indexes mirror the ones
+the jobs ensure after each overwrite / on stream start.
 
-**Input filtering.** Only `completed` activities are counted (`rejected` runs are
-anti-cheat failures), but a missing `status` is treated as completed so the map
-does not come out empty before `backfill-activity-status.js` has run. Fixes with
-null or out-of-range lat/lng are dropped before they can land in a bogus hexagon.
+**Upgrading an existing database.** After pulling the streaming pipeline run
+`spark/heatmap_job.py` once: it rebuilds `heatmap_cells` (now including
+sub-threshold cells), `heatmap_cell_users` and `heatmap_processed_activities` from
+history so the stream starts from a consistent state and does not re-count old
+runs.
+
+**Input filtering.** The rebuild counts only `completed` activities (`rejected`
+runs are anti-cheat failures), but treats a missing `status` as completed so the
+map does not come out empty before `backfill-activity-status.js` has run. The
+stream decides from the event's pace (via the shared verdict) instead of reading
+`status`, so it never races the run processor. Fixes with null or out-of-range
+lat/lng are dropped before they can land in a bogus hexagon.
+
+**If the stream falls behind.** Kafka retention is 7 days (`docker-compose.yml`).
+Raise `heatmap-events` partitions (`kafka-topics.sh --alter --add-partitions`)
+to scale the reader; raise `--max-offsets-per-trigger` (default 1000) to drain
+faster; the checkpoint (`./checkpoint/heatmap_stream`) remembers the offsets, so
+a restart resumes where it stopped. Deleting the checkpoint and starting with
+`--starting-offsets earliest` is safe — the claims make the replay a no-op.
 
 ---
 
@@ -737,16 +812,14 @@ the same hook; club rooms accept a single participant because a brand-new club h
 only its owner approved. Index `{ participants: 1, updatedAt: -1 }` serves the
 inbox.
 
-**Message** — `chatId` → Chat, `senderId` → User, `scheme` (`x25519-v1`),
-`ciphertext`, `nonce`, `senderKey` (per-message ephemeral public key),
-`wrappedKey` + `keyNonce` (direct rooms: the content key sealed for the peer),
-`wrappedKeys` (`{ userId, key, nonce }[]`, group rooms: one wrap per participant),
-`readBy`. Index `{ chatId: 1, createdAt: 1 }` for the oldest-first thread.
-**There is no plaintext column** — the server can neither read nor search
-messages, and a `text` payload is rejected by the API.
+**Message** — `chatId` → Chat, `senderId` → User, `text` (plain message body,
+max 2000 chars), `readBy`. Legacy encrypted fields (`scheme`, `ciphertext`, `nonce`,
+`senderKey`, `wrappedKey`, `keyNonce`, `wrappedKeys`) remain on the schema as
+nullable values so rows written by older clients still load. Index
+`{ chatId: 1, createdAt: 1 }` for the oldest-first thread.
 
 **Notification** — `recipientId` → User, `type` (`comment` | `badge` |
-`redemption` | `system`), `title`, `body`, `data` (Map of strings, reused verbatim
+`redemption` | `message` | `system`), `title`, `body`, `data` (Map of strings, reused verbatim
 as the FCM payload), `readAt` (null until read). Index
 `{ recipientId: 1, createdAt: -1 }` for the inbox. Written by
 `utils/notifications.js`, which then delivers it over Socket.io or FCM.
@@ -813,7 +886,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `GET /activities/:id/comments` | any     | `{ comments }`, oldest first, commenter info |
 | `POST /activities/:id/comments` | any    | `{ text }` ≤ 500 chars → 201 `{ comment }` |
 | `DELETE /comments/:id`   | owner or admin | `{ success, message }`; 403 for other users |
-| `PUT /users/me/chat-key` | any          | body `{ chatPublicKey }` (base64 X25519, 44 chars); 200 on set or idempotent re-send, **409 when a different key is already registered** (replacing it would orphan existing history), 400 malformed |
+| `PUT /users/me/chat-key` | any          | body `{ chatPublicKey, rotate? }` (base64 X25519, 44 chars); 200 on set or idempotent re-send; with `rotate: true` replaces a differing key (automatic recovery after wiped app data / a new device, older history stays unreadable); otherwise **409 when a different key is already registered**, 400 malformed |
 | `POST /chats`           | any           | body `{ recipientId }` → 201 when a room is created, 200 when it already existed (same `chat` shape: `{ id, kind, name, participants, otherUser, participantCount, lastMessage, createdAt, updatedAt }`); 400 self/invalid id, 404 unknown recipient |
 | `GET /chats`            | any           | `{ chats }` for the caller, **newest `updatedAt` first**, each with `kind`/`name`/`participantCount`, the populated `otherUser` (`username`, `avatarUrl`, `chatPublicKey`; `null` for group rooms) and a `lastMessage` preview |
 | `GET /chats/contacts`   | any           | `{ contacts }` — users the caller **follows and who follow back**, each with `chatId` when a room already exists; the "start a conversation" list |
@@ -822,7 +895,7 @@ All routes are under `/api`. `Bearer <token>` required unless noted.
 | `POST /chats/organization` | owner / manager / admin | body `{ organizationId }` → 200 `{ chat }` with the existing club room or 201 when created; participants are synced to the **current approved members** on every call, 403 unless the caller is the club's owner/manager (or global admin) |
 | `GET /chats/:chatId`    | participant   | `{ chat }` with `kind`, `name`, `participantCount` and `participants[]` (`username`, `avatarUrl`, `chatPublicKey`); 403 non-participant |
 | `GET /chats/:chatId/messages` | participant | `{ messages }` oldest first with the envelope and `sender.chatPublicKey`; 403 for a non-participant, 404 unknown chat |
-| `POST /chats/:chatId/messages` | participant | direct: body `{ ciphertext, nonce, senderKey, wrappedKey, keyNonce, scheme? }`; group: the same plus `wrappedKeys[]` (`userId`, `key`, `nonce`, each a participant) → 201 `{ message }`; stores the envelope, sets `lastMessage` and bumps `updatedAt`; **400 for a `text` payload**, an incomplete/oversized envelope, a missing wrap for a participant, or a wrap aimed at a non-participant; 403 non-participant |
+| `POST /chats/:chatId/messages` | participant | body `{ text }` (non-empty, ≤ 2000 chars) → 201 `{ message }` with `text`, sets `lastMessage` and bumps `updatedAt`; the legacy encrypted envelope (`ciphertext`, `nonce`, `senderKey`, `wrappedKey`/`keyNonce` or `wrappedKeys[]`) is still accepted with the old validation; 400 malformed/too long, 403 non-participant |
 | `POST /users/device-token` | any        | body `{ deviceToken }` → `{ success, deviceToken }`; `null`/`""` clears it, 400 when shorter than 10 or longer than 4096 chars. Used for FCM push |
 | `GET /notifications`    | any           | `{ notifications, unreadCount, limit }`, newest first (`?unread=true`, `?limit=` max 100) |
 | `PUT /notifications/:id/read` | recipient | `{ notification }` with `readAt` set; 404 for someone else's notification |
@@ -984,8 +1057,8 @@ plus the chosen friends (`POST /chats/group`), and a **club** room from
 manager (or a global admin) can open, and whose participant list is re-synced to
 the current approved members on every call. Only participants can read or post, and
 each message bumps the chat's `updatedAt` so the inbox sorts by recent activity.
-Everything on the wire is an envelope: the server stores, transports and orders
-ciphertext, and even the inbox preview is decrypted on the device.
+Messages are stored as plain text (`Message.text`) and returned in every payload,
+so the inbox preview and chat bubbles show the text directly.
 
 **Notifications** — `sendNotification({ recipientId, type, title, body, data })`
 always writes the row first, then delivers **exactly once**: over Socket.io when the
@@ -993,8 +1066,11 @@ user has a live connection (`isUserOnline`), otherwise over FCM using the user's
 `deviceToken`. Failures never reach the caller — the helper returns
 `delivered: socket | push | stored | failed` and the action that triggered it still
 succeeds. Triggers today: a comment on your run (not your own comment), an event
-badge from an organizer scan, and a voucher from a successful redemption (idempotent
-replays skip it).
+badge from an organizer scan, a voucher from a successful redemption (idempotent
+replays skip it), and every new chat message to the other participants (type
+`message`, body is a preview of the message text, `data` carries
+`chatId`/`kind`/`senderId`/`actorUsername`). Expo tickets reporting
+`DeviceNotRegistered` clear the stale `deviceToken`.
 
 **Socket.io** — attached to the HTTP server in `socket.js` with CORS `*`. The client
 connects and emits `authenticate` with `{ userId, token }`; when `JWT_SECRET` is set
@@ -1221,37 +1297,30 @@ rule). The API rejects a club the runner does not own or manage, which surfaces 
 goes through `showError`, which scrolls the form back to the top so the banner is
 never left off-screen.
 
-**Messaging (end-to-end encrypted)** — `lib/e2ee.ts` owns all crypto with
-`tweetnacl` (pure JS, so it runs unchanged in Expo Go and in the browser). Each
-user gets an X25519 identity key pair on the device; the secret lives in secure
-storage under `chat_identity_key_<userId>` and the public half is published once
-through `PUT /users/me/chat-key`. A message is sealed with
-`K = SHA512(DH(IK_sender, IK_recipient) || DH(ephemeral, IK_recipient))[0..32]`
-and XSalsa20-Poly1305, plus a second box wrapping `K` under a key derived from the
-sender's own identity pair, so the sender can re-read their history after a page
-reload. The recipient needs no extra request: `sender.chatPublicKey` travels with
-every message. A group message instead picks a random content key, wraps it once per
-participant with the same derivation (the sender wraps for itself too, so history
-stays readable), and ships the wraps as `wrappedKeys[]` — the server validates that
-each wrap belongs to a participant before storing. A member who has not opened chat
-on a device yet has no public key, so they get no wrap: the room warns
-"1 member hasn't opened chat yet" and their bubbles show the locked placeholder.
-The header lock opens the 60-digit safety number
-(`SHA512(sorted(keys))`) that both sides compare out of band — that step is what
-turns encrypted into verified. When this device has no matching key the thread
-renders `Encrypted message — can't be read on this device` instead of failing, and
-sending is blocked until the recipient has published a key.
+**Messaging** — chat messages are plain text. `POST /chats/:chatId/messages`
+accepts `{ text }` and stores it in `Message.text`; `GET` payloads (thread and
+inbox preview) include `text`, so every participant sees the message with no keys
+or decryption step. The old encrypted envelope (`lib/e2ee.ts`, `PUT
+/users/me/chat-key` with optional `rotate`, `ciphertext`/`wrappedKey`/
+`wrappedKeys`) is still accepted by the API and kept as nullable schema fields so
+previously stored rows keep loading; the UI no longer uses it and shows a neutral
+"Message unavailable" fallback for legacy rows without `text`. Sending no longer
+depends on `chatPublicKey`, so a member without a registered key can send and
+receive normally and there are no key-mismatch notices.
 
 **Messaging (UI)** — `components/ChatListScreen.tsx` is the inbox both roles share:
 the runner tab at `(tabs)/chats.tsx` (route `/chats`) and, because the tabs layout
 redirects non-runners, a stack twin at `(app)/messages/index.tsx` (route
 `/messages`) that the third-party home links to. It refetches on focus, so a
 returning conversation updates the preview; a group row shows the member count and
-decrypts its preview with the group scheme. The *New chat* header action opens
-`(app)/chats/new.tsx`: mutually-followed friends (each row opens or creates the
-direct room via `router.replace`), a *New group* form (name + member checkboxes +
-Create), and the club rooms the caller may open — with a hint instead of the list
-when they manage none. The room at `(app)/chats/[chatId].tsx` (route
+its last message text. The *New chat* header action opens
+`(app)/chats/new.tsx`: an *Add by QR code* card (`components/AddByQr.tsx` scans a
+runner's QR with `QrScannerPanel` — shared with the organizer scanner — or takes a
+pasted 24-hex user id, resolves it via `GET /api/users/:id/profile` and offers
+Follow / Message / open profile), then mutually-followed friends (each row opens or
+creates the direct room via `router.replace`), a *New group* form (name + member
+checkboxes + Create), and the club rooms the caller may open — with a hint instead
+of the list when they manage none. The room at `(app)/chats/[chatId].tsx` (route
 `/chats/:chatId`) renders plain `FlatList` bubbles — accent/onAccent on the right,
 cardMuted/text on the left, sender name above the first bubble of each speaker in a
 group — and keeps the thread live by polling `GET /chats/:chatId/messages` every 5 s
@@ -1260,8 +1329,7 @@ the bubble is appended immediately, replaced by the server message on success an
 marked *Not sent — tap to retry* on failure (the API being offline leaves the text
 in place for one tap). The header title comes from the `name` query param when a
 profile opens the chat, otherwise from the inbox; for a group it shows the member
-count instead of the lock. *Message* on another user's profile calls `POST /chats`
-and pushes the room.
+count. *Message* on another user's profile calls `POST /chats` and pushes the room.
 
 **Motion** — `components/animations.tsx` holds `PageFadeIn` (screen entrance,
   used by every ScrollView screen), `FadeIn` (staggered list cards) and

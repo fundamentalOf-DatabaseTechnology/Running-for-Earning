@@ -66,6 +66,16 @@ async function resolveToken(): Promise<PushRegistration> {
     return { status: 'unsupported', reason: 'notifications-module' };
   }
 
+  // Android 13+ shows the permission prompt once a channel exists, and Android
+  // 8+ drops notifications whose `channelId` has no channel, so create it first.
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'Default',
+      importance: Notifications.AndroidImportance.HIGH,
+      lightColor: '#4f7df9',
+    });
+  }
+
   const existing = await Notifications.getPermissionsAsync();
   let granted = existing.granted;
 
@@ -81,15 +91,6 @@ async function resolveToken(): Promise<PushRegistration> {
   const id = resolveProjectId();
   if (!id) {
     return { status: 'unsupported', reason: 'project-id' };
-  }
-
-  // Android needs a channel before the first notification can be displayed.
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'Default',
-      importance: Notifications.AndroidImportance.DEFAULT,
-      lightColor: '#4f7df9',
-    });
   }
 
   const { data } = await Notifications.getExpoPushTokenAsync({ projectId: id });

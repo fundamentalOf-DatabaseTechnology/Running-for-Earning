@@ -16,32 +16,20 @@ import { FadeIn, PageFadeIn, PressableScale } from '@/components/animations';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
-import {
-  decryptGroupMessage,
-  decryptMessage,
-  ensureChatIdentity,
-  type ChatIdentity,
-} from '@/lib/e2ee';
 import { getTimeAgo } from '@/lib/format';
 import type { ThemeColors } from '@/lib/theme';
 import { fetchChats, type ChatSummary } from '@/services/api';
 
-type Preview = { text: string | null; locked: boolean };
-
 /**
- * Inbox shared by the runner tab and the third-party home. Previews are
- * decrypted on the device — the server only ever stores ciphertext.
+ * Inbox shared by the runner tab and the third-party home. Messages are stored
+ * as text, so previews come straight from the chat payload.
  */
 export default function ChatListScreen() {
-  const { user, token } = useAuth();
+  const { token } = useAuth();
   const { colors } = useTheme();
   const { t } = useI18n();
 
-  const myId = user?._id ?? user?.id ?? '';
-
   const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [previews, setPreviews] = useState<Record<string, Preview>>({});
-  const [identity, setIdentity] = useState<ChatIdentity | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,40 +37,12 @@ export default function ChatListScreen() {
   const load = useCallback(async () => {
     try {
       const next = await fetchChats(token);
-      const id = await ensureChatIdentity(myId, token, user?.chatPublicKey ?? null);
-      const entries: Record<string, Preview> = {};
-
-      for (const chat of next) {
-        const message = chat.lastMessage;
-        if (!message) continue;
-
-        if (!id.keys || id.status !== 'ready') {
-          entries[chat.id] = { text: null, locked: true };
-          continue;
-        }
-
-        const isMine = message.senderId === myId;
-        const senderKey = isMine
-          ? null
-          : chat.participants.find((participant) => participant.id === message.senderId)
-              ?.chatPublicKey ?? chat.otherUser?.chatPublicKey ?? null;
-
-        const text =
-          chat.kind === 'direct'
-            ? decryptMessage(message, id.keys, senderKey, isMine)
-            : decryptGroupMessage(message, id.keys, senderKey, isMine, myId);
-
-        entries[chat.id] = { text, locked: text === null };
-      }
-
-      setIdentity(id);
       setChats(next);
-      setPreviews(entries);
       setError(null);
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : t('chats.errorBody'));
     }
-  }, [token, t, myId, user]);
+  }, [token, t]);
 
   // Refetch on focus so returning from a conversation updates the preview.
   useFocusEffect(
@@ -107,8 +67,6 @@ export default function ChatListScreen() {
       </View>
     );
   }
-
-  const keyWarning = identity && identity.status !== 'ready' ? t('chats.keyMismatch') : null;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -161,13 +119,6 @@ export default function ChatListScreen() {
                   </View>
                 </View>
               ) : null}
-
-              {keyWarning ? (
-                <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
-                  <Ionicons name="lock-closed" size={18} color={colors.muted} />
-                  <Text style={[styles.noticeText, { color: colors.muted }]}>{keyWarning}</Text>
-                </View>
-              ) : null}
             </View>
           }
           ListEmptyComponent={
@@ -201,7 +152,7 @@ export default function ChatListScreen() {
           }
           renderItem={({ item, index }) => (
             <FadeIn delay={Math.min(index, 8) * 45}>
-              <ChatRow chat={item} colors={colors} preview={previews[item.id]} />
+              <ChatRow chat={item} colors={colors} />
             </FadeIn>
           )}
         />
@@ -213,10 +164,9 @@ export default function ChatListScreen() {
 type ChatRowProps = {
   chat: ChatSummary;
   colors: ThemeColors;
-  preview?: Preview;
 };
 
-function ChatRow({ chat, colors, preview }: ChatRowProps) {
+function ChatRow({ chat, colors }: ChatRowProps) {
   const { t } = useI18n();
   const isGroup = chat.kind !== 'direct';
   const name = isGroup
@@ -231,12 +181,9 @@ function ChatRow({ chat, colors, preview }: ChatRowProps) {
     : null;
 
   const hasMessage = Boolean(chat.lastMessage);
-  const locked = preview?.locked ?? false;
   const previewText = !hasMessage
     ? t('chats.startChatting')
-    : locked || !preview?.text
-      ? t('chats.encryptedPreview')
-      : preview.text;
+    : chat.lastMessage?.text ?? t('chats.encryptedPreview');
 
   return (
     <PressableScale
@@ -286,19 +233,11 @@ function ChatRow({ chat, colors, preview }: ChatRowProps) {
             </Text>
           ) : null}
           {isGroup ? <Text style={[styles.rowMeta, { color: colors.muted }]}>·</Text> : null}
-          {hasMessage ? (
-            <Ionicons
-              name={locked ? 'lock-closed' : 'lock-closed-outline'}
-              size={11}
-              color={locked ? colors.danger : colors.muted}
-            />
-          ) : null}
           <Text
             style={[
               styles.rowPreview,
               { color: hasMessage ? colors.muted : colors.accent },
               !hasMessage && styles.rowPreviewEmpty,
-              locked && { color: colors.danger },
             ]}
             numberOfLines={1}
           >

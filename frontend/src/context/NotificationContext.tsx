@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import {
   createContext,
   useCallback,
@@ -145,6 +146,27 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
     return () => subscription.remove();
   }, [isAuthenticated, refresh]);
+
+  // Tapping a push opens the matching chat or the notification inbox.
+  useEffect(() => {
+    if (!isAuthenticated || Platform.OS === 'web') return undefined;
+
+    const Notifications = getNotifications();
+    if (!Notifications) return undefined;
+
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as Record<string, unknown> | undefined;
+      const chatId = typeof data?.chatId === 'string' ? data.chatId : null;
+
+      if (chatId) {
+        router.push(`/(app)/chats/${chatId}`);
+      } else {
+        router.push('/(app)/notifications');
+      }
+    });
+
+    return () => subscription.remove();
+  }, [isAuthenticated]);
 
   const markAsRead = useCallback(
     async (id: string) => {

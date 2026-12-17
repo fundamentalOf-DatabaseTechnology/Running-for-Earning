@@ -6,6 +6,7 @@ const Organization = require('../models/Organization');
 const OrganizationMember = require('../models/OrganizationMember');
 const User = require('../models/User');
 const { requireAuth } = require('../middleware/auth');
+const { sendNotification } = require('../utils/notifications');
 const {
   createGroupChat,
   findOrCreateChat,
@@ -18,12 +19,13 @@ const {
 const router = express.Router();
 
 const MAX_ENVELOPE_FIELD_LENGTH = 12000;
+const MAX_MESSAGE_TEXT_LENGTH = 2000;
 const MAX_GROUP_MEMBERS = 50;
 const SUPPORTED_SCHEME = 'x25519-v1';
 const POPULATE_PARTICIPANTS = { path: 'participants', select: 'username avatarUrl chatPublicKey' };
 const POPULATE_LAST_MESSAGE = {
   path: 'lastMessage',
-  select: 'scheme ciphertext nonce senderKey wrappedKey keyNonce wrappedKeys createdAt senderId'
+  select: 'text scheme ciphertext nonce senderKey wrappedKey keyNonce wrappedKeys createdAt senderId'
 };
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
@@ -332,32 +334,49 @@ router.get('/:chatId/messages', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/chats/:chatId/messages — store an encrypted message envelope.
+// POST /api/chats/:chatId/messages — store a message. New clients send `{ text }`;
+// the legacy encrypted envelope shape is still accepted so old installs keep
+// working and existing stored rows remain readable where possible.
 router.post('/:chatId/messages', requireAuth, async (req, res) => {
-  const envelope = req.body || {};
-  const { scheme, ciphertext, nonce, senderKey, wrappedKey, keyNonce, wrappedKeys } = envelope;
+  const payload = req.body || {};
+  const { text, scheme, ciphertext, nonce, senderKey, wrappedKey, keyNonce, wrappedKeys } =
+    payload;
 
   if (scheme !== undefined && scheme !== SUPPORTED_SCHEME) {
     return res.status(400).json({ message: `scheme must be "${SUPPORTED_SCHEME}"` });
   }
 
-  const required = { ciphertext, nonce, senderKey };
-  const missing = Object.keys(required).filter((key) => !isNonEmptyString(required[key]));
+  const hasText = text !== undefined;
 
-  if (missing.length > 0) {
-    return res.status(400).json({
-      message: `Encrypted message envelope incomplete: ${missing.join(', ')}`
-    });
-  }
+  if (hasText) {
+    if (typeof text !== 'string' || text.trim() === '') {
+      return res.status(400).json({ message: 'text must be a non-empty string' });
+    }
 
-  const tooLong = Object.keys(required).filter(
-    (key) => required[key].length > MAX_ENVELOPE_FIELD_LENGTH
-  );
+    if (text.trim().length > MAX_MESSAGE_TEXT_LENGTH) {
+      return res
+        .status(400)
+        .json({ message: `text must be ${MAX_MESSAGE_TEXT_LENGTH} characters or fewer` });
+    }
+  } else {
+    const required = { ciphertext, nonce, senderKey };
+    const missing = Object.keys(required).filter((key) => !isNonEmptyString(required[key]));
 
-  if (tooLong.length > 0) {
-    return res.status(400).json({
-      message: `Encrypted message envelope too large: ${tooLong.join(', ')}`
-    });
+    if (missing.length > 0) {
+      return res.status(400).json({
+        message: `Encrypted message envelope incomplete: ${missing.join(', ')}`
+      });
+    }
+
+    const tooLong = Object.keys(required).filter(
+      (key) => required[key].length > MAX_ENVELOPE_FIELD_LENGTH
+    );
+
+    if (tooLong.length > 0) {
+      return res.status(400).json({
+        message: `Encrypted message envelope too large: ${tooLong.join(', ')}`
+      });
+    }
   }
 
   try {
@@ -365,64 +384,77 @@ router.post('/:chatId/messages', requireAuth, async (req, res) => {
     if (!chat) return undefined;
 
     const isDirect = (chat.kind ?? 'direct') === 'direct';
-    const wraps = Array.isArray(wrappedKeys) ? wrappedKeys : [];
+    const cleanText = hasText ? text.trim() : null;
+    let messageFields;
 
-    let keyEntries = [];
-
-    if (isDirect) {
-      if (!isNonEmptyString(wrappedKey) || !isNonEmptyString(keyNonce)) {
-        return res
-          .status(400)
-          .json({ message: 'Encrypted message envelope incomplete: wrappedKey, keyNonce' });
-      }
-
-      if (wrappedKey.length > MAX_ENVELOPE_FIELD_LENGTH || keyNonce.length > MAX_ENVELOPE_FIELD_LENGTH) {
-        return res
-          .status(400)
-          .json({ message: 'Encrypted message envelope too large: wrappedKey, keyNonce' });
-      }
+    if (hasText) {
+      messageFields = { text: cleanText };
     } else {
-      if (wraps.length === 0) {
-        return res
-          .status(400)
-          .json({ message: 'Encrypted message envelope incomplete: wrappedKeys' });
+      const wraps = Array.isArray(wrappedKeys) ? wrappedKeys : [];
+      let keyEntries = [];
+
+      if (isDirect) {
+        if (!isNonEmptyString(wrappedKey) || !isNonEmptyString(keyNonce)) {
+          return res
+            .status(400)
+            .json({ message: 'Encrypted message envelope incomplete: wrappedKey, keyNonce' });
+        }
+
+        if (
+          wrappedKey.length > MAX_ENVELOPE_FIELD_LENGTH ||
+          keyNonce.length > MAX_ENVELOPE_FIELD_LENGTH
+        ) {
+          return res
+            .status(400)
+            .json({ message: 'Encrypted message envelope too large: wrappedKey, keyNonce' });
+        }
+      } else {
+        if (wraps.length === 0) {
+          return res
+            .status(400)
+            .json({ message: 'Encrypted message envelope incomplete: wrappedKeys' });
+        }
+
+        const participantIds = new Set((chat.participants ?? []).map(String));
+        const invalid = wraps.some(
+          (entry) =>
+            !entry ||
+            !isValidId(entry.userId) ||
+            !participantIds.has(String(entry.userId)) ||
+            !isNonEmptyString(entry.key) ||
+            !isNonEmptyString(entry.nonce) ||
+            entry.key.length > MAX_ENVELOPE_FIELD_LENGTH ||
+            entry.nonce.length > MAX_ENVELOPE_FIELD_LENGTH
+        );
+
+        if (invalid) {
+          return res.status(400).json({
+            message: 'wrappedKeys must hold a sealed key for participants of this chat'
+          });
+        }
+
+        keyEntries = wraps.map((entry) => ({
+          userId: entry.userId,
+          key: entry.key.trim(),
+          nonce: entry.nonce.trim()
+        }));
       }
 
-      const participantIds = new Set((chat.participants ?? []).map(String));
-      const invalid = wraps.some(
-        (entry) =>
-          !entry ||
-          !isValidId(entry.userId) ||
-          !participantIds.has(String(entry.userId)) ||
-          !isNonEmptyString(entry.key) ||
-          !isNonEmptyString(entry.nonce) ||
-          entry.key.length > MAX_ENVELOPE_FIELD_LENGTH ||
-          entry.nonce.length > MAX_ENVELOPE_FIELD_LENGTH
-      );
-
-      if (invalid) {
-        return res.status(400).json({
-          message: 'wrappedKeys must hold a sealed key for participants of this chat'
-        });
-      }
-
-      keyEntries = wraps.map((entry) => ({
-        userId: entry.userId,
-        key: entry.key.trim(),
-        nonce: entry.nonce.trim()
-      }));
+      messageFields = {
+        ciphertext: ciphertext.trim(),
+        nonce: nonce.trim(),
+        senderKey: senderKey.trim(),
+        wrappedKey: isDirect ? wrappedKey.trim() : null,
+        keyNonce: isDirect ? keyNonce.trim() : null,
+        wrappedKeys: keyEntries
+      };
     }
 
     const message = await Message.create({
       chatId: chat._id,
       senderId: req.user._id,
       scheme: SUPPORTED_SCHEME,
-      ciphertext: ciphertext.trim(),
-      nonce: nonce.trim(),
-      senderKey: senderKey.trim(),
-      wrappedKey: isDirect ? wrappedKey.trim() : null,
-      keyNonce: isDirect ? keyNonce.trim() : null,
-      wrappedKeys: keyEntries,
+      ...messageFields,
       // The sender has obviously seen their own message.
       readBy: [req.user._id]
     });
@@ -431,6 +463,43 @@ router.post('/:chatId/messages', requireAuth, async (req, res) => {
     await chat.save();
 
     await message.populate('senderId', 'username avatarUrl chatPublicKey');
+
+    // Not awaited: push delivery must not delay the send response.
+    const recipients = (chat.participants ?? [])
+      .map(String)
+      .filter((participantId) => participantId !== String(req.user._id));
+    const senderName = req.user.username ?? 'Someone';
+    const title = (
+      isDirect
+        ? senderName
+        : `${senderName} in ${chat.name ?? (chat.kind === 'organization' ? 'club chat' : 'group chat')}`
+    ).slice(0, 120);
+    const body = cleanText
+      ? cleanText.length > 140
+        ? `${cleanText.slice(0, 137)}...`
+        : cleanText
+      : isDirect
+        ? 'Sent you a new message'
+        : 'New message';
+
+    if (recipients.length > 0) {
+      Promise.allSettled(
+        recipients.map((recipientId) =>
+          sendNotification({
+            recipientId,
+            type: 'message',
+            title,
+            body,
+            data: {
+              chatId: String(chat._id),
+              kind: chat.kind ?? 'direct',
+              senderId: String(req.user._id),
+              actorUsername: senderName
+            }
+          })
+        )
+      ).catch(() => {});
+    }
 
     return res.status(201).json({ message: toMessagePayload(message) });
   } catch (err) {

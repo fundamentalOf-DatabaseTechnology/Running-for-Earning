@@ -21,15 +21,16 @@ clubs, events, a social feed, and an admin back office.
 - Direct-message other runners and organisers 1-on-1 from their profile, in a
   Messages tab that polls every few seconds and sends optimistically
 - Start a conversation from one *New chat* screen: anyone you follow and who
-  follows you back, ad-hoc **group chats** with a name and any number of friends,
-  or your club's room (opened by the club's owner or manager, with the current
-  members in it)
-- **End-to-end encrypted chat** — 1-on-1 and groups: keys are generated on the
-  device, group messages ship a content key wrapped once per participant, the
-  server only ever stores ciphertext, and a 60-digit safety number lets two people
-  verify a 1-on-1 channel out of band
+  follows you back, runners found by scanning their QR code or pasting their user
+  ID (follow or message them directly), ad-hoc **group chats** with a name and
+  any number of friends, or your club's room (opened by the club's owner or
+  manager, with the current members in it)
+- **Direct and group chat** — 1-on-1 rooms, ad-hoc groups and club rooms; messages
+  are stored as text (`Message.text`, max 2000 characters) so every participant
+  always sees them (legacy encrypted envelope fields are still accepted)
 - Health-profile onboarding on first login (age, gender, weight, height, weekly km goal)
 - Achievements screen with earned badges; personal QR code for organizer check-in
+  and for other runners to scan in *New chat* to follow or message you
 - Public runner profiles (bio, avatar, stats, health profile, badges) with a follow/unfollow graph,
   tappable follower/following lists, and editable bio/health data
 - Real photo upload with delete everywhere a picture appears: profile avatar,
@@ -67,8 +68,8 @@ clubs, events, a social feed, and an admin back office.
   1 km or more keep 20 points per km with no cap
 - Append-only **hash-chained point ledger** (tamper-evident, `GET /api/ledger/verify`)
 - Redemptions run in a **MongoDB transaction** and are **idempotent** (client retry key)
-- End-to-end encrypted messaging — direct rooms (X25519 + XSalsa20-Poly1305) and
-  groups/club rooms (per-message content key wrapped for each participant), keys on device
+- Direct and group messaging — messages stored as plain text so every participant
+  always sees them (the legacy encrypted envelope fields are still accepted)
 - Notifications persisted per user and delivered over **Socket.io** when the user is
   online, falling back to **FCM** push when they are not
 - Dark/light theme and English/German localisation
@@ -156,6 +157,7 @@ creates the pipeline topics, and serves a topic browser at
 | --- | --- | --- |
 | `run-events` | 3 | one message per accepted `POST /api/activities` (input to the processor) |
 | `run-processed` | 3 | the processor's verdict — points and final status (input to the API) |
+| `heatmap-events` | 6 | one message per accepted run — input to the streaming heatmap (`spark/heatmap_stream.py`) |
 | `redemption-events` | 3 | points spent, voucher issued |
 | `notification-events` | 3 | mirror of the notification fan-out |
 
@@ -275,47 +277,93 @@ read `run-events`.
 > the row itself, so the API's `run-processed` consumer never sees the event; the
 > client still learns the result by polling `GET /api/activities/:id/status`.
 
-#### The GPS heatmap (batch)
+#### The GPS heatmap (streaming, with a batch rebuild)
 
-[spark/heatmap_job.py](spark/heatmap_job.py) turns every stored track into an H3
-hexagon heatmap for the map screen.
+The heatmap is driven by Kafka. Every accepted run publishes a small
+`heatmap-events` message; [spark/heatmap_stream.py](spark/heatmap_stream.py)
+folds that run's GPS track into H3 cells as it arrives, so the map stays current
+without re-scanning every stored activity.
 
 ```
-activities.routeGeoJSON.coordinates ──► explode ──► H3 cell (res 8)
-                                                          │
-                    heatmap_cells ◄── k-anonymity ◄── groupBy
-                    (overwrite)        user_count ≥ 3
+POST /api/activities ──► heatmap-events ──► heatmap_stream.py ──► heatmap_cells
+   save activity              (topic)         claim -> load route     ($inc counters)
+                                              -> H3 (res 10) -> upsert
+activities.routeGeoJSON.coordinates (read by activityId inside foreachBatch)
 ```
 
 ```powershell
-python -m pip install -r spark/requirements.txt   # also installs h3
+python -m pip install -r spark/requirements.txt   # also installs pymongo + h3
 
+# live: consumes heatmap-events until stopped (Ctrl+C)
+spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 `
+    spark/heatmap_stream.py
+
+# drain what is retained and exit (testing)
+spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 `
+    spark/heatmap_stream.py --once --starting-offsets earliest
+```
+
+`spark/heatmap_job.py` is the **full rebuild / backfill**: it reads all
+`activities` with the MongoDB connector and overwrites `heatmap_cells`,
+`heatmap_cell_users` and `heatmap_processed_activities` from history.
+
+```powershell
 spark-submit --packages org.mongodb.spark:mongo-spark-connector_2.13:11.2.0 `
     spark/heatmap_job.py
 ```
 
-Each published cell is `{ h3_index, point_count, user_count, center_lat, center_lng }`,
+Run it once after deploying the stream (it seeds the per-runner ledger and the
+claims from existing runs), or after changing the resolution.
+
+Each cell is `{ h3_index, point_count, user_count, center_lat, center_lng }`,
 served to the app by `GET /api/heatmap` (busiest 5000 cells, centres only).
 
-| Flag | Default | Purpose |
+| Flag (`heatmap_stream.py`) | Default | Purpose |
+| --- | --- | --- |
+| `--topic` | `heatmap-events` | Kafka topic to consume |
+| `--checkpoint` | `./checkpoint/heatmap_stream` | Structured Streaming checkpoint |
+| `--trigger` | `5 seconds` | micro-batch interval |
+| `--max-offsets-per-trigger` | `1000` | cap on messages per micro-batch (bounds latency under a burst) |
+| `--resolution` | `10` | H3 resolution (~66 m per hexagon) — same default as the batch job |
+| `--starting-offsets` | `latest` | `earliest` replays retained events (claims make it safe) |
+| `--once` | — | drain the retained messages and exit |
+| `--db` | project DB | database to read/write |
+
+| Flag (`heatmap_job.py`) | Default | Purpose |
 | --- | --- | --- |
 | `--resolution` | `10` | H3 resolution (~66 m per hexagon). This is what decides whether the map reads as smooth routes or as isolated dots — 8 is too coarse for the soft-cloud rendering |
-| `--min-users` | `3` | k-anonymity floor — cells with fewer distinct runners are dropped |
 | `--database` | project DB | database to read/write |
 | `--read-uri` / `--write-uri` | derived | full `mongodb://host/db.collection` overrides |
 
-**k-anonymity is the privacy control.** A hexagon is published only when at least
-`--min-users` distinct runners passed through it, so no cell can reveal one
-person's route. `user_count` uses `approx_count_distinct`; at these cardinalities
-a two-runner cell would need a +50 % error to reach three, so the gate holds —
-swap in `countDistinct` if you want an exact guarantee.
+**k-anonymity is the privacy control.** A hexagon is served only when at least
+three distinct runners passed through it, so no cell can reveal one person's
+route. The floor is enforced by `GET /api/heatmap` at read time
+(`user_count >= 3`): both jobs store *every* cell they see, because a cell below
+the floor still needs to accumulate points until another runner passes through.
+`user_count` is exact — the stream keeps a unique `(h3_index, user_id)` row per
+cell in `heatmap_cell_users`, so a runner counts once however many runs they add.
 
-**`mode("overwrite")` drops the collection**, taking its indexes with it, so the
-job recreates them (`h3_index` unique, `point_count`) after every write.
+**Scaling.** A micro-batch only touches the runs named by the messages it reads
+(O(new runs), not O(history)), the stream is keyed by `userId` across the topic's
+6 partitions, and cell updates are atomic `$inc` upserts — so more concurrent
+runners add throughput instead of slowing the map down. `heatmap-events` carries
+ids only; the track is fetched from MongoDB in one `$in` query per micro-batch.
 
-Only `completed` activities are counted — a `rejected` run is an anti-cheat
-failure and would poison the map — but documents with no `status` at all are
-still included, so a missing backfill does not silently produce an empty map.
+**Idempotency.** Kafka delivers at least once and Spark replays a micro-batch
+after a crash, so each run is claimed in `heatmap_processed_activities` (unique
+`activityId`) before any cell is touched: a replay finds the claim and skips,
+never double-counting. The stream re-applies the anti-cheat pace rules, so a
+forged message cannot put an impossible track on the map.
+
+**`mode("overwrite")` drops a collection**, taking its indexes with it, so the
+rebuild recreates them (`h3_index` unique, `point_count`, `(h3_index, user_id)`
+unique, `activityId` unique) after every write; the stream ensures the same
+indexes when it starts.
+
+Only `completed` activities are counted by the rebuild — a `rejected` run is an
+anti-cheat failure and would poison the map — but documents with no `status` at
+all are still included, so a missing backfill does not silently produce an empty
+map.
 
 ---
 
@@ -366,7 +414,8 @@ Streaming (from the repository root):
 | `python scripts/kafka-smoke-test.py` | Read `run-events` with PySpark Structured Streaming and print aggregates (needs the `PYSPARK_SUBMIT_ARGS` line from the Kafka section) |
 | `spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 spark/run_processor.py` | The run processor: `run-events` → anti-cheat + points → MongoDB |
 | `... spark/run_processor.py --once` | Same job, drained once and exiting (testing) |
-| `spark-submit --packages org.mongodb.spark:mongo-spark-connector_2.13:11.2.0 spark/heatmap_job.py` | Batch: GPS history → H3 hexagon heatmap in `heatmap_cells` |
+| `spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 spark/heatmap_stream.py` | Streaming heatmap: `heatmap-events` → H3 cells incrementally (idempotent) |
+| `spark-submit --packages org.mongodb.spark:mongo-spark-connector_2.13:11.2.0 spark/heatmap_job.py` | Full rebuild: GPS history → `heatmap_cells` + `heatmap_cell_users` + processed claims |
 
 Quality gates (frontend):
 
@@ -391,8 +440,8 @@ Base URL `http://localhost:5000`. All routes below require
 | Organizer | `POST /api/organizer/scan-user` (event check-in + badge) |
 | Activities | `POST /api/activities` (202, queued for processing), `GET /api/activities/:id/status` (poll a queued run), `GET /api/activities/recent`, `GET /api/activities/:id`, `GET /api/activities/:id/route`, `POST /api/activities/:id/react`, `GET|POST /api/activities/:id/comments`, `DELETE /api/comments/:id` |
 | Feed | `GET /api/feed?page=1&limit=10&filter=following\|global` (default `following`: people you follow + your own runs) |
-| Heatmap | `GET /api/heatmap?limit=5000` — H3 hexagons generated by `spark/heatmap_job.py`, busiest first, capped at 5000 cells; returns `{ cells, limit, total, truncated }` |
-| Chat | `PUT /api/users/me/chat-key`, `POST /api/chats` (direct), `POST /api/chats/group`, `POST /api/chats/organization` (owner/manager), `GET /api/chats`, `GET /api/chats/contacts` (mutual follows), `GET /api/chats/organizations`, `GET /api/chats/:chatId`, `GET\|POST /api/chats/:chatId/messages` (direct + group, ciphertext only) |
+| Heatmap | `GET /api/heatmap?limit=5000` — H3 hexagons maintained by `spark/heatmap_stream.py` (and `spark/heatmap_job.py` on rebuild), busiest first, capped at 5000 cells, only cells with ≥ 3 distinct runners; returns `{ cells, limit, total, truncated }` |
+| Chat | `PUT /api/users/me/chat-key`, `POST /api/chats` (direct), `POST /api/chats/group`, `POST /api/chats/organization` (owner/manager), `GET /api/chats`, `GET /api/chats/contacts` (mutual follows), `GET /api/chats/organizations`, `GET /api/chats/:chatId`, `GET\|POST /api/chats/:chatId/messages` (direct + group, plain text; legacy envelope accepted) |
 | Notifications | `POST /api/users/device-token`, `GET /api/notifications`, `PUT /api/notifications/:id/read`, `PUT /api/notifications/read-all` |
 | Rewards | `GET /api/products`, `POST /api/products`, `GET /api/products/mine`, `POST /api/redemptions`, `GET /api/redemptions/my` |
 | Ledger | `GET /api/ledger/verify` (admins may add `?userId=`) |
@@ -479,8 +528,9 @@ settings ? Service accounts ? *Generate new private key*), keep it out of git
 `FIREBASE_SERVICE_ACCOUNT_PATH` in `backend/.env`. With it empty the API still works:
 push is skipped with a single warning and realtime + the stored inbox keep working.
 
-Triggers wired today: a comment on your run, an event badge from an organizer scan, and
-a voucher from a successful redemption.
+Triggers wired today: a comment on your run, an event badge from an organizer scan, a
+voucher from a successful redemption, and a new chat message (with a text preview;
+tapping the push opens the chat).
 
 On the app side `NotificationProvider` fetches the inbox once, prepends
 `new_notification` events (bell badge updates without a refresh) and calls
@@ -500,7 +550,8 @@ SDK 53+ cannot receive it.
 documents/             erd.md (Mermaid ERD) + erd.dbml (dbdiagram.io)
 docker-compose.yml     Kafka 4.4 (KRaft) + topic init + kafka-ui
 spark/                 run_processor.py (streaming -> MongoDB),
-                       heatmap_job.py (batch -> H3 heatmap)
+                       heatmap_stream.py (streaming -> incremental H3 cells),
+                       heatmap_job.py (batch -> full heatmap rebuild)
 scripts/               kafka-smoke-test.py (PySpark <-> Kafka check)
 
 backend/
@@ -518,7 +569,7 @@ backend/
   utils/antiCheat.js   validateRun: distance-tiered pace floor + invalid-data guard
                        (no distance cap; < 1 km derives as sprint)
   utils/kafka.js       the only Kafka entry point: producer, sendRunEvent,
-                       publishProcessedRun, createConsumer
+                       sendHeatmapEvent, publishProcessedRun, createConsumer
   utils/runProcessing.js  computeRunVerdict (pure) + applyRunVerdict (idempotent) +
                        markRunFailed
   utils/runConsumer.js in-API consumer of run-processed
@@ -545,7 +596,8 @@ frontend/
                        rooms), chats/[chatId], messages/index
                        (inbox for roles without the tab bar), admin, third-party
   src/components/      AuthShell, AlertModal, GlassCard, AppTabBar, BrandSplash,
-                       RouteMap, EventMap, HeatmapMap, ChatListScreen, animations
+                       RouteMap, EventMap, HeatmapMap, ChatListScreen, AddByQr,
+                       QrScannerPanel, animations
   src/context/         ThemeContext, NotificationContext (inbox + socket + push)
   src/services/api.ts  the only network layer (typed fetchers, ApiError w/ status + code)
   src/lib/             auth context, storage, theme, formatters, validation, geo,
@@ -578,6 +630,12 @@ frontend/
   the ledger write happens in the `run-processed` consumer, so a slow hash-chain
   write cannot stall the app. The pace check stays in the request because it is
   pure and drives an immediate "Anti-Cheat Triggered" modal.
+- **The heatmap is maintained incrementally from Kafka.** Each accepted run lands
+  on `heatmap-events`; `spark/heatmap_stream.py` claims the run (idempotent),
+  loads its track from MongoDB and `$inc`s H3 cell counters, so the map costs
+  O(new runs) instead of re-exploding all history. `spark/heatmap_job.py` remains
+  the full rebuild. The k-anonymity floor (`user_count >= 3`) is applied by
+  `GET /api/heatmap`, so sub-threshold cells can accumulate without being exposed.
 - **The heatmap is a soft density cloud, not a raster heatmap.** It draws one
   translucent, radially-faded disc per cell and lets the overlaps accumulate, so
   the popular routes read as smooth glowing bands. react-native-maps' `<Heatmap>`

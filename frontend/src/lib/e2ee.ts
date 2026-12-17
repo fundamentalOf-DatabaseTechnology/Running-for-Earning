@@ -7,7 +7,7 @@ import nacl from 'tweetnacl';
 import { decodeBase64, decodeUTF8, encodeBase64, encodeUTF8 } from 'tweetnacl-util';
 
 import { storage } from '@/lib/storage';
-import { registerChatKey } from '@/services/api';
+import { ApiError, registerChatKey } from '@/services/api';
 
 /**
  * End-to-end encryption for 1-on-1 chat.
@@ -47,14 +47,16 @@ export type MessageEnvelope = {
 
 /**
  * ready    - this device holds the registered key
- * mismatch - the account has a different key registered (another device/reinstall)
- * missing  - no key here and none registered yet
+ * mismatch - the account has a different key registered and rotating failed
+ * missing  - the key exists locally but could not be published yet
  */
 export type IdentityStatus = 'ready' | 'mismatch' | 'missing';
 
 export type ChatIdentity = {
   keys: ChatKeyPair | null;
   status: IdentityStatus;
+  /** True when this device replaced a registered key that could not be opened here. */
+  recovered?: boolean;
 };
 
 const KEY_LENGTH = nacl.box.publicKeyLength;
@@ -97,7 +99,10 @@ async function createStoredKeys(userId: string): Promise<ChatKeyPair> {
 
 /**
  * Makes sure this device has an identity that matches the one registered on the
- * account, registering a freshly generated key the first time.
+ * account. When the registered key cannot be opened here (wiped app data, a new
+ * device, or a stale session snapshot), a local key is generated/claimed and the
+ * server registration is rotated automatically so new messages work again.
+ * Messages encrypted for the lost key stay unreadable — that is by design.
  */
 export async function ensureChatIdentity(
   userId: string,
@@ -107,34 +112,61 @@ export async function ensureChatIdentity(
   const stored = await readStoredKeys(userId);
 
   if (stored) {
-    if (registeredPublicKey && registeredPublicKey !== stored.publicKey) {
-      return { keys: stored, status: 'mismatch' };
-    }
-
     if (!registeredPublicKey) {
+      // The session snapshot may predate this device's registration: confirm it.
       try {
         await registerChatKey(token, stored.publicKey);
+        return { keys: stored, status: 'ready' };
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 409)) {
+          // Offline or a transient failure: the stored key is still usable here.
+          return { keys: stored, status: 'ready' };
+        }
+      }
+
+      // The account has a different key: this device owns the only secret, so
+      // claim the registration and keep new messages readable.
+      try {
+        await registerChatKey(token, stored.publicKey, { rotate: true });
+        return { keys: stored, status: 'ready', recovered: true };
       } catch {
-        // Another device may have registered a key first; the next load reports it.
+        return { keys: stored, status: 'mismatch' };
       }
     }
 
-    return { keys: stored, status: 'ready' };
+    if (registeredPublicKey === stored.publicKey) {
+      return { keys: stored, status: 'ready' };
+    }
+
+    try {
+      await registerChatKey(token, stored.publicKey, { rotate: true });
+      return { keys: stored, status: 'ready', recovered: true };
+    } catch {
+      return { keys: stored, status: 'mismatch' };
+    }
   }
 
-  if (registeredPublicKey) {
-    // The account has a key whose secret lives on another device.
-    return { keys: null, status: 'missing' };
-  }
-
+  // No secret on this device: the account's old key (if any) can never be opened
+  // here. Generate a fresh identity and rotate the registration automatically.
   const created = await createStoredKeys(userId);
+  const rotating = Boolean(registeredPublicKey);
 
   try {
-    await registerChatKey(token, created.publicKey);
-    return { keys: created, status: 'ready' };
-  } catch {
+    await registerChatKey(token, created.publicKey, rotating ? { rotate: true } : undefined);
+    return { keys: created, status: 'ready', recovered: rotating };
+  } catch (err) {
+    if (!rotating && err instanceof ApiError && err.status === 409) {
+      // The account already had a key the stale session did not know about.
+      try {
+        await registerChatKey(token, created.publicKey, { rotate: true });
+        return { keys: created, status: 'ready', recovered: true };
+      } catch {
+        // fall through to the retry state below
+      }
+    }
+
     // Registration failed (offline or a race): keep the keys, retry next mount.
-    return { keys: created, status: 'missing' };
+    return { keys: created, status: 'missing', recovered: rotating };
   }
 }
 

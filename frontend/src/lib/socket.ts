@@ -5,7 +5,7 @@ import { API_BASE_URL } from '@/services/api';
 /** Payload of the backend's `new_notification` event. */
 export type RealtimeNotification = {
   id: string;
-  type: 'comment' | 'badge' | 'redemption' | 'system';
+  type: 'comment' | 'badge' | 'redemption' | 'message' | 'system';
   title: string;
   body: string;
   data: Record<string, string>;

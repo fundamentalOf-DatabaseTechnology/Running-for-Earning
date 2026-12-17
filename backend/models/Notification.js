@@ -15,7 +15,7 @@ const notificationSchema = new mongoose.Schema(
     // What produced it; the client uses this to pick an icon and a route.
     type: {
       type: String,
-      enum: ['comment', 'badge', 'redemption', 'system'],
+      enum: ['comment', 'badge', 'redemption', 'message', 'system'],
       default: 'system',
       required: true
     },

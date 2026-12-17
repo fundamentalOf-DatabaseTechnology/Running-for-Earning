@@ -5,7 +5,7 @@ const Comment = require('../models/Comment');
 const Reaction = require('../models/Reaction');
 const { getBalance } = require('../utils/ledger');
 const { classifyActivityType, validateRun } = require('../utils/antiCheat');
-const { isKafkaEnabled, sendRunEvent } = require('../utils/kafka');
+const { isKafkaEnabled, sendHeatmapEvent, sendRunEvent } = require('../utils/kafka');
 const { applyRunVerdict, computeRunVerdict, markRunFailed } = require('../utils/runProcessing');
 const { sendNotification } = require('../utils/notifications');
 const { requireAuth } = require('../middleware/auth');
@@ -211,15 +211,17 @@ router.post('/', requireAuth, async (req, res) => {
   }
 
   // --- normal path: hand it to the pipeline ----------------------------------
+  const runEvent = {
+    activityId: activity._id,
+    userId: req.user._id,
+    distanceKm: distance,
+    durationMinutes: duration,
+    activityType,
+    timestamp: activity.createdAt
+  };
+
   try {
-    await sendRunEvent({
-      activityId: activity._id,
-      userId: req.user._id,
-      distanceKm: distance,
-      durationMinutes: duration,
-      activityType,
-      timestamp: activity.createdAt
-    });
+    await sendRunEvent(runEvent);
   } catch (err) {
     console.error('Queue activity error:', err);
 
@@ -232,6 +234,16 @@ router.post('/', requireAuth, async (req, res) => {
       code: 'kafka_unavailable',
       activityId: activity._id
     });
+  }
+
+  // The heatmap stream folds this run's GPS track into H3 cells. Best effort:
+  // the run is already queued for scoring, so a heatmap publish failure must not
+  // turn the submission into a 503 — spark/heatmap_job.py can rebuild the cells
+  // from the stored activities.
+  try {
+    await sendHeatmapEvent(runEvent);
+  } catch (err) {
+    console.error('Queue heatmap event error:', err.message);
   }
 
   return res.status(202).json({

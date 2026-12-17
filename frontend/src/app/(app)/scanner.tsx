@@ -1,9 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,10 +11,10 @@ import {
 } from 'react-native';
 
 import { FadeIn, PressableScale } from '@/components/animations';
+import QrScannerPanel from '@/components/QrScannerPanel';
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
-import type { ThemeColors } from '@/lib/theme';
 import { ApiError, fetchEvents, scanUser, type EventSummary, type ScanResult } from '@/services/api';
 
 const ID_PATTERN = /^[a-fA-F0-9]{24}$/;
@@ -26,7 +24,6 @@ export default function ScannerScreen() {
   const { colors } = useTheme();
   const { t } = useI18n();
 
-  const [permission, requestPermission] = useCameraPermissions();
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [isLoadingEvents, setIsLoadingEvents] = useState(true);
@@ -191,14 +188,17 @@ export default function ScannerScreen() {
             })}
           </ScrollView>
 
-          <CameraPanel
+          <QrScannerPanel
             canScan={canScan}
             colors={colors}
-            isScanning={isScanning}
+            isBusy={isScanning}
             onScan={checkIn}
-            permission={permission}
-            requestPermission={requestPermission}
-            t={t}
+            labels={{
+              permission: t('scanner.permission'),
+              grant: t('scanner.grant'),
+              webHint: t('scanner.webHint'),
+              cameraUnavailable: t('scanner.cameraUnavailable'),
+            }}
           />
 
           {error ? (
@@ -274,88 +274,6 @@ export default function ScannerScreen() {
   );
 }
 
-type CameraPanelProps = {
-  canScan: boolean;
-  colors: ThemeColors;
-  isScanning: boolean;
-  onScan: (data: string) => void;
-  permission: ReturnType<typeof useCameraPermissions>[0];
-  requestPermission: ReturnType<typeof useCameraPermissions>[1];
-  t: (key: string, options?: Record<string, string | number>) => string;
-};
-
-/** Camera preview with permission + web fallbacks. */
-function CameraPanel({
-  canScan,
-  colors,
-  isScanning,
-  onScan,
-  permission,
-  requestPermission,
-  t,
-}: CameraPanelProps) {
-  const [cameraFailed, setCameraFailed] = useState(false);
-
-  if (Platform.OS === 'web' || cameraFailed) {
-    return (
-      <View style={[styles.cameraFallback, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-        <Ionicons name="qr-code-outline" size={34} color={colors.muted} />
-        <Text style={[styles.fallbackText, { color: colors.muted }]}>
-          {t(cameraFailed ? 'scanner.cameraUnavailable' : 'scanner.webHint')}
-        </Text>
-      </View>
-    );
-  }
-
-  if (!permission) {
-    return (
-      <View style={[styles.cameraFallback, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-        <ActivityIndicator size="small" color={colors.accent} />
-      </View>
-    );
-  }
-
-  if (!permission.granted) {
-    return (
-      <View style={[styles.cameraFallback, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-        <Ionicons name="camera-outline" size={30} color={colors.muted} />
-        <Text style={[styles.fallbackText, { color: colors.muted }]}>{t('scanner.permission')}</Text>
-        <PressableScale
-          scaleTo={0.96}
-          style={[styles.permissionButton, { backgroundColor: colors.accent }]}
-          onPress={requestPermission}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.permissionText, { color: colors.onAccent }]}>
-            {t('scanner.grant')}
-          </Text>
-        </PressableScale>
-      </View>
-    );
-  }
-
-  return (
-    <View style={[styles.cameraWrap, { borderColor: colors.border }]}>
-      <CameraView
-        style={styles.camera}
-        facing="back"
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onMountError={() => setCameraFailed(true)}
-        onBarcodeScanned={canScan ? ({ data }) => onScan(data) : undefined}
-      />
-      <View style={styles.scanOverlay} pointerEvents="none">
-        <View style={[styles.scanFrame, { borderColor: colors.accent }]} />
-      </View>
-
-      {isScanning ? (
-        <View style={styles.scanBusy}>
-          <ActivityIndicator color="#ffffff" />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 20,
@@ -389,39 +307,6 @@ const styles = StyleSheet.create({
     maxWidth: 220,
   },
   chipText: { fontSize: 13, fontWeight: '600' },
-  cameraWrap: {
-    borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-    height: 280,
-    backgroundColor: '#000000',
-  },
-  camera: { flex: 1 },
-  scanOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scanFrame: {
-    width: 180,
-    height: 180,
-    borderRadius: 18,
-    borderWidth: 2,
-  },
-  scanBusy: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
   inlineError: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -431,23 +316,6 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   inlineErrorText: { flex: 1, fontSize: 13 },
-  cameraFallback: {
-    borderRadius: 20,
-    borderWidth: 1,
-    height: 200,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    padding: 24,
-  },
-  fallbackText: { fontSize: 13, textAlign: 'center', lineHeight: 18 },
-  permissionButton: {
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    marginTop: 4,
-  },
-  permissionText: { fontSize: 13, fontWeight: '700' },
   manualCard: {
     borderRadius: 16,
     borderWidth: 1,

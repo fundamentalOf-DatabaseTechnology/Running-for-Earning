@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -17,17 +16,6 @@ import {
 import { useTheme } from '@/context/ThemeContext';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/lib/auth';
-import {
-  decryptGroupMessage,
-  decryptMessage,
-  encryptGroupMessage,
-  encryptMessage,
-  ensureChatIdentity,
-  safetyNumber,
-  type ChatKeyPair,
-  type GroupEnvelope,
-  type MessageEnvelope,
-} from '@/lib/e2ee';
 import type { ThemeColors } from '@/lib/theme';
 import {
   fetchChat,
@@ -40,12 +28,8 @@ import {
 const POLL_INTERVAL_MS = 5000;
 const MAX_TEXT_LENGTH = 2000;
 
-type AnyEnvelope = MessageEnvelope | GroupEnvelope;
-
-/** A message plus its locally decrypted text and delivery state. */
+/** A message plus its local delivery state. */
 type LocalMessage = ChatMessage & {
-  plaintext: string | null;
-  envelope?: AnyEnvelope;
   pending?: boolean;
   failed?: boolean;
 };
@@ -76,33 +60,13 @@ export default function ChatRoomScreen() {
 
   const [chat, setChat] = useState<ChatSummary | null>(null);
   const [messages, setMessages] = useState<LocalMessage[]>([]);
-  const [keys, setKeys] = useState<ChatKeyPair | null>(null);
-  const [keyStatus, setKeyStatus] = useState<'loading' | 'ready' | 'unusable'>('loading');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [title, setTitle] = useState(nameParam ?? t('chats.title'));
-  const [showSafety, setShowSafety] = useState(false);
 
   const isGroup = (chat?.kind ?? 'direct') !== 'direct';
-  const otherUser = chat?.otherUser ?? null;
-
-  const decryptList = useCallback(
-    (list: ChatMessage[], identity: ChatKeyPair, viewerId: string, grouped: boolean) =>
-      list.map<LocalMessage>((message) => {
-        const isMine = message.senderId === viewerId;
-        const senderKey = isMine ? null : message.sender?.chatPublicKey ?? null;
-
-        return {
-          ...message,
-          plaintext: grouped
-            ? decryptGroupMessage(message, identity, senderKey, isMine, viewerId)
-            : decryptMessage(message, identity, senderKey, isMine),
-        };
-      }),
-    []
-  );
 
   const load = useCallback(async () => {
     const [incoming, summary] = await Promise.all([
@@ -112,28 +76,9 @@ export default function ChatRoomScreen() {
 
     setChat(summary);
     setTitle(summary.name ?? summary.otherUser?.username ?? t('chats.title'));
-
-    const identity = await ensureChatIdentity(myId, token, user?.chatPublicKey ?? null);
-
-    if (!identity.keys || identity.status !== 'ready') {
-      setKeyStatus('unusable');
-      // Still show the thread, just without readable text.
-      setMessages(incoming.map((message) => ({ ...message, plaintext: null })));
-      setError(null);
-      return;
-    }
-
-    const identityKeys = identity.keys;
-    setKeys(identityKeys);
-    setKeyStatus('ready');
-    setMessages((current) =>
-      mergeMessages(
-        current,
-        decryptList(incoming, identityKeys, myId, summary.kind !== 'direct')
-      )
-    );
+    setMessages((current) => mergeMessages(current, incoming));
     setError(null);
-  }, [token, chatId, myId, user?.chatPublicKey, decryptList, t]);
+  }, [token, chatId, t]);
 
   useEffect(() => {
     let active = true;
@@ -164,15 +109,11 @@ export default function ChatRoomScreen() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const deliver = async (optimistic: LocalMessage, envelope: AnyEnvelope) => {
+  const deliver = async (optimistic: LocalMessage) => {
     try {
-      const saved = await sendChatMessage(token, chatId, envelope);
+      const saved = await sendChatMessage(token, chatId, optimistic.text ?? '');
       setMessages((current) =>
-        current.map((message) =>
-          message.id === optimistic.id
-            ? { ...saved, plaintext: optimistic.plaintext, envelope }
-            : message
-        )
+        current.map((message) => (message.id === optimistic.id ? saved : message))
       );
     } catch {
       setMessages((current) =>
@@ -183,63 +124,18 @@ export default function ChatRoomScreen() {
     }
   };
 
-  // Everyone except me, with the identity key needed to wrap the content key.
-  const otherMembers = (chat?.participants ?? []).filter(
-    (participant) => participant.id !== myId
-  );
-  const membersWithKeys = otherMembers.filter((participant) => participant.chatPublicKey);
-  const membersWithoutKeys = otherMembers.length - membersWithKeys.length;
-
-  const canSend = Boolean(keys) && (isGroup ? membersWithKeys.length > 0 : Boolean(otherUser?.chatPublicKey));
-
   const handleSend = async () => {
     const text = draft.trim();
     if (!text || isSending) return;
-
-    if (!keys || !canSend) {
-      if (!isGroup && otherUser) {
-        setError(t('chats.recipientNoKey', { name: otherUser.username }));
-      }
-      return;
-    }
-
-    let envelope: AnyEnvelope;
-
-    try {
-      envelope = isGroup
-        ? encryptGroupMessage(
-            text,
-            keys,
-            myId,
-            membersWithKeys.map((member) => ({
-              userId: member.id,
-              publicKey: member.chatPublicKey as string,
-            }))
-          )
-        : encryptMessage(text, keys, otherUser?.chatPublicKey as string);
-    } catch {
-      setError(t('chats.encryptError'));
-      return;
-    }
-
-    const wrapped = 'wrappedKeys' in envelope ? envelope.wrappedKeys : [];
 
     const optimistic: LocalMessage = {
       id: `local-${Date.now()}`,
       chatId,
       senderId: myId,
       sender: null,
-      scheme: envelope.scheme,
-      ciphertext: envelope.ciphertext,
-      nonce: envelope.nonce,
-      senderKey: envelope.senderKey,
-      wrappedKey: 'wrappedKey' in envelope ? envelope.wrappedKey : '',
-      keyNonce: 'keyNonce' in envelope ? envelope.keyNonce : '',
-      wrappedKeys: wrapped,
+      text,
       readBy: [],
       createdAt: new Date().toISOString(),
-      plaintext: text,
-      envelope,
       pending: true,
     };
 
@@ -248,14 +144,14 @@ export default function ChatRoomScreen() {
     setIsSending(true);
 
     try {
-      await deliver(optimistic, envelope);
+      await deliver(optimistic);
     } finally {
       setIsSending(false);
     }
   };
 
   const handleRetry = async (failed: LocalMessage) => {
-    if (!failed.envelope || !failed.plaintext) return;
+    if (!failed.text) return;
 
     setMessages((current) =>
       current.map((message) =>
@@ -263,13 +159,8 @@ export default function ChatRoomScreen() {
       )
     );
 
-    await deliver({ ...failed, pending: true, failed: false }, failed.envelope);
+    await deliver({ ...failed, pending: true, failed: false });
   };
-
-  const fingerprint =
-    !isGroup && keys && otherUser?.chatPublicKey
-      ? safetyNumber(keys.publicKey, otherUser.chatPublicKey)
-      : null;
 
   if (isLoading) {
     return (
@@ -290,21 +181,13 @@ export default function ChatRoomScreen() {
       <Stack.Screen
         options={{
           title,
-          headerRight: () =>
-            fingerprint ? (
-              <Pressable
-                onPress={() => setShowSafety(true)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={t('chats.safetyNumber')}
-              >
-                <Ionicons name="lock-closed" size={18} color={colors.accent} />
-              </Pressable>
-            ) : isGroup ? (
-              <Text style={[styles.headerMeta, { color: colors.muted }]}>
-                {t('chats.members', { count: chat?.participantCount ?? 0 })}
-              </Text>
-            ) : null,
+          headerRight: isGroup
+            ? () => (
+                <Text style={[styles.headerMeta, { color: colors.muted }]}>
+                  {t('chats.members', { count: chat?.participantCount ?? 0 })}
+                </Text>
+              )
+            : undefined,
         }}
       />
 
@@ -318,31 +201,6 @@ export default function ChatRoomScreen() {
           <Text style={[styles.noticeText, { color: colors.danger }]}>{error}</Text>
           <Text style={[styles.noticeAction, { color: colors.danger }]}>{t('chats.retry')}</Text>
         </Pressable>
-      ) : null}
-
-      {keyStatus === 'unusable' ? (
-        <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
-          <Ionicons name="lock-closed" size={16} color={colors.muted} />
-          <Text style={[styles.noticeText, { color: colors.muted }]}>{t('chats.keyMismatch')}</Text>
-        </View>
-      ) : null}
-
-      {!isGroup && otherUser && !otherUser.chatPublicKey ? (
-        <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
-          <Ionicons name="key-outline" size={16} color={colors.muted} />
-          <Text style={[styles.noticeText, { color: colors.muted }]}>
-            {t('chats.recipientNoKey', { name: otherUser.username })}
-          </Text>
-        </View>
-      ) : null}
-
-      {isGroup && membersWithoutKeys > 0 ? (
-        <View style={[styles.notice, { backgroundColor: colors.cardMuted }]}>
-          <Ionicons name="key-outline" size={16} color={colors.muted} />
-          <Text style={[styles.noticeText, { color: colors.muted }]}>
-            {t('chats.membersWithoutKey', { count: membersWithoutKeys })}
-          </Text>
-        </View>
       ) : null}
 
       <FlatList
@@ -374,7 +232,7 @@ export default function ChatRoomScreen() {
             colors={colors}
             senderName={isGroup && item.senderId !== myId ? item.sender?.username ?? null : null}
             failedLabel={t('chats.failedTapToRetry')}
-            lockedLabel={t('chats.cannotRead')}
+            unavailableLabel={t('chats.cannotRead')}
             onRetry={() => handleRetry(item)}
           />
         )}
@@ -394,7 +252,6 @@ export default function ChatRoomScreen() {
           ]}
           multiline
           maxLength={MAX_TEXT_LENGTH}
-          editable={canSend}
           accessibilityLabel={t('chats.placeholder')}
         />
         <Pressable
@@ -402,10 +259,10 @@ export default function ChatRoomScreen() {
             styles.sendButton,
             { backgroundColor: colors.accent },
             pressed && styles.sendButtonMuted,
-            (!draft.trim() || !canSend) && styles.sendButtonDisabled,
+            !draft.trim() && styles.sendButtonDisabled,
           ]}
           onPress={handleSend}
-          disabled={!draft.trim() || isSending || !canSend}
+          disabled={!draft.trim() || isSending}
           accessibilityRole="button"
           accessibilityLabel={t('chats.send')}
         >
@@ -416,56 +273,6 @@ export default function ChatRoomScreen() {
           )}
         </Pressable>
       </View>
-
-      <Modal
-        visible={showSafety}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowSafety(false)}
-      >
-        <View style={styles.sheetBackdrop}>
-          <Pressable
-            style={styles.sheetDismiss}
-            onPress={() => setShowSafety(false)}
-            accessibilityRole="button"
-            accessibilityLabel={t('chats.close')}
-          />
-          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.sheetTitleRow}>
-              <Ionicons name="shield-checkmark" size={18} color={colors.accent} />
-              <Text style={[styles.sheetTitle, { color: colors.text }]}>
-                {t('chats.safetyNumber')}
-              </Text>
-            </View>
-
-            <Text style={[styles.sheetBody, { color: colors.muted }]}>
-              {t('chats.safetyHint', { name: otherUser?.username ?? t('chats.unknownUser') })}
-            </Text>
-
-            <View style={[styles.fingerprint, { backgroundColor: colors.cardMuted }]}>
-              <Text style={[styles.fingerprintText, { color: colors.text }]}>{fingerprint}</Text>
-            </View>
-
-            <Text style={[styles.sheetFootnote, { color: colors.muted }]}>
-              {t('chats.safetyFootnote')}
-            </Text>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.sheetAction,
-                { borderColor: colors.border },
-                pressed && styles.sendButtonMuted,
-              ]}
-              onPress={() => setShowSafety(false)}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.sheetActionText, { color: colors.text }]}>
-                {t('chats.close')}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -476,7 +283,7 @@ type MessageBubbleProps = {
   colors: ThemeColors;
   senderName: string | null;
   failedLabel: string;
-  lockedLabel: string;
+  unavailableLabel: string;
   onRetry: () => void;
 };
 
@@ -486,10 +293,9 @@ function MessageBubble({
   colors,
   senderName,
   failedLabel,
-  lockedLabel,
+  unavailableLabel,
   onRetry,
 }: MessageBubbleProps) {
-  const isLocked = message.plaintext === null;
   const bubbleColor = isMine ? colors.accent : colors.cardMuted;
   const textColor = isMine ? colors.onAccent : colors.text;
   const stamp = message.createdAt
@@ -513,21 +319,10 @@ function MessageBubble({
           </Text>
         ) : null}
 
-        <Text
-          style={[
-            styles.bubbleText,
-            { color: isLocked ? (isMine ? colors.onAccent : colors.muted) : textColor },
-            isLocked && styles.bubbleTextLocked,
-          ]}
-        >
-          {message.plaintext ?? lockedLabel}
+        <Text style={[styles.bubbleText, { color: textColor }]}>
+          {message.text ?? unavailableLabel}
         </Text>
         <View style={styles.bubbleMetaRow}>
-          <Ionicons
-            name={isLocked ? 'lock-closed' : 'lock-closed-outline'}
-            size={9}
-            color={isMine ? colors.onAccent : colors.muted}
-          />
           <Text
             style={[
               styles.bubbleMeta,
@@ -596,7 +391,6 @@ const styles = StyleSheet.create({
   bubblePending: { opacity: 0.75 },
   bubbleSender: { fontSize: 11, fontWeight: '700' },
   bubbleText: { fontSize: 15, lineHeight: 21 },
-  bubbleTextLocked: { fontStyle: 'italic' },
   bubbleMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end' },
   bubbleMeta: { fontSize: 10, opacity: 0.8 },
   bubbleMetaPending: { fontStyle: 'italic' },
@@ -628,42 +422,4 @@ const styles = StyleSheet.create({
   },
   sendButtonMuted: { opacity: 0.85 },
   sendButtonDisabled: { opacity: 0.45 },
-  sheetBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  sheetDismiss: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  sheet: {
-    width: '100%',
-    maxWidth: 420,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 18,
-    gap: 10,
-    // The dismiss layer is absolutely positioned and would otherwise paint
-    // above this in-flow card on web.
-    zIndex: 1,
-  },
-  sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  sheetTitle: { fontSize: 16, fontWeight: '700' },
-  sheetBody: { fontSize: 13, lineHeight: 18 },
-  fingerprint: { borderRadius: 12, padding: 12 },
-  fingerprintText: {
-    fontSize: 14,
-    lineHeight: 22,
-    letterSpacing: 1.2,
-    fontVariant: ['tabular-nums'],
-  },
-  sheetFootnote: { fontSize: 11, lineHeight: 16 },
-  sheetAction: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 13,
-    borderWidth: 1,
-    paddingVertical: 12,
-  },
-  sheetActionText: { fontSize: 15, fontWeight: '700' },
 });

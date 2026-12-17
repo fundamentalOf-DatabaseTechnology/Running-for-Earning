@@ -78,6 +78,12 @@ services:
             --create --if-not-exists --topic "$$topic" \
             --partitions 3 --replication-factor 1
         done
+        # The heatmap stream does more work per message (a run's whole GPS
+        # track), so give it its own partition budget; partitions are the unit
+        # of parallelism for the Spark reader.
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+          --create --if-not-exists --topic heatmap-events \
+          --partitions 6 --replication-factor 1
         echo "--- topics ---"
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
 

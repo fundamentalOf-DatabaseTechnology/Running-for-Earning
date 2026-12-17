@@ -1,14 +1,25 @@
 #!/usr/bin/env python
 """
-PySpark batch job: GPS heatmap of historical runs.
+PySpark batch job: full rebuild of the GPS heatmap from stored activities.
 
     # from the repository root
     spark-submit --packages org.mongodb.spark:mongo-spark-connector_2.13:11.2.0 ^
         spark/heatmap_job.py
 
 Reads `activities.routeGeoJSON`, explodes every GPS fix into its own row, maps it
-to an H3 hexagonal cell, aggregates per cell, and replaces `heatmap_cells` with
-the result.
+to an H3 hexagonal cell, aggregates per cell, and replaces three collections with
+the result:
+
+  heatmap_cells                 one row per cell: point_count, user_count, centre
+  heatmap_cell_users            exact (h3_index, user_id) pairs
+  heatmap_processed_activities  activity ids already folded in (claims)
+
+`spark/heatmap_stream.py` is the live path: it keeps the same collections up to
+date as runs arrive on Kafka. This job is the backfill / reset: run it after
+loading historical data, after changing the resolution, or whenever the stream's
+state is suspect. Because it rewrites the claims too, starting the stream with
+`--starting-offsets earliest` afterwards skips the history instead of counting it
+twice.
 
 Why `_2.13:11.2.0`: the connector is published per Scala version and 11.x is the
 line that targets Spark 4.x. This project runs **Spark 4.3 on Scala 2.13**, so
@@ -18,11 +29,10 @@ Coordinate order is `[longitude, latitude]` — GeoJSON, and what
 `POST /api/activities` validates. The select that builds `lat`/`lng` reverses it,
 because H3 takes `(lat, lng)`.
 
-**Privacy.** A cell is published only when at least `--min-users` distinct
-runners passed through it. `user_count` uses `approx_count_distinct` (HyperLogLog,
-~5 % relative error): at these cardinalities a two-runner cell would need a +50 %
-error to be mistaken for three, so the gate holds, but `countDistinct` is the
-switch to throw if you ever want an exact guarantee.
+**Privacy.** Every cell is written, including ones fewer than three distinct
+runners have used: `GET /api/heatmap` applies the k-anonymity floor (`user_count
+>= 3`) at read time. Sub-threshold cells must exist so a later runner can push
+them over the floor — the same accumulation the stream relies on.
 """
 from __future__ import annotations
 
@@ -34,9 +44,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKEND_ENV = REPO_ROOT / "backend" / ".env"
 
 DEFAULT_RESOLUTION = 10  # ~66 m hexagon edge: fine enough to render as a smooth heat band
-DEFAULT_MIN_USERS = 3  # k-anonymity threshold
 SOURCE_COLLECTION = "activities"
 TARGET_COLLECTION = "heatmap_cells"
+CELL_USERS_COLLECTION = "heatmap_cell_users"
+PROCESSED_COLLECTION = "heatmap_processed_activities"
 
 # A runner's track is stored as a GeoJSON LineString, so the fixes live at
 # routeGeoJSON.coordinates as [lng, lat] pairs. There is deliberately no
@@ -168,8 +179,8 @@ def extract_points(activities):
     )
 
 
-def aggregate_cells(points, resolution: int, min_users: int):
-    """Map every point to an H3 cell, then count the cells that pass k-anonymity."""
+def attach_cells(points, resolution: int):
+    """Add `h3_index` to every GPS fix (rows that cannot be mapped are dropped)."""
     from pyspark.sql import functions as F
     from pyspark.sql.types import StringType
 
@@ -180,18 +191,42 @@ def aggregate_cells(points, resolution: int, min_users: int):
         # h3 v4 API. The 3.x names (geo_to_h3 / h3_to_geo) no longer exist.
         return h3.latlng_to_cell(float(lat), float(lng), resolution)
 
-    with_cell = points.withColumn("h3_index", to_h3(F.col("lat"), F.col("lng"))).where(
+    return points.withColumn("h3_index", to_h3(F.col("lat"), F.col("lng"))).where(
         F.col("h3_index").isNotNull()
     )
 
-    # Coarser cells absorb more runners, so a cluster of one person's runs stays
-    # invisible. Re-run with a higher --min-users to tighten it further.
-    cells = with_cell.groupBy("h3_index").agg(
+
+def aggregate_cells(with_cell):
+    """
+    One row per H3 cell: all its points, and its distinct runners.
+
+    `countDistinct` is exact on purpose: the stream counts pairs in
+    `heatmap_cell_users` exactly, so the rebuild has to agree with it. Nothing is
+    filtered here — `GET /api/heatmap` applies the k-anonymity floor at read
+    time, and sub-threshold cells must exist so they can grow.
+    """
+    from pyspark.sql import functions as F
+
+    return with_cell.groupBy("h3_index").agg(
         F.count("*").alias("point_count"),
-        F.approx_count_distinct("userId").alias("user_count"),
+        F.countDistinct("userId").alias("user_count"),
     )
 
-    return cells.where(F.col("user_count") >= min_users)
+
+def cell_user_pairs(with_cell):
+    """The distinct (h3_index, user_id) pairs — the stream's user ledger."""
+    from pyspark.sql import functions as F
+
+    return with_cell.select(
+        "h3_index", F.col("userId").cast("string").alias("user_id")
+    ).distinct()
+
+
+def processed_activities(activities):
+    """Ids of every activity already folded in, so stream replays skip them."""
+    from pyspark.sql import functions as F
+
+    return activities.select(F.col("_id").cast("string").alias("activityId"))
 
 
 def add_centers(cells):
@@ -218,25 +253,30 @@ def add_centers(cells):
     )
 
 
-def ensure_index(uri: str, database: str, collection: str) -> None:
+def ensure_indexes(uri: str, database: str, cell_collection: str) -> None:
     """
-    (Re)create the lookup index.
+    (Re)create the indexes on every collection the job overwrites.
 
-    `mode("overwrite")` drops the target collection, which takes its indexes with
-    it, so this has to run after every write. create_index is idempotent.
+    `mode("overwrite")` drops a collection, which takes its indexes with it, so
+    this has to run after every write. create_index is idempotent.
     """
     from pymongo import ASCENDING, MongoClient
 
     client = MongoClient(uri, appname="running-for-earning-heatmap")
     try:
-        client[database][collection].create_index([("h3_index", ASCENDING)], unique=True)
-        client[database][collection].create_index([("point_count", ASCENDING)])
+        db = client[database]
+        db[cell_collection].create_index([("h3_index", ASCENDING)], unique=True)
+        db[cell_collection].create_index([("point_count", ASCENDING)])
+        db[CELL_USERS_COLLECTION].create_index(
+            [("h3_index", ASCENDING), ("user_id", ASCENDING)], unique=True
+        )
+        db[PROCESSED_COLLECTION].create_index([("activityId", ASCENDING)], unique=True)
     finally:
         client.close()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="GPS heatmap -> heatmap_cells")
+    parser = argparse.ArgumentParser(description="GPS heatmap full rebuild -> heatmap_cells")
     parser.add_argument(
         "--mongo-uri",
         default=None,
@@ -247,8 +287,7 @@ def main() -> int:
     parser.add_argument("--write-uri", default=None, help="full write URI, e.g. mongodb://host/db.heatmap_cells")
     parser.add_argument("--source-collection", default=SOURCE_COLLECTION)
     parser.add_argument("--target-collection", default=TARGET_COLLECTION)
-    parser.add_argument("--resolution", type=int, default=DEFAULT_RESOLUTION, help="H3 resolution (default 8)")
-    parser.add_argument("--min-users", type=int, default=DEFAULT_MIN_USERS, help="k-anonymity threshold (default 3)")
+    parser.add_argument("--resolution", type=int, default=DEFAULT_RESOLUTION, help="H3 resolution (default 10)")
     args = parser.parse_args()
 
     load_env()
@@ -270,7 +309,7 @@ def main() -> int:
     print(f"Read             : {redact(read_uri)}")
     print(f"Write cells      : {redact(write_uri)}")
     print(f"H3 resolution    : {args.resolution}")
-    print(f"k-anonymity      : user_count >= {args.min_users}")
+    print("k-anonymity      : applied by GET /api/heatmap (user_count >= 3)")
 
     spark = build_spark(read_uri, write_uri)
     print(f"Spark            : {spark.version}")
@@ -288,12 +327,15 @@ def main() -> int:
 
     # --- areas -------------------------------------------------------------
     points = extract_points(usable)
-    cells = aggregate_cells(points, args.resolution, args.min_users)
+    # Cached: the cells and the (cell, user) pairs both read it, and the H3 UDF
+    # should not run twice over the same fixes.
+    with_cell = attach_cells(points, args.resolution).cache()
+    cells = aggregate_cells(with_cell)
     heatmap = add_centers(cells).cache()
 
-    published = heatmap.count()
+    cell_count = heatmap.count()
     point_total = heatmap.agg({"point_count": "sum"}).collect()[0][0] or 0
-    print(f"Cells published  : {published}")
+    print(f"Cells written    : {cell_count}")
     print(f"GPS points kept  : {point_total}")
 
     (
@@ -303,9 +345,30 @@ def main() -> int:
         .save()
     )
 
-    ensure_index(base_uri, database, args.target_collection)
-    print(f"Wrote {published} cell(s) to {database}.{args.target_collection}")
+    pairs = cell_user_pairs(with_cell)
+    pair_count = pairs.count()
+    (
+        pairs.write.format("mongodb")
+        .option("connection.uri", with_database(base_uri, database, CELL_USERS_COLLECTION))
+        .mode("overwrite")
+        .save()
+    )
 
+    claims = processed_activities(usable)
+    claim_count = claims.count()
+    (
+        claims.write.format("mongodb")
+        .option("connection.uri", with_database(base_uri, database, PROCESSED_COLLECTION))
+        .mode("overwrite")
+        .save()
+    )
+
+    ensure_indexes(base_uri, database, args.target_collection)
+    print(f"Wrote {cell_count} cell(s) to {database}.{args.target_collection}")
+    print(f"Wrote {pair_count} (cell, runner) pair(s) to {database}.{CELL_USERS_COLLECTION}")
+    print(f"Marked {claim_count} activity(ies) processed in {database}.{PROCESSED_COLLECTION}")
+
+    with_cell.unpersist()
     heatmap.unpersist()
     spark.stop()
     return 0

@@ -9,10 +9,12 @@ const { classifyActivityType } = require('./antiCheat');
 // Topics (created by docker-compose.yml):
 //   run-events          this API -> processor   (one message per accepted run)
 //   run-processed       processor -> this API   (authoritative points/status)
+//   heatmap-events      this API -> heatmap stream (accepted runs to fold into H3 cells)
 
 const TOPICS = {
   RUN_EVENTS: 'run-events',
-  RUN_PROCESSED: 'run-processed'
+  RUN_PROCESSED: 'run-processed',
+  HEATMAP_EVENTS: 'heatmap-events'
 };
 
 const CLIENT_ID = 'running-for-earning-backend';
@@ -152,6 +154,54 @@ async function sendRunEvent(runData) {
 }
 
 /**
+ * Publishes one accepted run for the streaming heatmap.
+ *
+ * `value` shape — read by spark/heatmap_stream.py:
+ *   { activityId, userId, distanceKm, durationMinutes, timestamp }
+ *
+ * Deliberately small: the GPS track stays in MongoDB (`activities.routeGeoJSON`)
+ * and the stream job loads it by activityId, so the log never carries thousands
+ * of coordinates per run. Keyed by userId, like run-events, so one runner's runs
+ * stay on a single partition while different runners spread across the topic's
+ * partitions. The stream re-applies the anti-cheat verdict, so a run whose pace
+ * is impossible is never folded into the map even if the message was forged.
+ */
+async function sendHeatmapEvent(runData) {
+  const { activityId, userId, distanceKm, durationMinutes, timestamp } = runData;
+
+  if (!activityId || !userId) {
+    throw new Error('sendHeatmapEvent requires activityId and userId');
+  }
+
+  if (!(await initKafkaProducer())) {
+    const error = new Error('Kafka producer is not connected');
+    error.code = 'KAFKA_UNAVAILABLE';
+    throw error;
+  }
+
+  const event = {
+    activityId: String(activityId),
+    userId: String(userId),
+    distanceKm: Number(distanceKm),
+    durationMinutes: Number(durationMinutes),
+    timestamp: (timestamp instanceof Date ? timestamp : new Date(timestamp ?? Date.now())).toISOString()
+  };
+
+  await getProducer().send({
+    topic: TOPICS.HEATMAP_EVENTS,
+    messages: [
+      {
+        key: event.userId,
+        value: JSON.stringify(event),
+        headers: { 'content-type': 'application/json', source: CLIENT_ID }
+      }
+    ]
+  });
+
+  return event;
+}
+
+/**
  * Publishes the processor's verdict. The in-process consumer reads this to move
  * the activity to its final state and ping the user.
  */
@@ -215,5 +265,6 @@ module.exports = {
   initKafkaProducer,
   isKafkaEnabled,
   publishProcessedRun,
+  sendHeatmapEvent,
   sendRunEvent
 };
